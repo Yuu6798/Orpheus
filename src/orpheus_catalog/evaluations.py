@@ -68,18 +68,99 @@ def _evaluations_validator():
     return Draft202012Validator(load_schema("evaluations"))
 
 
-def evaluation_errors(document: Any) -> list[dict[str, Any]]:
-    """schema 違反・id の重複・日付の形・ratio の食い違い・n を超える value。カタログとの照合は evaluation_reference_errors。"""
-    if not isinstance(document, dict) or document.get("schema_version") != EVALUATIONS_SCHEMA:
-        found = document.get("schema_version") if isinstance(document, dict) else None
-        return [{"code": "BAD_EVALUATIONS_SCHEMA", "schema_version": found}]
-    records = document.get("evaluations")
-    records = records if isinstance(records, list) else []
-    errors: list[dict[str, Any]] = []
+_EVAL_ID = re.compile(r"^eval\.[a-z0-9_.-]+$")
+_TARGET_ID = re.compile(r"^(mv|model3d|workflow|orpheus|app|tool|script|terpsichore)\.[A-Za-z0-9_.-]+$")
+_TOP_KEYS = frozenset({"schema_version", "evaluations", "count"})
+_RECORD_KEYS = frozenset({
+    "id", "date", "recorded_on", "kind", "question", "targets", "design",
+    "results", "headline", "limitations", "not_measured", "source",
+})
+_RESULT_REQUIRED = frozenset({"metric", "label", "unit", "stat"})
+_RESULT_KEYS = _RESULT_REQUIRED | frozenset({"with", "without", "ratio", "pairs", "value", "n", "ci95", "chance"})
+_PAIR_KEYS = frozenset({"with", "without"})
+
+
+def _is_nonempty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _is_num(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_nonneg_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _fast_pairs_ok(pairs: Any) -> bool:
+    return (isinstance(pairs, list) and bool(pairs)
+            and all(isinstance(p, dict) and set(p) == _PAIR_KEYS and _is_num(p["with"]) and _is_num(p["without"])
+                    for p in pairs))
+
+
+def _fast_result_ok(row: Any) -> bool:
+    if not isinstance(row, dict) or not (_RESULT_REQUIRED <= set(row) <= _RESULT_KEYS):
+        return False
+    if not (("with" in row and "without" in row) or "value" in row):
+        return False
+    if not all(_is_nonempty_str(row[k]) for k in _RESULT_REQUIRED):
+        return False
+    if any(k in row and not _is_num(row[k]) for k in ("with", "without", "ratio", "value")):
+        return False
+    if "n" in row and not _is_nonneg_int(row["n"]):
+        return False
+    if "chance" in row and (not _is_num(row["chance"]) or not 0 <= row["chance"] <= 1):
+        return False
+    if "ci95" in row:
+        ci = row["ci95"]
+        if not isinstance(ci, list) or len(ci) != 2 or not all(_is_num(v) and 0 <= v <= 1 for v in ci):
+            return False
+    return "pairs" not in row or _fast_pairs_ok(row["pairs"])
+
+
+def _fast_record_ok(record: Any) -> bool:
+    if not isinstance(record, dict) or set(record) != _RECORD_KEYS:
+        return False
+    if not isinstance(record["id"], str) or not _EVAL_ID.fullmatch(record["id"]):
+        return False
+    if record["kind"] not in EVALUATION_KINDS:
+        return False
+    if not all(_is_nonempty_str(record[k]) for k in ("question", "design", "headline", "source")):
+        return False
+    if not all(isinstance(record[f], str) and bool(_DATE.fullmatch(record[f])) for f in DATE_FIELDS):
+        return False
+    targets = record["targets"]
+    if not isinstance(targets, list) or not targets or len(set(targets)) != len(targets):
+        return False
+    if not all(isinstance(t, str) and _TARGET_ID.fullmatch(t) for t in targets):
+        return False
+    for key in ("limitations", "not_measured"):
+        items = record[key]
+        if not isinstance(items, list) or not all(_is_nonempty_str(item) for item in items):
+            return False
+    results = record["results"]
+    return isinstance(results, list) and bool(results) and all(_fast_result_ok(row) for row in results)
+
+
+def _fast_evaluations_ok(document: dict[str, Any]) -> bool:
+    """Fast structural mirror of evaluations.schema.json; mismatches fall back to jsonschema."""
+    keys = set(document)
+    if not ({"schema_version", "evaluations"} <= keys <= _TOP_KEYS):
+        return False
+    if "count" in document and not _is_nonneg_int(document["count"]):
+        return False
+    records = document["evaluations"]
+    return isinstance(records, list) and all(_fast_record_ok(record) for record in records)
+
+
+def _schema_errors(document: dict[str, Any], records: list[Any]) -> list[dict[str, Any]]:
+    if _fast_evaluations_ok(document):
+        return []
     validator = _evaluations_validator()
     failures = sorted(validator.iter_errors(document),
                       key=lambda error: [(0, part, "") if isinstance(part, int) else (1, 0, str(part))
                                          for part in error.absolute_path])
+    errors: list[dict[str, Any]] = []
     for failure in failures:
         path = list(failure.absolute_path)
         if len(path) == 3 and path[0] == "evaluations" and path[2] in DATE_FIELDS:
@@ -89,29 +170,45 @@ def evaluation_errors(document: Any) -> list[dict[str, Any]]:
                 and path[1] < len(records) and isinstance(records[path[1]], dict)):
             error["id"] = records[path[1]].get("id")
         errors.append(error)
+    return errors
+
+
+def _record_semantic_errors(record: dict[str, Any], seen: set[str], errors: list[dict[str, Any]]) -> None:
+    identifier = record.get("id")
+    if isinstance(identifier, str):
+        if identifier in seen:
+            errors.append({"code": "DUPLICATE_EVALUATION_ID", "id": identifier})
+        seen.add(identifier)
+    for field in DATE_FIELDS:
+        if not _is_date(record.get(field)):
+            errors.append({"code": "BAD_EVALUATION_DATE", "id": identifier, "field": field,
+                           "value": record.get(field)})
+    results = record.get("results")
+    for row_position, row in enumerate(results if isinstance(results, list) else []):
+        if not isinstance(row, dict):
+            continue
+        if "ratio" in row:
+            mismatch = _ratio_error(identifier, row_position, row)
+            if mismatch:
+                errors.append(mismatch)
+        if (_number(row.get("value")) and isinstance(row.get("n"), int)
+                and not isinstance(row.get("n"), bool) and row["value"] > row["n"]):
+            errors.append({"code": "EVALUATION_VALUE_OVER_N", "id": identifier, "result": row_position,
+                           "metric": row.get("metric"), "value": row["value"], "n": row["n"]})
+
+
+def evaluation_errors(document: Any) -> list[dict[str, Any]]:
+    """schema 違反・id の重複・日付の形・ratio の食い違い・n を超える value。カタログとの照合は evaluation_reference_errors。"""
+    if not isinstance(document, dict) or document.get("schema_version") != EVALUATIONS_SCHEMA:
+        found = document.get("schema_version") if isinstance(document, dict) else None
+        return [{"code": "BAD_EVALUATIONS_SCHEMA", "schema_version": found}]
+    records = document.get("evaluations")
+    records = records if isinstance(records, list) else []
+    errors = _schema_errors(document, records)
     seen: set[str] = set()
     for record in records:
-        if not isinstance(record, dict):
-            continue
-        identifier = record.get("id")
-        if isinstance(identifier, str):
-            if identifier in seen:
-                errors.append({"code": "DUPLICATE_EVALUATION_ID", "id": identifier})
-            seen.add(identifier)
-        for field in DATE_FIELDS:
-            if not _is_date(record.get(field)):
-                errors.append({"code": "BAD_EVALUATION_DATE", "id": identifier, "field": field,
-                               "value": record.get(field)})
-        results = record.get("results")
-        for row_position, row in enumerate(results if isinstance(results, list) else []):
-            if isinstance(row, dict) and "ratio" in row:
-                mismatch = _ratio_error(identifier, row_position, row)
-                if mismatch:
-                    errors.append(mismatch)
-            if (isinstance(row, dict) and _number(row.get("value")) and isinstance(row.get("n"), int)
-                    and not isinstance(row.get("n"), bool) and row["value"] > row["n"]):
-                errors.append({"code": "EVALUATION_VALUE_OVER_N", "id": identifier, "result": row_position,
-                               "metric": row.get("metric"), "value": row["value"], "n": row["n"]})
+        if isinstance(record, dict):
+            _record_semantic_errors(record, seen, errors)
     return errors
 
 
@@ -123,9 +220,23 @@ def evaluation_index(document: Any) -> dict[str, dict[str, Any]]:
     return {record["id"]: record for record in document["evaluations"]}
 
 
+_DEFAULT_LOAD_EVALUATIONS = load_evaluations
+
+
+@lru_cache(maxsize=1)
+def _default_evaluation_index() -> dict[str, dict[str, Any]]:
+    return evaluation_index(_DEFAULT_LOAD_EVALUATIONS())
+
+
+def _resolved_index(document: Any = None) -> dict[str, dict[str, Any]]:
+    if document is None and load_evaluations is _DEFAULT_LOAD_EVALUATIONS:
+        return _default_evaluation_index()
+    return evaluation_index(load_evaluations() if document is None else document)
+
+
 def evaluation_records(document: Any = None, *, target: str | None = None) -> list[dict[str, Any]]:
     """記録の全項目（記録の順）。target を渡すと、それを targets に含む記録だけ。"""
-    index = evaluation_index(load_evaluations() if document is None else document)
+    index = _resolved_index(document)
     return [copy.deepcopy(record) for record in index.values() if target is None or target in record["targets"]]
 
 
@@ -147,10 +258,10 @@ def brief_evaluations(records: list[dict[str, Any]], *, per_kind: int) -> dict[s
 def summaries_by_target(document: Any = None) -> dict[str, list[dict[str, Any]]]:
     """カタログの ID ごとの要約（id・date・kind・headline・source）。"""
     out: dict[str, list[dict[str, Any]]] = {}
-    for record in evaluation_records(document):
+    for record in _resolved_index(document).values():
         summary = {key: record[key] for key in SUMMARY_FIELDS}
         for target in record["targets"]:
-            out.setdefault(target, []).append(copy.deepcopy(summary))
+            out.setdefault(target, []).append(dict(summary))
     return out
 
 
@@ -161,7 +272,7 @@ def apply_evaluations(capabilities: list[dict[str, Any]], workflows: list[dict[s
     for item in [*capabilities, *workflows]:
         summaries = by_target.get(item.get("id"))
         if summaries:
-            item["evaluations"] = copy.deepcopy(summaries)
+            item["evaluations"] = [dict(row) for row in summaries]
 
 
 def orpheus_commands() -> set[str]:

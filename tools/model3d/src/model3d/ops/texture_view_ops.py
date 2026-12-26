@@ -1,6 +1,4 @@
 """何枚もの参照画像を、それぞれの視点から 1 枚のテクスチャへ写す工程（docs/model3d/textures.md の「何枚もの絵を写す」）。"""
-import numpy as np
-
 from ..io import ToolError, atomic_json
 from . import StepResult, execution, number, register, selected
 from .parameter_schema import NAME, POSITIVE, array, obj, parameters
@@ -17,6 +15,8 @@ FIXED_INPUTS = ("mesh", "texture")
 def blend(layers, count, sharpness):
     """視点ごとの (画素の番号, 色, 重み, 視点の重み) を 1 枚にする: 画素の番号、色、重み、2 つ以上の視点が写した画素の色の差（いちばん大きい成分。
     視点の並び順によらない）。色は 視点の重み × 重み^sharpness の平均、重みはいちばん大きいもの。"""
+    import numpy as np
+
     total, color, alpha = np.zeros(count), np.zeros((count, 3)), np.zeros(count)
     low, high, seen = np.full((count, 3), np.inf), np.full((count, 3), -np.inf), np.zeros(count, dtype=int)
     for texels, tint, share, weight in layers:
@@ -39,6 +39,8 @@ def blend(layers, count, sharpness):
                   "重なる画素は、面をまっすぐ見ている視点ほど重くして混ぜる（sharpness、既定 4）。2 つ以上の視点が写した画素の色の食い違いを報告する。"
                   "視点は座標軸に沿った正射影・斜めの正射影・遠近のあるカメラ")
 def project_views(inputs, parameters, outputs, context):
+    import numpy as np
+
     from .. import texture
     from ..mesh import Mesh
     unknown = set(parameters) - {"views", "sharpness"}

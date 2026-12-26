@@ -6,8 +6,6 @@
 import math
 from pathlib import Path
 
-import numpy as np
-
 from ..io import ToolError, atomic_json, atomic_npz, read_json
 from . import StepResult, execution, number, register, require
 from .parameter_schema import (
@@ -65,6 +63,8 @@ def _point(value, where):
 
 def _in_blender(operation, parameters, context, settings, points, faces, extra=()):
     """メッシュを Blender の台本に渡して、返った配列と実行の記録を読む。"""
+    import numpy as np
+
     from ..blender_adapter import launcher
     from .motion_ops import _blender, _timeout
     folder = Path(context.step_dir)
@@ -80,6 +80,8 @@ def _in_blender(operation, parameters, context, settings, points, faces, extra=(
 
 def split_islands(mesh, join_distance=0.0):
     """面のつながりごとの、面の番号の並び（面の多い順、同じなら小さい番号の順）。join_distance 以内の頂点は、つながっているとみなす。"""
+    import numpy as np
+
     from ..mesh import Mesh, face_components, weld
     if join_distance > 0:                                 # 離れた頂点どうしを仮に結ぶ。面が消えないよう、番号だけを使う
         mapping = np.asarray(weld(Mesh(mesh.vertices, [], units=mesh.units), join_distance)[1]["vertex_mapping"]["old_to_new"])
@@ -108,6 +110,8 @@ def split_islands(mesh, join_distance=0.0):
                   "min_faces より小さい島はまとめて 1 つの部品にする。names（名前と、その部品の近くの点）で名前を付け、残りは大きい順に番号の名前。"
                   "つながった 1 枚の中の目・服・肌は分けられない。expected（部品の数）と違えば要確認")
 def split_parts(inputs, parameters, outputs, context):
+    import numpy as np
+
     from .. import correspondence
     from ..mesh import Mesh
     require(inputs, ("mesh",), "mesh.split_parts")
@@ -173,6 +177,8 @@ def _per_vertex(mesh, name):
 
 def with_corner_uv(mesh, corner_uv):
     """面の角ごとの uv を持つ、頂点を継ぎ目で分けたメッシュと、新しい頂点 → 元の頂点の番号。"""
+    import numpy as np
+
     from ..mesh import Mesh
     flat = np.array([i for face in mesh.faces for i in face])
     keys = np.c_[flat, np.round(corner_uv * 1e7).astype(np.int64)]
@@ -194,6 +200,8 @@ def with_corner_uv(mesh, corner_uv):
 
 def uv_layout(mesh, size):
     """uv の島の数・絵を使う割合・重なり（size 四方の画素で、2 枚以上の三角形が覆う割合）。"""
+    import numpy as np
+
     from .. import texture
     from ..mesh import Mesh
     triangles, _ = mesh.triangles()
@@ -211,6 +219,8 @@ def uv_layout(mesh, size):
                   "継ぎ目の頂点は分かれるので、対応（mapping）と、rig があれば移したウェイトも出す。島の数・絵を使う割合・重なりを測って報告する。"
                   "継ぎ目の位置は形だけで決まり、顔や柄を避けない。Blender が要り、再利用しない（毎回実行）")
 def unwrap(inputs, parameters, outputs, context):
+    import numpy as np
+
     from .. import checks, contracts
     from ..mesh import Mesh
     require(inputs, ("mesh",), "mesh.unwrap")
@@ -261,6 +271,8 @@ def unwrap(inputs, parameters, outputs, context):
                   "元の面からの離れ（最大・95 百分位）を両方向で測る。頂点色は、元の面のいちばん近い所から写す。uv・部品・ウェイトは"
                   "消えるので、mesh.correspond と mesh.transfer で移す。関節に沿った面の流れは作らない。Blender が要り、再利用しない（毎回実行）")
 def remesh(inputs, parameters, outputs, context):
+    import numpy as np
+
     from ..correspondence import nearest_on_surface
     from ..mesh import Mesh
     require(inputs, ("mesh",), "mesh.remesh")
@@ -318,6 +330,8 @@ def remesh(inputs, parameters, outputs, context):
                   "ウェイトの付かなかった頂点は、近い頂点から写して数を報告する。見積もりも自動のウェイトも推定なので、いつも要確認。"
                   "Blender が要り、再利用しない（毎回実行）")
 def auto_rig(inputs, parameters, outputs, context):
+    import numpy as np
+
     from .. import autorig, contracts
     from ..mesh import DEFAULT_AXES, Mesh, weld
     require(inputs, ("mesh",), "model.auto_rig")

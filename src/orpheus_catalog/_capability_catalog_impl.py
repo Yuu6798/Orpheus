@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import copy
 import importlib
 import json
 from collections import Counter
@@ -14,6 +13,7 @@ from .capability_score import _ngrams as _ngrams
 from .capability_score import _normal, _prepare_query, _score
 from .capability_workflows import WORKFLOWS
 from .maturity import VALID_MATURITY, MaturityAssessmentError, apply_assessments
+from .resources import clone_json
 
 CATALOG_SCHEMA = "orpheus-capability-catalog/0.7"
 SEARCH_SCHEMA = "orpheus-capability-search/0.5"
@@ -540,7 +540,7 @@ def _effect(mode: str = "never", note: str | None = None) -> dict[str, Any]:
 
 
 def _tool_requirement(name: str) -> dict[str, Any]:
-    detail = copy.deepcopy(TOOL_RESOLUTION.get(name, {"resolution": "unknown", "required_on_path": None}))
+    detail = clone_json(TOOL_RESOLUTION.get(name, {"resolution": "unknown", "required_on_path": None}))
     return {"name": name, **detail}
 
 
@@ -834,7 +834,7 @@ def build_catalog() -> dict[str, Any]:
     capabilities.sort(key=lambda item: item["id"])
     workflows: list[dict[str, Any]] = []
     for raw in WORKFLOWS:
-        item = copy.deepcopy(dict(raw))
+        item = clone_json(dict(raw))
         item["availability"] = _workflow_availability(item, by_id)
         item["parameter_readiness"] = _workflow_parameter_readiness(item, by_id)
         workflows.append(item)
@@ -851,62 +851,90 @@ def build_catalog() -> dict[str, Any]:
             "capabilities": capabilities, "workflows": workflows}
 
 
-def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
-    data, errors, ids = catalog or build_catalog(), [], set()
-    capability_ids = {item.get("id") for item in data.get("capabilities", [])}
+def _validate_components(data: dict[str, Any], errors: list[dict[str, Any]]) -> None:
     for name, component in data.get("components", {}).items():
         state = component.get("state")
         if state not in VALID_COMPONENT_STATES:
             errors.append({"code": "BAD_COMPONENT_STATE", "component": name, "state": state})
         if isinstance(component.get("available"), bool) and component.get("available") != (state == "available"):
             errors.append({"code": "COMPONENT_STATE_MISMATCH", "component": name, "state": state})
+
+
+def _validate_catalog_item(item: dict[str, Any], ids: set[str], errors: list[dict[str, Any]]) -> None:
+    identifier = item.get("id")
+    if not isinstance(identifier, str) or not identifier:
+        errors.append({"code": "MISSING_ID"})
+        return
+    if identifier in ids:
+        errors.append({"code": "DUPLICATE_ID", "id": identifier})
+    ids.add(identifier)
+    if item.get("maturity") not in VALID_MATURITY:
+        errors.append({"code": "BAD_MATURITY", "id": identifier})
+    if not str(item.get("summary", "")).strip():
+        errors.append({"code": "MISSING_SUMMARY", "id": identifier})
+    if not isinstance(item.get("availability", {}).get("available"), bool):
+        errors.append({"code": "BAD_AVAILABILITY", "id": identifier})
+    if item.get("kind") == "workflow":
+        return
+    if item.get("parameters", {}).get("status") not in VALID_PARAMETER_STATUS:
+        errors.append({"code": "BAD_PARAMETER_STATUS", "id": identifier})
+    requires = item.get("requires", {})
+    for effect in ("network", "external_process"):
+        mode = requires.get(effect, {}).get("mode") if isinstance(requires.get(effect), dict) else None
+        if mode not in VALID_EFFECT_MODES:
+            errors.append({"code": "BAD_EFFECT_MODE", "id": identifier, "effect": effect, "mode": mode})
+    names = requires.get("tools", [])
+    details = requires.get("tool_requirements", [])
+    if [tool.get("name") for tool in details if isinstance(tool, dict)] != names:
+        errors.append({"code": "TOOL_REQUIREMENTS_MISMATCH", "id": identifier})
+
+
+def _validate_workflow(
+    workflow: dict[str, Any],
+    workflow_ids: set[Any],
+    capability_ids: set[Any],
+    starter_ids: set[Any],
+    errors: list[dict[str, Any]],
+) -> None:
+    wid = workflow.get("id")
+    for alternative in workflow.get("alternatives", []):
+        target = alternative.get("id") if isinstance(alternative, dict) else None
+        if target not in workflow_ids or target == wid:
+            errors.append({"code": "UNKNOWN_ROUTE_ALTERNATIVE", "id": wid, "alternative": target})
+    if not isinstance(workflow.get("asset_expectations"), list):
+        errors.append({"code": "BAD_ASSET_EXPECTATIONS", "id": wid})
+    if not isinstance(workflow.get("starters"), list):
+        errors.append({"code": "BAD_STARTERS", "id": wid})
+    for starter in workflow.get("starters", []):
+        starter_id = starter.get("id") if isinstance(starter, dict) else None
+        if not starter_id or starter_id in starter_ids:
+            errors.append({"code": "BAD_STARTER_ID", "id": wid, "starter": starter_id})
+        starter_ids.add(starter_id)
+        commands = starter.get("commands") if isinstance(starter, dict) else None
+        valid_commands = (
+            isinstance(commands, list)
+            and bool(commands)
+            and all(isinstance(argv, list) and argv and all(isinstance(v, str) and v for v in argv) for argv in commands)
+        )
+        if not valid_commands:
+            errors.append({"code": "BAD_STARTER_COMMANDS", "id": wid, "starter": starter_id})
+    for step in workflow.get("steps", []):
+        if step.get("capability") not in capability_ids:
+            errors.append({"code": "UNKNOWN_CAPABILITY", "id": wid, "capability": step.get("capability")})
+
+
+def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
+    data = catalog or build_catalog()
+    errors: list[dict[str, Any]] = []
+    ids: set[str] = set()
+    _validate_components(data, errors)
     for item in [*data.get("capabilities", []), *data.get("workflows", [])]:
-        id = item.get("id")
-        if not isinstance(id, str) or not id:
-            errors.append({"code": "MISSING_ID"}); continue
-        if id in ids:
-            errors.append({"code": "DUPLICATE_ID", "id": id})
-        ids.add(id)
-        if item.get("maturity") not in VALID_MATURITY:
-            errors.append({"code": "BAD_MATURITY", "id": id})
-        if not str(item.get("summary", "")).strip():
-            errors.append({"code": "MISSING_SUMMARY", "id": id})
-        if not isinstance(item.get("availability", {}).get("available"), bool):
-            errors.append({"code": "BAD_AVAILABILITY", "id": id})
-        if item.get("kind") != "workflow":
-            if item.get("parameters", {}).get("status") not in VALID_PARAMETER_STATUS:
-                errors.append({"code": "BAD_PARAMETER_STATUS", "id": id})
-            requires = item.get("requires", {})
-            for effect in ("network", "external_process"):
-                mode = requires.get(effect, {}).get("mode") if isinstance(requires.get(effect), dict) else None
-                if mode not in VALID_EFFECT_MODES:
-                    errors.append({"code": "BAD_EFFECT_MODE", "id": id, "effect": effect, "mode": mode})
-            names = requires.get("tools", [])
-            details = requires.get("tool_requirements", [])
-            if [tool.get("name") for tool in details if isinstance(tool, dict)] != names:
-                errors.append({"code": "TOOL_REQUIREMENTS_MISMATCH", "id": id})
-    starter_ids = set()
+        _validate_catalog_item(item, ids, errors)
+    capability_ids = {item.get("id") for item in data.get("capabilities", [])}
     workflow_ids = {item.get("id") for item in data.get("workflows", [])}
+    starter_ids: set[Any] = set()
     for workflow in data.get("workflows", []):
-        for alternative in workflow.get("alternatives", []):
-            target = alternative.get("id") if isinstance(alternative, dict) else None
-            if target not in workflow_ids or target == workflow.get("id"):
-                errors.append({"code": "UNKNOWN_ROUTE_ALTERNATIVE", "id": workflow.get("id"), "alternative": target})
-        if not isinstance(workflow.get("asset_expectations"), list):
-            errors.append({"code": "BAD_ASSET_EXPECTATIONS", "id": workflow.get("id")})
-        if not isinstance(workflow.get("starters"), list):
-            errors.append({"code": "BAD_STARTERS", "id": workflow.get("id")})
-        for starter in workflow.get("starters", []):
-            starter_id = starter.get("id") if isinstance(starter, dict) else None
-            if not starter_id or starter_id in starter_ids:
-                errors.append({"code": "BAD_STARTER_ID", "id": workflow.get("id"), "starter": starter_id})
-            starter_ids.add(starter_id)
-            commands = starter.get("commands") if isinstance(starter, dict) else None
-            if not isinstance(commands, list) or not commands or not all(isinstance(argv, list) and argv and all(isinstance(v, str) and v for v in argv) for argv in commands):
-                errors.append({"code": "BAD_STARTER_COMMANDS", "id": workflow.get("id"), "starter": starter_id})
-        for step in workflow.get("steps", []):
-            if step.get("capability") not in capability_ids:
-                errors.append({"code": "UNKNOWN_CAPABILITY", "id": workflow.get("id"), "capability": step.get("capability")})
+        _validate_workflow(workflow, workflow_ids, capability_ids, starter_ids, errors)
     return {"schema_version": "orpheus-capability-validation/0.4", "valid": not errors, "errors": errors,
             "coverage": data.get("coverage", {})}
 

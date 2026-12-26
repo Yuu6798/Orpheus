@@ -34,6 +34,19 @@ class Operation:
     capability: dict = field(default_factory=dict, repr=False, compare=False)  # AI向け目録。実行契約の正典にはしない
 
 
+def _clone_json(value):
+    t = type(value)
+    if t is dict:
+        return {k: _clone_json(v) for k, v in value.items()}
+    if t is list:
+        return [_clone_json(v) for v in value]
+    if t in (str, int, float, bool) or value is None:
+        return value
+    if t is tuple:
+        return tuple(_clone_json(v) for v in value)
+    return copy.deepcopy(value)
+
+
 def register(name, *, outputs=(), inputs=(), summary="", cacheable=True, selectable=(), capability=None):
     """操作を登録する。
 
@@ -46,7 +59,7 @@ def register(name, *, outputs=(), inputs=(), summary="", cacheable=True, selecta
 
     def wrap(function):
         OPERATIONS[name] = Operation(name, function, tuple(outputs), summary, tuple(inputs), cacheable, tuple(selectable),
-                                     copy.deepcopy(capability or {}))
+                                     _clone_json(capability) if capability else {})
         return function
     return wrap
 
@@ -98,7 +111,7 @@ def describe(name=None, *, brief=False):
         row = {"operation": op.name, "inputs": list(op.inputs), "outputs": list(op.outputs), "summary": op.summary,
                "cacheable": op.cacheable, "selectable": list(op.selectable)}
         if op.capability:
-            row["capability"] = copy.deepcopy(op.capability)
+            row["capability"] = _clone_json(op.capability)
         rows.append(row)
     return rows
 

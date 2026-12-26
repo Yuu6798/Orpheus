@@ -1,8 +1,6 @@
 """歌の発音の時刻から作った口形の重みを、3D のキャラの口の動きにする工程（docs/model3d/expression.md の「歌に合わせて口を動かす」）。"""
 from pathlib import Path
 
-import numpy as np
-
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, execution, number, register, require
 from .parameter_schema import (
@@ -28,6 +26,8 @@ PARAMETERS = obj({**EXTENSIONS, "fps": POSITIVE, "start_frame": INTEGER, "offset
 
 def mouth_samples(data, where="weights"):
     """mv lipsync の weights.json を確かめて、(fps, 口形ごとの重みの列 (コマ, 6)) を返す。"""
+    import numpy as np
+
     if not isinstance(data, dict) or not isinstance(data.get("frames"), list) or not data["frames"]:
         raise ToolError(f"{where} は mv lipsync の weights.json（{{\"fps\", \"frames\"}}）にしてください")
     fps = number(data, "fps", minimum=0, exclusive=True)
@@ -45,6 +45,8 @@ def mouth_samples(data, where="weights"):
 
 def resampled(samples, fps, scene_fps, offset=0.0, gain=1.0):
     """シーンのコマごとの重み。offset（秒）だけ後ろへずらす（前のコマは閉じた口）。合計が 1 を超えるコマは割り、gain を母音だけに掛ける。"""
+    import numpy as np
+
     last = (len(samples) - 1) / fps + offset
     if last < 0:
         raise ToolError(f"offset_seconds {offset:g} では、口形がシーンの始まりより前に終わります")

@@ -3,13 +3,6 @@ import math
 import wave
 from pathlib import Path
 
-from .. import page
-from ..io import read_json
-from ..lipsync import _SYLLABLES, LipSync
-from ..media import pcm_wav
-from ._sequence import new_directory
-from .lyric_motion import _phrase
-
 
 def _cue_editor_parser(commands):
     parser = commands.add_parser("cue-editor", help="発音と文字の時刻を聴きながら別々に編集",
@@ -21,6 +14,9 @@ def _cue_editor_parser(commands):
 
 
 def _check(rows):
+    from ..lipsync import LipSync
+    from .lyric_motion import _phrase
+
     if not isinstance(rows, list) or not rows:
         raise ValueError("歌詞の glyphs または発音の mora を含む台本の配列を指定してください")
     notes, glyphs = [], []
@@ -90,6 +86,12 @@ def _copy_audio(source, dest, checkpoint):
 
 
 def cue_editor_command(args, *, checkpoint=None):
+    from .. import page
+    from ..io import read_json
+    from ..lipsync import _SYLLABLES
+    from ..media import pcm_wav
+    from ._sequence import new_directory
+
     if not math.isfinite(args.fps) or not 1 <= args.fps <= 240:
         raise ValueError("--fps は 1〜240 の有限の数値で指定してください")
     rows = read_json(args.timing)
