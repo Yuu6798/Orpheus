@@ -310,12 +310,7 @@ def _audio_filters(duration, fade_in, fade_out, end):
     return fades
 
 
-def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *,
-         tail_silence=0.0, progress=None):
-    """区間をつないで（音を付けて）元データを書き、結果の辞書を返す。"""
-    sources = [Path(path) for path in segments]
-    segments = _segments(sources)
-    out = Path(out)
+def _validate_join_inputs(sources, segments, out, audio, audio_start, fade_in, fade_out, tail_silence):
     if out.suffix.lower() != ".mp4":
         raise PipelineError(f"--out は .mp4 にしてください: {out.name}")
     _seconds(fade_in, "--fade-in")
@@ -340,10 +335,20 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
     if len(keys) != 1:
         raise PipelineError("区間の寸法・fps・映像の符号化がそろっていません（再エンコードせずにつなぐため）: "
                             + "; ".join(f"{p.name} {i['codec']} {i['pix_fmt']} {i['width']}x{i['height']} {i['fps']}fps"
-                                        for p, i in zip(segments, infos)))
+                                        for p, i in zip(segments, infos, strict=True)))
     fps = infos[0]["fps"]
     if not fps or not math.isfinite(fps) or fps <= 0:
         raise PipelineError(f"{segments[0].name} の fps を読み取れません")
+    return record_path, ranges, fps
+
+
+def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *,
+         tail_silence=0.0, progress=None):
+    """区間をつないで（音を付けて）元データを書き、結果の辞書を返す。"""
+    sources = [Path(path) for path in segments]
+    segments = _segments(sources)
+    out = Path(out)
+    record_path, ranges, fps = _validate_join_inputs(sources, segments, out, audio, audio_start, fade_in, fade_out, tail_silence)
     if progress:
         progress("[deliver] 1/4 元の映像を確認")
     records: list[_Segment] = []
@@ -650,11 +655,7 @@ def _sums_name(name):
     return f"{stem}_parts_SHA256SUMS.txt"
 
 
-def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=False, text_head=0, *, sh=False):
-    """元データを片に切り、結合の bat と SHA256SUMS を書いて、結果の辞書を返す。
-    text_head > 0 なら、先頭 text_head バイトを certutil の形の base64 のテキストの片（<NAME>.part00.b64）にし、
-    残りを part_bytes ごとの片（<NAME>.part01 …）にする（受け渡しの経路が MP4 の頭を書き換えても、つなげるように）。"""
-    master, out_dir = Path(master), Path(out_dir)
+def _prepare_split_plan(master, out_dir, part_bytes, name, title, text_head, sh):
     if not master.is_file():
         raise PipelineError(f"元データが見つかりません: {master}")
     name = name or master.name
@@ -676,7 +677,6 @@ def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=F
     boxes = top_boxes(master)
     if "moov" not in boxes or "mdat" not in boxes or boxes.index("moov") > boxes.index("mdat"):
         raise PipelineError(f"{master.name} は moov が mdat より前にありません（faststart で書き直してください）: {boxes}")
-    streams = probe.inspect(master)
     total = master.stat().st_size
     head_bytes = min(text_head, total)              # 0 なら、先頭もほかと同じバイトの片
     count = 1 + -(-(total - head_bytes) // part_bytes) if head_bytes else max(1, -(-total // part_bytes))
@@ -698,16 +698,10 @@ def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=F
     scripts = {"join_master.bat": bat.replace("\n", "\r\n").encode(encoding)}
     if sh:
         scripts["join_master.sh"] = deliver_scripts.posix_sh(title, total, pieces, parts, name, digest).encode("utf-8")
-    targets = [out_dir / p for p in pieces] + [out_dir / p for p in scripts] + [out_dir / _sums_name(name)]
-    record_path = folder.parent / f"{folder.name}.split.json"
-    if any(_same_file(target) == _same_file(master) for target in targets + [record_path]):     # 置き換えると元データが消える
-        raise PipelineError(f"片・bat・SHA256SUMS・記録の名前が元データ {master.name} と同じになります。--name か --out を変えてください"
-                            "（元データは --force でも上書きしません）")
-    if not force:
-        clash = [t.name for t in targets if t.exists()]
-        if clash:
-            raise PipelineError(f"{out_dir} に同じ名前のファイルがあります（上書きするなら --force）: {', '.join(clash)}")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    return name, title, encoding, folder, boxes, total, head_bytes, parts, pieces, digest, scripts
+
+
+def _write_and_verify_split_parts(master, out_dir, pieces, parts, head_bytes, part_bytes, scripts, name, digest):
     records = []
     with master.open("rb") as stream:
         if head_bytes:
@@ -734,16 +728,38 @@ def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=F
         with (out_dir / part).open("rb") as stream:
             for block in iter(lambda: stream.read(1 << 20), b""):
                 joined.update(block)
-    ok = joined.hexdigest() == digest
-    if not ok:
+    if joined.hexdigest() != digest:
         raise PipelineError("片をつないだ sha256 が元データと合いません（書き出しの途中で元データが変わった可能性があります）")
+    return records, sums_path, joined.hexdigest()
+
+
+def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=False, text_head=0, *, sh=False):
+    """元データを片に切り、結合の bat と SHA256SUMS を書いて、結果の辞書を返す。
+    text_head > 0 なら、先頭 text_head バイトを certutil の形の base64 のテキストの片（<NAME>.part00.b64）にし、
+    残りを part_bytes ごとの片（<NAME>.part01 …）にする（受け渡しの経路が MP4 の頭を書き換えても、つなげるように）。"""
+    master, out_dir = Path(master), Path(out_dir)
+    name, title, encoding, folder, boxes, total, head_bytes, parts, pieces, digest, scripts = _prepare_split_plan(
+        master, out_dir, part_bytes, name, title, text_head, sh)
+    streams = probe.inspect(master)
+    targets = [out_dir / p for p in pieces] + [out_dir / p for p in scripts] + [out_dir / _sums_name(name)]
+    record_path = folder.parent / f"{folder.name}.split.json"
+    if any(_same_file(target) == _same_file(master) for target in targets + [record_path]):     # 置き換えると元データが消える
+        raise PipelineError(f"片・bat・SHA256SUMS・記録の名前が元データ {master.name} と同じになります。--name か --out を変えてください"
+                            "（元データは --force でも上書きしません）")
+    if not force:
+        clash = [t.name for t in targets if t.exists()]
+        if clash:
+            raise PipelineError(f"{out_dir} に同じ名前のファイルがあります（上書きするなら --force）: {', '.join(clash)}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    records, sums_path, joined_sha256 = _write_and_verify_split_parts(master, out_dir, pieces, parts, head_bytes, part_bytes, scripts, name, digest)
+    ok = True
     record = {"schema_version": SPLIT_SCHEMA,
               "master": {"path": str(master), "name": name, "bytes": total, "sha256": digest, "top_boxes": boxes,
                          "video": streams["video"], "audio": streams["audio"]},
               "part_bytes": part_bytes, "parts": records,
               "bat": {"name": "join_master.bat", "encoding": encoding, "newline": "CRLF", "sha256": sha256(out_dir / "join_master.bat")},
               "sums": {"name": sums_path.name, "sha256": sha256(sums_path)},
-              "join_check": {"ok": ok, "joined_sha256": joined.hexdigest(), "how": "片を順につないで sha256 を数えた（bat は実行していない）"}}
+              "join_check": {"ok": ok, "joined_sha256": joined_sha256, "how": "片を順につないで sha256 を数えた（bat は実行していない）"}}
     if sh:
         record["sh"] = {"name": "join_master.sh", "encoding": "utf-8", "newline": "LF", "sha256": sha256(out_dir / "join_master.sh")}
     if head_bytes:

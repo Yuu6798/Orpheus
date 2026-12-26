@@ -53,4 +53,13 @@ testpaths = ["tests"]
 line-length = 116
 
 [tool.ruff.lint]
-select = ["E9", "F", "I"]
+select = ["E4", "E7", "E9", "F", "I", "B", "C901", "PLE", "RUF012", "RUF100",
+          "S102", "S110", "S112", "S301", "S307", "S602", "S604", "S605", "SIM115"]
+ignore = ["E701", "E702", "E741"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["C901"]
+"tests_video/**" = ["C901"]

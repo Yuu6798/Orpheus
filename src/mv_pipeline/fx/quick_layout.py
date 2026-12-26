@@ -390,12 +390,8 @@ def compose(image_size, size, seconds=DEFAULT_SECONDS, focus=None, path=None, im
     return layout
 
 
-def _layout(base, image_size, size, share, framing, path, impact, impact_at, full_t, fps, pace=1.0):
-    """1 つの形（線の間の zoom の割合 share・線と山場の画面の取り方 framing・移る段の速さ pace）のカメラのキーと段の秒・端で
-    切れる時間。キーは camera.curve: smooth でつなぐ（キーを通って速さが続く曲線）。"""
-    cover, close, start, T = base["cover"], base["close"], base["start"], base["seconds"]
-    moving = _floor4(min(1.0 + share * (close - 1.0), max(1.0, close * MOVE_DROP)))
-    near = SAME_POINT * max(image_size)
+def _route_points_and_zooms(base, image_size, size, moving, framing, path, impact, near):
+    cover, close, start, face = base["cover"], base["close"], base["start"], base["focus_box"]
     warnings = []
     line = list(path) if path else []
     if line:
@@ -413,41 +409,34 @@ def _layout(base, image_size, size, share, framing, path, impact, impact_at, ful
     for point in route[1:]:                 # 同じ点を 2 度書いた所は 1 つに
         if _distance(given[-1], point, image_size) > near:
             given.append(point)
-    # カメラの中心は、そのキーの zoom の視野が画像に収まる所へ寄せてから並べる（時間の割り振りも寄せた後の道のりで数える）。
-    # 線の点と山場の点では、寄りの点のまわり（face）が画面の端で切れたままにならないように、点を画面に残したまま face が全部入るか
-    # 全部外れる所へ寄せる（framing。線が顔の際を通っても、顔を半分切ったまま動き続けない）。寄せると重なる点は 1 つにする
-    face = base["focus_box"]
     points, targets = [_clamp_center(given[0], close, cover, size, image_size)], [given[0]]
     for point in given[1:]:
-        center = _frame_face(_clamp_center(point, moving, cover, size, image_size), moving, face, point, cover, size, image_size,
-                             framing)
+        center = _frame_face(_clamp_center(point, moving, cover, size, image_size), moving, face, point, cover, size, image_size, framing)
         if _distance(points[-1], center, image_size) > near:
             points.append(center)
             targets.append(point)
         elif len(points) > 1:
             points[-1], targets[-1] = center, point      # 後の点（山場）の画面を残す
-    # 短い区間で鋭く折れる点は落とす（寄せた端で、0.3 秒ほどの急な折り返しができないように）
     while len(points) >= 3:
-        total = sum(_distance(a, b, image_size) for a, b in zip(points, points[1:]))
+        total = sum(_distance(a, b, image_size) for a, b in zip(points[:-1], points[1:], strict=True))
         sharp = [i for i in range(1, len(points) - 1) if _turn(points[i - 1], points[i], points[i + 1], image_size) > SHARP_TURN
                  and min(_distance(points[i - 1], points[i], image_size), _distance(points[i], points[i + 1], image_size)) < SHORT_LEG * total]
         if not sharp:
             break
         del points[sharp[0]], targets[sharp[0]]
-    has_route = len(points) >= 2
-    # 線に沿う間の zoom は、寄りから moving へ道のりに比べて少しずつ引く（どの点でも zoom が動いていて、カメラが止まらない）。
-    # 点ごとにその zoom で、もう一度画像に収めて顔の切れを避ける
     zooms = [close]
-    if has_route:
-        lengths = [_distance(a, b, image_size) for a, b in zip(points, points[1:])]
+    if len(points) >= 2:
+        lengths = [_distance(a, b, image_size) for a, b in zip(points[:-1], points[1:], strict=True)]
         done = 0.0
         for i, length in enumerate(lengths, 1):
             done += length
             zooms.append(_floor4(math.exp(math.log(close) + (done / sum(lengths)) * (math.log(moving) - math.log(close)))))
             points[i] = _frame_face(_clamp_center(targets[i], zooms[i], cover, size, image_size), zooms[i], face, targets[i], cover,
                                     size, image_size, framing)
-    # 段の長さは全体の割合（寄り 25%・線 15%。山場へ移るだけなら 10%）。長い動画では寄りと線を頭打ちにし、残りを引きに回す
-    # （移る段が長いと、顔が端で切れたまま遅く動く）
+    return points, zooms, warnings
+
+
+def _phase_timing(T, has_route, path, impact, impact_at, full_t, pace):
     close_end = min((0.25 if has_route else 0.30) * T, 4.0 if has_route else 5.0)
     route_s = min((0.15 if path else 0.10) * T, 2.2 if path else 1.5) if has_route else 0.0
     hit_t = None
@@ -467,38 +456,30 @@ def _layout(base, image_size, size, share, framing, path, impact, impact_at, ful
     if pace != 1.0 and has_route:           # 山場の秒（線の終わり）を変えずに、移る段を縮める
         route_s *= pace
         close_end = route_end - route_s
+    return close_end, route_s, route_end, hit_t
 
-    def clamp(center, zoom):
-        return _clamp_center(center, zoom, cover, size, image_size)
 
-    def toward(a, b, length_px):
-        """a から b の向き（元画像の画素で数える）へ length_px 画素の、正規化座標のずれ。向きが無ければ 0。"""
-        dx, dy = (b[0] - a[0]) * image_size[0], (b[1] - a[1]) * image_size[1]
-        norm = math.hypot(dx, dy)
-        return (0.0, 0.0) if norm < 1e-9 else (dx / norm * length_px / image_size[0], dy / norm * length_px / image_size[1])
+def _toward_px(a, b, length_px, image_size):
+    """a から b の向き（元画像の画素で数える）へ length_px 画素の、正規化座標のずれ。向きが無ければ 0。"""
+    dx, dy = (b[0] - a[0]) * image_size[0], (b[1] - a[1]) * image_size[1]
+    norm = math.hypot(dx, dy)
+    return (0.0, 0.0) if norm < 1e-9 else (dx / norm * length_px / image_size[0], dy / norm * length_px / image_size[1])
 
-    # 頭: 少し引いた所から寄りの点へ押し込みながら、中心を流す（DRIFT_SPEED）。流す向きは次の行き先の反対側から（寄りの点を
-    # 通り過ぎて次へ続く）。画像の端で寄せられて流せなければ、次の行き先の側から寄りの点へ流す。zoom の山は寄りの段の終わりの
-    # 少し後（線へ移る・引くのが始まってから）に置く: 中心が向きを変える所で zoom も止まると、カメラがそこで止まる
+
+def _opening_waypoints(base, image_size, size, points, route_times, close_end, hit_t, full_t, near):
+    cover, close, start, face = base["cover"], base["close"], base["start"], base["focus_box"]
+    has_route = len(points) >= 2
     diag = math.hypot(*size)
     peak = hit_t is None or has_route                     # 山場が寄りの段の終わりに来るとき（山場だけ）は山を後へずらさない
     lead_zoom = _floor4(max(1.0, close * CLOSE_LEAD)) if peak and close > 1.0 else close
-    # 寄りの点が画像の端の近く（視野が画像の端に付く所）でも、寄りの段の終わりのキーは端から KEY_MARGIN だけ内側に置く（端に付いた
-    # キーへ寄ると、カメラの clamp が中心を端に沿わせ、キーの所で速さが折れる）
     focus_at = _clamp_center(start, lead_zoom, cover, size, image_size, margin=KEY_MARGIN)
-    route_times = []
-    if has_route:
-        lengths = [_distance(a, b, image_size) for a, b in zip(points, points[1:])]
-        route_times = [close_end + route_s * sum(lengths[:i + 1]) / sum(lengths) for i in range(len(lengths))]
-        route_times[-1] = route_end
-    next_t, next_center = (route_times[0], points[1]) if has_route else (full_t, clamp(start, 1.0))
+    next_t, next_center = (route_times[0], points[1]) if has_route else (full_t, _clamp_center(start, 1.0, cover, size, image_size))
     if _distance(focus_at, next_center, image_size) < near:
         next_center = (focus_at[0] + 0.1, focus_at[1])
     open_zoom = _floor4(max(1.0 + OPEN_ZOOM * (close - 1.0), close * PUSH_FROM ** (close_end / PUSH_S), 1.0))
-    drift = toward(focus_at, next_center, DRIFT_SPEED * diag * min(close_end, 4.0) / (cover * close))
+    drift = _toward_px(focus_at, next_center, DRIFT_SPEED * diag * min(close_end, 4.0) / (cover * close), image_size)
 
     def opening(sign):
-        """頭の中心（寄りの点から sign の向きに流した所）。頭の画面に寄りの点のまわりが全部入るところまで流す量を減らす。"""
         for share in (1.0, 0.75, 0.5, 0.25, 0.0):
             center = _clamp_center((focus_at[0] + sign * share * drift[0], focus_at[1] + sign * share * drift[1]), open_zoom, cover,
                                    size, image_size, margin=KEY_MARGIN)
@@ -510,42 +491,53 @@ def _layout(base, image_size, size, share, framing, path, impact, impact_at, ful
     got = lambda c: math.hypot((c[0] - focus_at[0]) * image_size[0], (c[1] - focus_at[1]) * image_size[1])  # noqa: E731
     first = behind if got(behind) >= 0.7 * wanted or got(behind) >= got(ahead) else ahead
     if peak and lead_zoom < close:
-        # 寄りの点を通る所（zoom はまだ少し上がる）の後、寄りの段の終わりで zoom の山。中心は次の行き先の向きへ流れ続ける
         lag = min(PEAK_LAG, 0.3 * close_end)
         step = (next_center[0] - focus_at[0], next_center[1] - focus_at[1])
         frac = min(0.06, 0.5 * lag / max(next_t - close_end + lag, 1e-6))
-        waypoints = [(0.0, open_zoom, first), (close_end - lag, lead_zoom, focus_at),
-                     (close_end, close, _clamp_center((focus_at[0] + step[0] * frac, focus_at[1] + step[1] * frac), close, cover, size,
-                                                      image_size, margin=KEY_MARGIN))]
-    else:
-        waypoints = [(0.0, open_zoom, first), (close_end, lead_zoom, focus_at)]
-    for t, point, zoom in zip(route_times, points[1:], zooms[1:]):
-        waypoints.append((t, zoom, clamp(point, zoom)))
+        return [(0.0, open_zoom, first), (close_end - lag, lead_zoom, focus_at),
+                (close_end, close, _clamp_center((focus_at[0] + step[0] * frac, focus_at[1] + step[1] * frac), close, cover, size,
+                                                 image_size, margin=KEY_MARGIN))]
+    return [(0.0, open_zoom, first), (close_end, lead_zoom, focus_at)]
+
+
+def _layout(base, image_size, size, share, framing, path, impact, impact_at, full_t, fps, pace=1.0):
+    """1 つの形（線の間の zoom の割合 share・線と山場の画面の取り方 framing・移る段の速さ pace）のカメラのキーと段の秒・端で
+    切れる時間。キーは camera.curve: smooth でつなぐ（キーを通って速さが続く曲線）。"""
+    cover, close, start, T = base["cover"], base["close"], base["start"], base["seconds"]
+    moving = _floor4(min(1.0 + share * (close - 1.0), max(1.0, close * MOVE_DROP)))
+    near = SAME_POINT * max(image_size)
+    points, zooms, warnings = _route_points_and_zooms(base, image_size, size, moving, framing, path, impact, near)
+    has_route = len(points) >= 2
+    close_end, route_s, route_end, hit_t = _phase_timing(T, has_route, path, impact, impact_at, full_t, pace)
+    route_times = []
+    if has_route:
+        lengths = [_distance(a, b, image_size) for a, b in zip(points[:-1], points[1:], strict=True)]
+        route_times = [close_end + route_s * sum(lengths[:i + 1]) / sum(lengths) for i in range(len(lengths))]
+        route_times[-1] = route_end
+    waypoints = _opening_waypoints(base, image_size, size, points, route_times, close_end, hit_t, full_t, near)
+    for t, point, zoom in zip(route_times, points[1:], zooms[1:], strict=True):
+        waypoints.append((t, zoom, _clamp_center(point, zoom, cover, size, image_size)))
     recoil_span, hit_view, pull_start = None, None, route_end
     if hit_t is not None:
         hit_view = _view_of(waypoints[-1][2], waypoints[-1][1], cover, size, image_size)
     if hit_t is not None or has_route:
-        # 山場（か線の終わり）に着いた後も、着いた向きへ少しだけ流しながら引き始めてから向きを返す（揺れの間。着いた所で止まらない。
-        # 向きを返す所では zoom が引き続けている）
         arrive_zoom, arrive, came_from = waypoints[-1][1], waypoints[-1][2], waypoints[-2][2]
         settle_zoom = max(1.0, _floor4(arrive_zoom * SETTLE_ZOOM))   # 寄れない絵（zoom 1）でも schema の下限 1 を守る
         view_diag = math.hypot(size[0] / (cover * arrive_zoom), size[1] / (cover * arrive_zoom))
-        nudge = toward(came_from, arrive, SETTLE_SHARE * view_diag)
+        nudge = _toward_px(came_from, arrive, SETTLE_SHARE * view_diag, image_size)
         pull_start = route_end + SETTLE_S
-        waypoints.append((pull_start, settle_zoom, clamp((arrive[0] + nudge[0], arrive[1] + nudge[1]), settle_zoom)))
-    # 引き: 山場の後は頭の RECOIL_S 秒で一気に引き（反動）、あとはゆっくり全景へ。顔が画面に入ってくる所が速い所に来るように、頭の
-    # 終わりの所を選ぶ（_pull_plan）。全景は寄りの点の側に寄せる（寄りの点を画面に残す）
-    pull, recoil_share = _pull_plan(waypoints, start, full_t, hit_t is not None, face, cover, size, image_size, fps)
+        waypoints.append((pull_start, settle_zoom, _clamp_center((arrive[0] + nudge[0], arrive[1] + nudge[1]), settle_zoom, cover, size, image_size)))
+    pull, recoil_share = _pull_plan(waypoints, start, full_t, hit_t is not None, base["focus_box"], cover, size, image_size, fps)
     if hit_t is not None and len(pull) > 1:
         recoil_span = [round(pull_start, 3), round(pull[0][0], 3)]
     waypoints += pull
     keys: list[_CameraKey] = []
     for t, zoom, center in waypoints:
         zoom = max(1.0, _floor4(zoom))        # 丸めた zoom で視野を数えてから center を寄せる（schema の下限 1 を守る）
-        cx, cy = clamp(center, zoom)
+        cx, cy = _clamp_center(center, zoom, cover, size, image_size)
         keys.append({"t": round(t, 4), "zoom": zoom, "center": [round(cx, 4), round(cy, 4)]})
     times = [k["t"] for k in keys]
-    if any(b <= a for a, b in zip(times, times[1:])):
+    if any(b <= a for a, b in zip(times[:-1], times[1:], strict=True)):
         raise PipelineError(f"mv fx quick: カメラのキーの秒が昇順になりません（--seconds を長くしてください）: {times}")
     phases = {"close": [0.0, round(close_end, 3)], "move": [round(close_end, 3), round(route_end, 3)] if has_route else None,
               "impact": round(hit_t, 3) if hit_t is not None else None, "pull": [round(pull_start, 3), round(full_t, 3)],

@@ -1,14 +1,13 @@
 """記録済みの制作検証に基づく成熟度。実行や作品の採否は変更しない。"""
 from __future__ import annotations
 
-import copy
 import re
 from datetime import date
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
-from .resources import parse_record
+from .resources import clone_json, parse_record
 from .schemas import load_schema
 
 VALID_MATURITY = {"stable", "verified", "experimental", "external"}
@@ -42,51 +41,107 @@ def _assessment_validator():
     return Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
 
 
+_ASSESSMENT_KEYS = frozenset({
+    "reviewed_on", "review_basis", "next_review", "reason", "scope",
+    "evidence", "limitations", "promotion_criteria",
+})
+_EVIDENCE_KEYS = frozenset({"path", "section", "summary"})
+
+
+def _is_iso_date(value: Any) -> bool:
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def _is_nonempty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _fast_assessment_detail_ok(detail: dict[str, Any]) -> bool:
+    """Fast structural mirror of catalog.schema.json#$defs/maturityAssessment.
+
+    Any mismatch returns False so Draft202012Validator produces exact schema errors.
+    """
+    if set(detail) != _ASSESSMENT_KEYS:
+        return False
+    if not _is_iso_date(detail["reviewed_on"]):
+        return False
+    if not all(_is_nonempty_str(detail[key]) for key in ("review_basis", "next_review", "reason", "scope")):
+        return False
+    evidence = detail["evidence"]
+    if not isinstance(evidence, list):
+        return False
+    for row in evidence:
+        if not isinstance(row, dict) or set(row) != _EVIDENCE_KEYS:
+            return False
+        if not all(_is_nonempty_str(row[key]) for key in _EVIDENCE_KEYS):
+            return False
+    for key in ("limitations", "promotion_criteria"):
+        items = detail[key]
+        if not isinstance(items, list) or not all(_is_nonempty_str(item) for item in items):
+            return False
+    return True
+
+
+def _validate_assessment_header(document: dict[str, Any]) -> list[dict[str, Any]]:
+    errors: list[dict[str, Any]] = []
+    if not _is_iso_date(document.get("reviewed_on")):
+        errors.append({"code": "BAD_MATURITY_REVIEW_DATE"})
+    for key in ("review_basis", "next_review"):
+        if not isinstance(document.get(key), str) or not document[key].strip():
+            errors.append({"code": "BAD_MATURITY_REVIEW", "field": key})
+    return errors
+
+
+def _validate_assessment_record(
+    position: int,
+    record: Any,
+    document: dict[str, Any],
+    index: dict[str, dict[str, Any]],
+    errors: list[dict[str, Any]],
+) -> None:
+    if not isinstance(record, dict):
+        errors.append({"code": "BAD_MATURITY_ASSESSMENT", "record": position})
+        return
+    identifiers = record.get("ids")
+    if not isinstance(identifiers, list) or not identifiers:
+        errors.append({"code": "BAD_MATURITY_IDS", "record": position})
+        return
+    maturity = record.get("maturity")
+    if not isinstance(maturity, str) or maturity not in VALID_MATURITY:
+        errors.append({"code": "BAD_MATURITY", "record": position, "maturity": maturity})
+    detail = {**{key: document.get(key) for key in _REVIEW_FIELDS},
+              **{key: value for key, value in record.items() if key not in {"ids", "maturity"}}}
+    if not _fast_assessment_detail_ok(detail):
+        for failure in _assessment_validator().iter_errors(detail):
+            errors.append({"code": "BAD_MATURITY_ASSESSMENT", "record": position,
+                           "path": list(failure.absolute_path), "message": failure.message})
+    if maturity in _EVIDENCE_REQUIRED and not detail.get("evidence"):
+        errors.append({"code": "MISSING_MATURITY_EVIDENCE", "record": position})
+    for identifier in identifiers:
+        if not isinstance(identifier, str) or not _ID.fullmatch(identifier):
+            errors.append({"code": "BAD_MATURITY_ID", "record": position, "id": identifier})
+        elif identifier in index:
+            errors.append({"code": "DUPLICATE_MATURITY_ID", "id": identifier})
+        else:
+            index[identifier] = {"maturity": maturity, "maturity_assessment": detail}
+
+
 def assessment_index(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """完全一致のID索引。重複・根拠なしの昇格を上書きや推測で通さない。"""
-    errors: list[dict[str, Any]] = []
     if not isinstance(document, dict) or document.get("schema_version") != ASSESSMENT_SCHEMA:
         raise MaturityAssessmentError([{"code": "BAD_MATURITY_ASSESSMENT_SCHEMA"}])
     records = document.get("assessments")
     if not isinstance(records, list):
         raise MaturityAssessmentError([{"code": "BAD_MATURITY_ASSESSMENTS"}])
-    try:
-        reviewed_on = document.get("reviewed_on")
-        if not isinstance(reviewed_on, str) or date.fromisoformat(reviewed_on).isoformat() != reviewed_on:
-            raise ValueError("expected YYYY-MM-DD")
-    except ValueError:
-        errors.append({"code": "BAD_MATURITY_REVIEW_DATE"})
-    for key in ("review_basis", "next_review"):
-        if not isinstance(document.get(key), str) or not document[key].strip():
-            errors.append({"code": "BAD_MATURITY_REVIEW", "field": key})
-    validator = _assessment_validator()
+    errors = _validate_assessment_header(document)
     index: dict[str, dict[str, Any]] = {}
     for position, record in enumerate(records):
-        if not isinstance(record, dict):
-            errors.append({"code": "BAD_MATURITY_ASSESSMENT", "record": position})
-            continue
-        identifiers = record.get("ids")
-        if not isinstance(identifiers, list) or not identifiers:
-            errors.append({"code": "BAD_MATURITY_IDS", "record": position})
-            continue
-        maturity = record.get("maturity")
-        if not isinstance(maturity, str) or maturity not in VALID_MATURITY:
-            errors.append({"code": "BAD_MATURITY", "record": position, "maturity": maturity})
-        detail = {**{key: document.get(key) for key in _REVIEW_FIELDS},
-                  **{key: value for key, value in record.items() if key not in {"ids", "maturity"}}}
-        for failure in validator.iter_errors(detail):
-            errors.append({"code": "BAD_MATURITY_ASSESSMENT", "record": position,
-                           "path": list(failure.absolute_path), "message": failure.message})
-        if maturity in _EVIDENCE_REQUIRED and not detail.get("evidence"):
-            errors.append({"code": "MISSING_MATURITY_EVIDENCE", "record": position})
-        for identifier in identifiers:
-            if not isinstance(identifier, str) or not _ID.fullmatch(identifier):
-                errors.append({"code": "BAD_MATURITY_ID", "record": position, "id": identifier})
-                continue
-            if identifier in index:
-                errors.append({"code": "DUPLICATE_MATURITY_ID", "id": identifier})
-                continue
-            index[identifier] = {"maturity": maturity, "maturity_assessment": detail}
+        _validate_assessment_record(position, record, document, index, errors)
     if errors:
         raise MaturityAssessmentError(errors)
     return index
@@ -115,7 +170,7 @@ def apply_assessments(capabilities: list[dict[str, Any]], workflows: list[dict[s
     for item in [*capabilities, *workflows]:
         assessment = index.get(item["id"])
         if assessment is not None:
-            item.update(copy.deepcopy(assessment))
+            item.update(clone_json(assessment))
 
 
 def assessment_reference_errors(catalog: dict[str, Any], document: dict[str, Any] | None = None

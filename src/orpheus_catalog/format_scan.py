@@ -139,13 +139,66 @@ def _pairs(node):
                 yield key.value, value
 
 
+def _scan_dict(node: ast.Dict, where: str, local, modules, add) -> None:
+    for key, value in zip(node.keys, node.values, strict=True):
+        if not isinstance(key, ast.Constant):
+            continue
+        if key.value in KEYS:
+            add(_names(value, local, modules), "writers", where)
+            add(_names(value, local, modules), "keys", key.value)
+        elif key.value == "const":        # JSON Schema の const は、受け取る版
+            add(_names(value, local, modules), "readers", where)
+
+
+def _scan_call(node: ast.Call, where: str, local, modules, kinds, add) -> None:
+    called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
+    if called == "spec_version" and len(node.args) > 1:
+        add(_names(node.args[1], local, modules), "readers", where)
+    if (
+        called in ("validate", "load")
+        and isinstance(node.func, ast.Attribute)
+        and getattr(node.func.value, "id", "") == "contracts"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+    ):      # model3d は種類の名前で確かめる
+        add(kinds.get(f"SCHEMAS[{node.args[0].value}]", set()), "readers", where)
+    for keyword in node.keywords:
+        if keyword.arg in KEYS:
+            found = _names(keyword.value, local, modules)
+            add(found, "writers", where)
+            add(found, "keys", keyword.arg)
+
+
+def _scan_node(node: ast.AST, where: str, local, modules, kinds, add) -> None:
+    if isinstance(node, ast.Constant):
+        add(_names(node, {}, {}), "files", where)
+    elif isinstance(node, ast.Dict):
+        _scan_dict(node, where, local, modules, add)
+    elif (
+        isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Subscript)
+        and isinstance(node.targets[0].slice, ast.Constant)
+        and node.targets[0].slice.value in KEYS
+    ):
+        found = _names(node.value, local, modules)
+        add(found, "writers", where)
+        add(found, "keys", node.targets[0].slice.value)
+    elif isinstance(node, ast.Compare):
+        parts = [node.left, *node.comparators]
+        if any(_mentions_key(part) for part in parts):
+            add(set().union(*(_names(part, local, modules) for part in parts)), "readers", where)
+    elif isinstance(node, ast.Call):
+        _scan_call(node, where, local, modules, kinds, add)
+
+
 def scan(root: str | Path) -> dict[str, dict[str, set[str]]]:
     """{形式名: {files, writers, readers, keys, schemas}}。files は形式名の字が出るファイル、schemas は JSON Schema の場所。"""
     root = Path(root)
-    trees = {}
-    for path in _files(root, "*.py"):
-        if "tests" not in path.relative_to(root).parts:
-            trees[path] = ast.parse(path.read_text(encoding="utf-8"))
+    trees = {
+        path: ast.parse(path.read_text(encoding="utf-8"))
+        for path in _files(root, "*.py")
+        if "tests" not in path.relative_to(root).parts
+    }
     nodes = {path: list(ast.walk(tree)) for path, tree in trees.items()}
     imported = {path: [node for node in found if isinstance(node, (ast.Import, ast.ImportFrom))] for path, found in nodes.items()}
     exported = {_module(path, root): _constants(tree) for path, tree in trees.items()}
@@ -158,7 +211,7 @@ def scan(root: str | Path) -> dict[str, dict[str, set[str]]]:
 
     def add(names, field, value):
         for name in names:
-            result.setdefault(name, {field: set() for field in ("files", "writers", "readers", "keys", "schemas")})[field].add(value)
+            result.setdefault(name, {k: set() for k in ("files", "writers", "readers", "keys", "schemas")})[field].add(value)
 
     for path in _files(root, "*.schema.json"):
         add(_const(json.loads(path.read_text(encoding="utf-8"))), "schemas", path.relative_to(root).as_posix())
@@ -170,35 +223,5 @@ def scan(root: str | Path) -> dict[str, dict[str, set[str]]]:
         for variable, format_name in _inline_schemas(tree, local):
             add({format_name}, "schemas", f"{where}:{variable}")
         for node in nodes[path]:
-            if isinstance(node, ast.Constant):
-                add(_names(node, {}, {}), "files", where)
-            elif isinstance(node, ast.Dict):
-                for key, value in zip(node.keys, node.values, strict=True):
-                    if isinstance(key, ast.Constant) and key.value in KEYS:
-                        names = _names(value, local, modules)
-                        add(names, "writers", where)
-                        add(names, "keys", key.value)
-                    elif isinstance(key, ast.Constant) and key.value == "const":        # JSON Schema の const は、受け取る版
-                        add(_names(value, local, modules), "readers", where)
-            elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Subscript) \
-                    and isinstance(node.targets[0].slice, ast.Constant) and node.targets[0].slice.value in KEYS:
-                names = _names(node.value, local, modules)
-                add(names, "writers", where)
-                add(names, "keys", node.targets[0].slice.value)
-            elif isinstance(node, ast.Compare):
-                parts = [node.left, *node.comparators]
-                if any(_mentions_key(part) for part in parts):
-                    add(set().union(*(_names(part, local, modules) for part in parts)), "readers", where)
-            elif isinstance(node, ast.Call):
-                called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
-                if called == "spec_version" and len(node.args) > 1:
-                    add(_names(node.args[1], local, modules), "readers", where)
-                if called in ("validate", "load") and isinstance(node.func, ast.Attribute) and getattr(node.func.value, "id", "") == "contracts" \
-                        and node.args and isinstance(node.args[0], ast.Constant):      # model3d は種類の名前で確かめる
-                    add(kinds.get(f"SCHEMAS[{node.args[0].value}]", set()), "readers", where)
-                for keyword in node.keywords:
-                    if keyword.arg in KEYS:
-                        names = _names(keyword.value, local, modules)
-                        add(names, "writers", where)
-                        add(names, "keys", keyword.arg)
+            _scan_node(node, where, local, modules, kinds, add)
     return result

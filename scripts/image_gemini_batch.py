@@ -794,7 +794,7 @@ def collect_batch(
                 raise ValueError(f"Batch 応答のキーが重複しています: {key}")
             by_key[key] = row
     if not by_key and inlined is not None and len(rows) == len(items):
-        by_key = dict(zip(expected_keys, rows))
+        by_key = dict(zip(expected_keys, rows, strict=True))
     if len(rows) != len(items) or len(by_key) != len(items) or set(by_key) != set(expected_keys):
         raise ValueError("Batch 応答を送信時の各項目に対応付けられません")
 

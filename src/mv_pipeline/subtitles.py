@@ -324,6 +324,50 @@ def _stem(name, path, kind):
     return stem
 
 
+def _build_texts(formats, lines, rows, cue_list, vtt_settings, description_heading, description_body, out, stem):
+    texts = {}
+    if "srt" in formats:
+        texts["srt"] = (out / f"{stem}.srt", srt(cue_list))
+    if "vtt" in formats:
+        texts["vtt"] = (out / f"{stem}.vtt", vtt(cue_list, vtt_settings))
+    if "lrc" in formats:
+        texts["lrc"] = (out / f"{stem}.lrc", lrc(rows))
+    fit = None
+    if "description" in formats:
+        lyrics_text = description(lines, description_heading)
+        texts["description"] = (out / f"{stem}_description.txt", lyrics_text)
+        fit = {"bytes": len(lyrics_text.encode("utf-8"))}
+        if description_body is not None:
+            body = Path(description_body).read_text(encoding="utf-8-sig")
+            total = len((body + "\n" + lyrics_text).encode("utf-8"))
+            fit.update({"body": str(description_body), "total_bytes": total, "limit_bytes": DESCRIPTION_LIMIT})
+            if total > DESCRIPTION_LIMIT:
+                raise PipelineError(f"概要欄の本文と歌詞を合わせると {total} バイトで、上限 {DESCRIPTION_LIMIT} バイトを超えます")
+    return texts, fit
+
+
+def _collect_changes(data, record_path, path, description_body, force):
+    inputs = {_same_file(path): str(path)}
+    if description_body is not None:
+        inputs[_same_file(description_body)] = str(description_body)
+    for target in [target for target, _ in data.values()] + [record_path]:
+        if _same_file(target) in inputs:
+            raise PipelineError(f"{target.name} は入力（{inputs[_same_file(target)]}）と同じファイルです。入力は --force でも上書きしません。"
+                                "--out か --name を変えてください")
+    changed = [str(target) for target, payload in data.values() if target.is_file() and target.read_bytes() != payload]
+    if changed and not force:
+        raise PipelineError("中身の違うファイルが既にあります（上書きするなら --force）: " + ", ".join(changed))
+    outputs = {}
+    changes: dict[Path, bytes] = {}
+    for key, (target, payload) in data.items():
+        state = "unchanged" if target.is_file() and target.read_bytes() == payload else "written"
+        if state == "written":
+            changes[target] = payload
+        outputs[key] = {"path": target.name, "sha256": hashlib.sha256(payload).hexdigest(),
+                        "bytes": len(payload), "state": state}
+    return outputs, changes
+
+
 def export(source, out, name=None, formats=("srt", "vtt", "lrc"), field="text", lead=LEAD_S, tail=TAIL_S, duration=None,
            vtt_settings="", description_heading=DESCRIPTION_HEADING, description_body=None, force=False):
     """字幕ファイルを書き、結果の辞書を返す。"""
@@ -350,48 +394,13 @@ def export(source, out, name=None, formats=("srt", "vtt", "lrc"), field="text", 
         warnings.append(f"本文の無い行 {len(empty)} 行は飛ばしました: {', '.join(empty)}")
     stem = _stem(name, path, kind)
     out = Path(out)
-    texts = {}
-    if "srt" in formats:
-        texts["srt"] = (out / f"{stem}.srt", srt(cue_list))
-    if "vtt" in formats:
-        texts["vtt"] = (out / f"{stem}.vtt", vtt(cue_list, vtt_settings))
-    if "lrc" in formats:
-        texts["lrc"] = (out / f"{stem}.lrc", lrc(rows))
-    fit = None
-    if "description" in formats:
-        lyrics_text = description(lines, description_heading)
-        texts["description"] = (out / f"{stem}_description.txt", lyrics_text)
-        size = len(lyrics_text.encode("utf-8"))
-        fit = {"bytes": size}
-        if description_body is not None:
-            body = Path(description_body).read_text(encoding="utf-8-sig")
-            total = len((body + "\n" + lyrics_text).encode("utf-8"))
-            fit.update({"body": str(description_body), "total_bytes": total, "limit_bytes": DESCRIPTION_LIMIT})
-            if total > DESCRIPTION_LIMIT:
-                raise PipelineError(f"概要欄の本文と歌詞を合わせると {total} バイトで、上限 {DESCRIPTION_LIMIT} バイトを超えます")
+    texts, fit = _build_texts(formats, lines, rows, cue_list, vtt_settings, description_heading, description_body, out, stem)
     data = {key: (target, text.encode("utf-8")) for key, (target, text) in texts.items()}
     record_path = out / f"{stem}_subtitles.json"
-    inputs = {_same_file(path): str(path)}
-    if description_body is not None:
-        inputs[_same_file(description_body)] = str(description_body)
-    for target in [target for target, _ in data.values()] + [record_path]:
-        if _same_file(target) in inputs:
-            raise PipelineError(f"{target.name} は入力（{inputs[_same_file(target)]}）と同じファイルです。入力は --force でも上書きしません。"
-                                "--out か --name を変えてください")
-    changed = [str(target) for target, payload in data.values() if target.is_file() and target.read_bytes() != payload]
-    if changed and not force:
-        raise PipelineError("中身の違うファイルが既にあります（上書きするなら --force）: " + ", ".join(changed))
+    outputs, changes = _collect_changes(data, record_path, path, description_body, force)
     timing = {}
     for row in rows:
         timing[row["timing"]] = timing.get(row["timing"], 0) + 1
-    outputs = {}
-    changes: dict[Path, bytes] = {}
-    for key, (target, payload) in data.items():
-        state = "unchanged" if target.is_file() and target.read_bytes() == payload else "written"
-        if state == "written":
-            changes[target] = payload
-        outputs[key] = {"path": target.name, "sha256": hashlib.sha256(payload).hexdigest(),
-                        "bytes": len(payload), "state": state}
     record = {"schema_version": SCHEMA, "source": {"path": str(path), "kind": kind, "sha256": sha256(path)}, "field": field,
               "settings": {"lead_s": lead, "tail_s": tail, "duration_s": duration, "vtt_settings": vtt_settings.strip(),
                            "description_heading": description_heading if "description" in formats else None},

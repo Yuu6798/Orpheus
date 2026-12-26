@@ -78,17 +78,8 @@ def parse_args(argv):
     return ap.parse_args(argv)
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Vector
-    from mathutils.bvhtree import BVHTree
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        s = {**DEFAULTS, **json.load(stream)}
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+def _open_and_validate(bpy, blend, s):
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE" and (not s["armature"] or obj.name == s["armature"])]
     if not armatures:
         raise SystemExit(f"アーマチュアがありません{'（' + s['armature'] + '）' if s['armature'] else ''}")
@@ -118,158 +109,142 @@ def main(argv=None):
             for m in c.modifiers:
                 if m.name.startswith(s["without"]):
                     m.show_viewport = False
+    return armature, scene, cloths, body, synced
 
-    def world_coords(obj):
-        """変形した後の頂点（世界の座標）のみ（毎コマの不要な三角形化を省く）。"""
-        evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        mesh = evaluated.to_mesh()
-        if len(mesh.vertices) != len(obj.data.vertices):
-            verts = len(mesh.vertices)
-            evaluated.to_mesh_clear()
-            raise SystemExit(f"{obj.name} のモディファイアが頂点の数を変えています（{len(obj.data.vertices)} → 変形した後 {verts}）。"
-                             "細分化などを止めた .blend で測ってください")
-        co = np.empty(len(mesh.vertices) * 3)
-        mesh.vertices.foreach_get("co", co)
+
+def _eval_world(bpy, obj, with_tris=False):
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    if len(mesh.vertices) != len(obj.data.vertices):
+        verts = len(mesh.vertices)
         evaluated.to_mesh_clear()
-        m = np.array(evaluated.matrix_world)
-        return co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
-
-    def world_mesh(obj):
-        """変形した後の頂点（世界の座標）と三角形。"""
-        evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        mesh = evaluated.to_mesh()
-        if len(mesh.vertices) != len(obj.data.vertices):   # 頂点の番号で元のメッシュと結ぶ所があるので、頂点の数を変えるモディファイアは止める
-            verts = len(mesh.vertices)
-            evaluated.to_mesh_clear()
-            raise SystemExit(f"{obj.name} のモディファイアが頂点の数を変えています（{len(obj.data.vertices)} → 変形した後 {verts}）。"
-                             "細分化などを止めた .blend で測ってください")
-        co = np.empty(len(mesh.vertices) * 3)
-        mesh.vertices.foreach_get("co", co)
+        raise SystemExit(f"{obj.name} のモディファイアが頂点の数を変えています（{len(obj.data.vertices)} → 変形した後 {verts}）。"
+                         "細分化などを止めた .blend で測ってください")
+    co = np.empty(len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", co)
+    tris = None
+    if with_tris:
         mesh.calc_loop_triangles()
         tris = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
         mesh.loop_triangles.foreach_get("vertices", tris)
-        evaluated.to_mesh_clear()
-        m = np.array(evaluated.matrix_world)
-        return co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3], tris.reshape(-1, 3)
+    evaluated.to_mesh_clear()
+    m = np.array(evaluated.matrix_world)
+    world = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+    return (world, tris.reshape(-1, 3)) if with_tris else world
 
-    patches = {}
-    for c in cloths:
-        group = c.vertex_groups.get(s["patch_group"])
-        patches[c.name] = set() if group is None else {v.index for v in c.data.vertices
-                                                         if any(g.group == group.index and g.weight > 0.5 for g in v.groups)}
 
-    caches_off = set()
+def _rest_mods_off(cloths, objects, caches_off):
+    """初期姿勢の形を評価する間だけ外すモディファイア: 布の押し出しの補正（Shrinkwrap）と、ファイルから動きを読む変形・焼いた物理の計算
+    （REST にしても開いたコマの形を返す。モディファイアの相手の筒なども。cloth_over.cached_motion）。戻り: 外したモディファイア（あとで戻す）。"""
+    off = [m for o in objects if o in cloths for m in o.modifiers if m.type == "SHRINKWRAP" and m.show_viewport]
+    cached = cached_motion(objects)
+    caches_off.update(f"{m.id_data.name}:{m.name}" for m in cached)
+    off += cached
+    for m in off:
+        m.show_viewport = False
+    return off
 
-    def rest_mods_off(objects):
-        """初期姿勢の形を評価する間だけ外すモディファイア: 布の押し出しの補正（Shrinkwrap）と、ファイルから動きを読む変形・焼いた物理の計算
-        （REST にしても開いたコマの形を返す。モディファイアの相手の筒なども。cloth_over.cached_motion）。戻り: 外したモディファイア（あとで戻す）。"""
-        off = [m for o in objects if o in cloths for m in o.modifiers if m.type == "SHRINKWRAP" and m.show_viewport]
-        cached = cached_motion(objects)
-        caches_off.update(f"{m.id_data.name}:{m.name}" for m in cached)
-        off += cached
-        for m in off:
-            m.show_viewport = False
-        return off
 
-    def cloth_layers(axis_xy):
-        """初期姿勢での層の番号と、すぐ外側の層の点。戻り: {名前: {"layer", "pair": [(相手, 三角形, 重み 3 つ, 向きの符号, 距離) か None]}}, 三角形"""
-        saved_mods = rest_mods_off(cloths)
-        saved_pose = armature.data.pose_position
-        armature.data.pose_position = "REST"
-        bpy.context.view_layer.update()
-        data = {c.name: world_mesh(c) for c in cloths}
-        verts, polys, owner = [], [], []
-        for name, (co, tris) in data.items():
-            base = len(verts)
-            verts.extend(Vector(p) for p in co)
-            for k, t in enumerate(tris):                 # 当て布の面は、層としては数えない
-                if any(int(v) in patches[name] for v in t):
-                    continue
-                polys.append((int(t[0]) + base, int(t[1]) + base, int(t[2]) + base))
-                owner.append((name, k))
-        tree = BVHTree.FromPolygons(verts, polys)
-        out = {}
-        for name, (co, tris) in data.items():
-            layer = np.zeros(len(co), dtype=int)
-            classified = np.zeros(len(co), dtype=bool)   # 層を数えた頂点（数えなかった頂点の layer は 0 のまま）
-            pair = [None] * len(co)
-            for i, p in enumerate(co):
-                if (i in patches[name]) != (s["patches"] == "only"):
-                    continue
-                origin = Vector((axis_xy[0], axis_xy[1], p[2]))
-                d = Vector(p) - origin
-                reach = d.length
-                if reach < 1e-4:
-                    continue
-                d = d / reach
-                hits, start, travelled = [], origin, 0.0
-                for _ in range(40):
-                    loc, normal, index, dist = tree.ray_cast(start, d)
-                    if loc is None:
-                        break
-                    travelled += dist
-                    hits.append((travelled, index, loc.copy(), normal.copy()))
-                    start = loc + d * 2e-5
-                    travelled += 2e-5
-                inside = [h for h in hits if h[0] < reach - 0.0003]
-                outside = [h for h in hits if h[0] > reach + 0.0003]
-                merged, last = 0, -1.0
-                for t, _, _, _ in inside:                # 0.2 mm より近い 2 つは同じ面のふち
-                    if t - last > 0.0002:
-                        merged += 1
-                    last = t
-                layer[i] = merged
-                classified[i] = True
-                if outside and outside[0][0] - reach < max(PAIR_REACH, s["max_gap"]):
-                    gap = outside[0][0] - reach
-                    t, index, loc, normal = outside[0]
-                    oname, k = owner[index]
-                    tri = data[oname][1][k]
-                    a_, b_, c_ = (data[oname][0][int(v)] for v in tri)
-                    v0, v1, v2 = b_ - a_, c_ - a_, np.array(loc) - a_
-                    d00, d01, d11, d20, d21 = v0 @ v0, v0 @ v1, v1 @ v1, v2 @ v0, v2 @ v1
-                    den = d00 * d11 - d01 * d01
-                    if abs(den) > 1e-16:
-                        w1 = (d11 * d20 - d01 * d21) / den
-                        w2 = (d00 * d21 - d01 * d20) / den
-                        n = np.cross(v0, v1)
-                        sign = 1.0 if float(n @ np.array(d)) >= 0 else -1.0
-                        pair[i] = (oname, int(k), (1.0 - w1 - w2, w1, w2), sign, float(gap))
-            out[name] = {"layer": layer, "pair": pair, "classified": classified}
-        armature.data.pose_position = saved_pose
-        for m in saved_mods:
-            m.show_viewport = True
-        bpy.context.view_layer.update()
-        return out, {name: tris for name, (co, tris) in data.items()}
+def _classify_cloth_vertex(p, axis_xy, tree, owner, data, max_gap, Vector):
+    origin = Vector((axis_xy[0], axis_xy[1], p[2]))
+    d = Vector(p) - origin
+    reach = d.length
+    if reach < 1e-4:
+        return None
+    d = d / reach
+    hits, start, travelled = [], origin, 0.0
+    for _ in range(40):
+        loc, normal, index, dist = tree.ray_cast(start, d)
+        if loc is None:
+            break
+        travelled += dist
+        hits.append((travelled, index, loc.copy(), normal.copy()))
+        start = loc + d * 2e-5
+        travelled += 2e-5
+    inside = [h for h in hits if h[0] < reach - 0.0003]
+    outside = [h for h in hits if h[0] > reach + 0.0003]
+    merged, last = 0, -1.0
+    for t, _, _, _ in inside:                # 0.2 mm より近い 2 つは同じ面のふち
+        if t - last > 0.0002:
+            merged += 1
+        last = t
+    pair = None
+    if outside and outside[0][0] - reach < max(PAIR_REACH, max_gap):
+        gap = outside[0][0] - reach
+        _, index, loc, _ = outside[0]
+        oname, k = owner[index]
+        tri = data[oname][1][k]
+        a_, b_, c_ = (data[oname][0][int(v)] for v in tri)
+        v0, v1, v2 = b_ - a_, c_ - a_, np.array(loc) - a_
+        d00, d01, d11, d20, d21 = v0 @ v0, v0 @ v1, v1 @ v1, v2 @ v0, v2 @ v1
+        den = d00 * d11 - d01 * d01
+        if abs(den) > 1e-16:
+            w1 = (d11 * d20 - d01 * d21) / den
+            w2 = (d00 * d21 - d01 * d20) / den
+            n = np.cross(v0, v1)
+            sign = 1.0 if float(n @ np.array(d)) >= 0 else -1.0
+            pair = (oname, int(k), (1.0 - w1 - w2, w1, w2), sign, float(gap))
+    return merged, pair
 
-    bone = armature.data.bones[s["axis_bone"]]
-    axis_xy = np.array(armature.matrix_world @ bone.head_local)[:2]
-    layers, tri_of = cloth_layers(axis_xy)
 
+def _measure_cloth_layers(bpy, armature, cloths, patches, axis_xy, caches_off, s, Vector, BVHTree):
+    """初期姿勢での層の番号と、すぐ外側の層の点。戻り: {名前: {"layer", "pair": [(相手, 三角形, 重み 3 つ, 向きの符号, 距離) か None]}}, 三角形"""
+    saved_mods = _rest_mods_off(cloths, cloths, caches_off)
+    saved_pose = armature.data.pose_position
+    armature.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    data = {c.name: _eval_world(bpy, c, with_tris=True) for c in cloths}
+    verts, polys, owner = [], [], []
+    for name, (co, tris) in data.items():
+        base = len(verts)
+        verts.extend(Vector(p) for p in co)
+        for k, t in enumerate(tris):                 # 当て布の面は、層としては数えない
+            if any(int(v) in patches[name] for v in t):
+                continue
+            polys.append((int(t[0]) + base, int(t[1]) + base, int(t[2]) + base))
+            owner.append((name, k))
+    tree = BVHTree.FromPolygons(verts, polys)
+    out = {}
+    for name, (co, _tris) in data.items():
+        layer = np.zeros(len(co), dtype=int)
+        classified = np.zeros(len(co), dtype=bool)   # 層を数えた頂点（数えなかった頂点の layer は 0 のまま）
+        pair = [None] * len(co)
+        for i, p in enumerate(co):
+            if (i in patches[name]) != (s["patches"] == "only"):
+                continue
+            result = _classify_cloth_vertex(p, axis_xy, tree, owner, data, s["max_gap"], Vector)
+            if result is None:
+                continue
+            layer[i], pair[i] = result
+            classified[i] = True
+        out[name] = {"layer": layer, "pair": pair, "classified": classified}
+    armature.data.pose_position = saved_pose
+    for m in saved_mods:
+        m.show_viewport = True
+    bpy.context.view_layer.update()
+    return out, {name: tris for name, (_co, tris) in data.items()}
+
+
+def _measure_rest_body(bpy, armature, cloths, body, layers, caches_off, s, Vector, BVHTree):
+    saved = armature.data.pose_position
+    armature.data.pose_position = "REST"
+    off = _rest_mods_off(cloths, cloths + [body], caches_off)
+    bpy.context.view_layer.update()
+    bco, btris = _eval_world(bpy, body, with_tris=True)
+    btree = BVHTree.FromPolygons([Vector(p) for p in bco], [tuple(int(v) for v in t) for t in btris])
     rest_stats = {}
-    if body is not None:                                 # 初期姿勢での、層ごとの体までの距離（押し出す距離を決める材料）
-        saved = armature.data.pose_position
-        armature.data.pose_position = "REST"
-        off = rest_mods_off(cloths + [body])
-        bpy.context.view_layer.update()
-        bco, btris = world_mesh(body)
-        btree = BVHTree.FromPolygons([Vector(p) for p in bco], [tuple(int(v) for v in t) for t in btris])
-        for c in cloths:
-            co, _ = world_mesh(c)
-            dist = np.array([btree.find_nearest(Vector(p))[3] for p in co])
-            rest_stats[c.name] = rest_layers(layers[c.name]["layer"], dist, layers[c.name]["classified"], s["rest_unlayered"])
-        for m in off:
-            m.show_viewport = True
-        armature.data.pose_position = saved
-        bpy.context.view_layer.update()
+    for c in cloths:
+        co, _ = _eval_world(bpy, c, with_tris=True)
+        dist = np.array([btree.find_nearest(Vector(p))[3] for p in co])
+        rest_stats[c.name] = rest_layers(layers[c.name]["layer"], dist, layers[c.name]["classified"], s["rest_unlayered"])
+    for m in off:
+        m.show_viewport = True
+    armature.data.pose_position = saved
+    bpy.context.view_layer.update()
+    return rest_stats
 
-    def counted(c, i, pr):
-        oname = pr[0]
-        if pr[4] > s["max_gap"] or (s["only_innermost"] and layers[c.name]["layer"][i] != 0):
-            return False
-        return not ((s["pair_from"] and c.name != s["pair_from"]) or (s["pair_to"] and oname != s["pair_to"]))
 
-    # Pre-pack active (cloth, owner) pairs into contiguous NumPy arrays for vectorized per-frame evaluation
+def _pack_active_pairs(cloths, layers, tri_of, counted):
     packed_pairs = {}
     for c in cloths:
         by_owner = {}
@@ -286,13 +261,14 @@ def main(argv=None):
             signs = np.asarray([it[3] for it in items], dtype=np.float64)
             groups.append((oname, src_idx, tri_v[:, 0], tri_v[:, 1], tri_v[:, 2], weights[:, 0:1], weights[:, 1:2], weights[:, 2:3], signs))
         packed_pairs[c.name] = groups
+    return packed_pairs
 
-    first, last = s["frames"] or (scene.frame_start, scene.frame_end)
-    tol = s["tol"]
+
+def _evaluate_frames(bpy, scene, cloths, packed_pairs, first, last, tol):
     rows = []
     for frame in range(int(first), int(last) + 1):
         scene.frame_set(frame)
-        co = {c.name: world_coords(c) for c in cloths}
+        co = {c.name: _eval_world(bpy, c) for c in cloths}
         row = {"frame": frame}
         total, worst = 0, 0.0
         for c in cloths:
@@ -317,6 +293,44 @@ def main(argv=None):
             worst = max(worst, deep)
         row["total"] = [total, round(worst * 1000, 1)]
         rows.append(row)
+    return rows
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        s = {**DEFAULTS, **json.load(stream)}
+    armature, scene, cloths, body, synced = _open_and_validate(bpy, a.blend, s)
+
+    patches = {}
+    for c in cloths:
+        group = c.vertex_groups.get(s["patch_group"])
+        patches[c.name] = set() if group is None else {v.index for v in c.data.vertices
+                                                         if any(g.group == group.index and g.weight > 0.5 for g in v.groups)}
+
+    caches_off = set()
+    bone = armature.data.bones[s["axis_bone"]]
+    axis_xy = np.array(armature.matrix_world @ bone.head_local)[:2]
+    layers, tri_of = _measure_cloth_layers(bpy, armature, cloths, patches, axis_xy, caches_off, s, Vector, BVHTree)
+    rest_stats = (_measure_rest_body(bpy, armature, cloths, body, layers, caches_off, s, Vector, BVHTree)
+                  if body is not None else {})
+
+    def counted(c, i, pr):
+        oname = pr[0]
+        if pr[4] > s["max_gap"] or (s["only_innermost"] and layers[c.name]["layer"][i] != 0):
+            return False
+        return not ((s["pair_from"] and c.name != s["pair_from"]) or (s["pair_to"] and oname != s["pair_to"]))
+
+    packed_pairs = _pack_active_pairs(cloths, layers, tri_of, counted)
+    first, last = s["frames"] or (scene.frame_start, scene.frame_end)
+    rows = _evaluate_frames(bpy, scene, cloths, packed_pairs, first, last, s["tol"])
+
     checked = {c.name: [p[4] for i, p in enumerate(layers[c.name]["pair"]) if p is not None and counted(c, i, p)] for c in cloths}
     # 距離の分布は、台本と同じく「いちばん内だけ」の絞りを掛けずに出す（数えた組の数 pairs_checked は掛ける）
     near = {c.name: [p[4] for p in layers[c.name]["pair"] if p is not None and p[4] <= s["max_gap"]

@@ -1,6 +1,7 @@
 """Optional private two-panel review. Use verified presentation frames, never independent players."""
 
 import contextlib
+import itertools
 import subprocess
 import tempfile
 from fractions import Fraction
@@ -36,7 +37,7 @@ def skeleton(size, pixels, model, i):
     }
 
     def connect(keys, color):
-        for a, b in zip(keys, keys[1:]):
+        for a, b in itertools.pairwise(keys):
             if a in points and b in points:
                 pen.line((points[a], points[b]), fill=color, width=10)
 
@@ -52,13 +53,40 @@ def skeleton(size, pixels, model, i):
     return image.resize(size, Image.Resampling.LANCZOS)
 
 
+def _panel_view(streams, side, i, sync, pixels, model):
+    if side >= len(streams):
+        return skeleton(pixels[1], sync.model_pixels, model, i)
+    if side and i:
+        for _ in range(sync.model_frames.step - 1):
+            next(streams[side])
+    _, array = next(streams[side])
+    return Image.fromarray(array[:, :, ::-1])
+
+
+def _draw_panel_side(image, pen, side, i, title, tint, frame, width, height, view, sync, logo, time_font):
+    x = width * side
+    image.paste(view, (x + (width - view.width) // 2, TOP + (height - view.height) // 2))
+    pen.rounded_rectangle((x + 18, 20, x + 29, 31), 3, fill=tint)
+    pen.text((x + 41, 26), title, font=logo, fill=tint, anchor="lm")
+    pen.text((x + 18, height + TOP + 28), f"F {frame:04}", font=time_font, fill="#f1f6ff", anchor="lm")
+    rate = sync.fps if not side else sync.fps * sync.model_frames.step
+    pen.text(
+        (x + width - 18, height + TOP + 28),
+        f"{float(frame / rate):.3f} s",
+        font=time_font,
+        fill="#bbcbe1",
+        anchor="rm",
+    )
+    pen.rectangle((x, image.height - 4, x + (i + 1) * width // len(sync.frames), image.height), fill=tint)
+
+
 def panels(sync, decoders, pixels, model, width, height):
     logo = ImageFont.load_default(size=18)
     time = ImageFont.load_default(size=19)
     second = "MODEL RENDER" if len(decoders) == 2 else "PROJECTED JOINTS"
     with contextlib.ExitStack() as stack:
         streams = []
-        for decoder, frames, size in zip(decoders, (sync.frames, sync.model_frames), pixels):
+        for decoder, frames, size in zip(decoders, (sync.frames, sync.model_frames), pixels, strict=False):
             log = stack.enter_context(tempfile.TemporaryFile())
             count = frames[-1] + 1 - frames.start
             stream = images(decoder, count, size, log, first=frames.start)
@@ -69,30 +97,8 @@ def panels(sync, decoders, pixels, model, width, height):
             for side, (title, tint, frame) in enumerate(
                 (("REFERENCE", LEFT, f), (second, RIGHT, sync.model_frames[i]))
             ):
-                x = width * side
-                if side < len(streams):
-                    if side and i:
-                        for _ in range(sync.model_frames.step - 1):
-                            next(streams[side])
-                    _, array = next(streams[side])
-                    view = Image.fromarray(array[:, :, ::-1])
-                else:
-                    view = skeleton(pixels[1], sync.model_pixels, model, i)
-                image.paste(view, (x + (width - view.width) // 2, TOP + (height - view.height) // 2))
-                pen.rounded_rectangle((x + 18, 20, x + 29, 31), 3, fill=tint)
-                pen.text((x + 41, 26), title, font=logo, fill=tint, anchor="lm")
-                pen.text((x + 18, height + TOP + 28), f"F {frame:04}", font=time, fill="#f1f6ff", anchor="lm")
-                rate = sync.fps if not side else sync.fps * sync.model_frames.step
-                pen.text(
-                    (x + width - 18, height + TOP + 28),
-                    f"{float(frame / rate):.3f} s",
-                    font=time,
-                    fill="#bbcbe1",
-                    anchor="rm",
-                )
-                pen.rectangle(
-                    (x, image.height - 4, x + (i + 1) * width // len(sync.frames), image.height), fill=tint
-                )
+                view = _panel_view(streams, side, i, sync, pixels, model)
+                _draw_panel_side(image, pen, side, i, title, tint, frame, width, height, view, sync, logo, time)
             yield image
         for stream in streams:
             next(stream, None)  # check decoder exits and reject extra samples

@@ -40,6 +40,7 @@ import json
 import math
 import os
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -50,7 +51,7 @@ else:  # Blender evaluates the adapter as a script.
     import resume_key
     import secondary_rig
 
-DEFAULTS = {"f_root_hz": 3.2, "f_tip_hz": 1.1, "damping": 0.30, "bend": 0.12, "substeps": 8, "push": 0.3, "settle_s": 1.0,
+DEFAULTS: dict[str, Any] = {"f_root_hz": 3.2, "f_tip_hz": 1.1, "damping": 0.30, "bend": 0.12, "substeps": 8, "push": 0.3, "settle_s": 1.0,
             "target": "rest", "follow": [], "colliders": [], "links": []}
 
 
@@ -545,8 +546,8 @@ def rendered(ob, view_layers):
 
 def save_state(path, model, chains, frames, fps, substeps, records, key=None):
     """コマごとのばねの状態（節の位置 x と、速さ（帯は 1 刻み前の位置）v）を npz に残す。後で途中のコマから続けられる。"""
-    data = {"model": model, "roots": np.array([c[0] for c in chains]), "nodes": np.array([len(c) + 1 for c in chains]),
-            "frames": np.array(frames), "fps": fps, "substeps": int(substeps), **(resume_key.entries(**key) if key else {})}
+    data: dict[str, Any] = {"model": model, "roots": np.array([c[0] for c in chains]), "nodes": np.array([len(c) + 1 for c in chains]),
+                            "frames": np.array(frames), "fps": fps, "substeps": int(substeps), **(resume_key.entries(**key) if key else {})}
     for i, row in enumerate(records):
         data[f"x{i}"], data[f"v{i}"] = row["x"], row["v"]
     with open(path, "wb") as stream:
@@ -627,6 +628,190 @@ def walk_chains(bones, pb, roots):
     return chains
 
 
+def _fitted_vertices(vl, sc, arm, bones, world0, spec):
+    """当たりを作るメッシュの静止の頂点（アーマチュアの空間）: objects の全頂点か、骨の重みがいちばん大きい骨が spec の骨の頂点"""
+    to_arm = np.linalg.inv(world0)
+    out = []
+    if spec.get("objects"):
+        for name in spec["objects"]:
+            o = vl.objects.get(name)
+            if o is None or o.type != "MESH" or secondary_rig.other_rig(o, arm):
+                raise SystemExit(f"対象の当たりを作るメッシュがありません: {name}")
+            co = np.zeros(len(o.data.vertices) * 3)
+            o.data.vertices.foreach_get("co", co)
+            m = to_arm @ np.array(o.matrix_world)
+            out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3])
+    else:
+        wanted = set(spec["bones"])
+        for o in vl.objects:
+            if o.type != "MESH" or secondary_rig.other_rig(o, arm) or not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（コレクションで隠した衣装など）は選ばない
+                continue
+            groups = {g.index: g.name for g in o.vertex_groups if g.name in bones}
+            if not groups:
+                continue
+            pick = []
+            for v in o.data.vertices:
+                best, which = 0.0, None
+                for g in v.groups:
+                    if g.group in groups and g.weight > best:
+                        best, which = g.weight, groups[g.group]
+                if which in wanted:
+                    pick.append(v.index)
+            if pick:
+                co = np.zeros(len(o.data.vertices) * 3)
+                o.data.vertices.foreach_get("co", co)
+                m = to_arm @ np.array(o.matrix_world)
+                out.append(co.reshape(-1, 3)[pick] @ m[:3, :3].T + m[:3, 3])
+    if not out:
+        raise SystemExit(f"当たりを作る頂点がありません（objects を渡すか、骨の重みを確かめてください）: {spec['bones']}")
+    return np.vstack(out)
+
+
+def _fit_all_capsules(vl, sc, arm, bones, world0, settings):
+    fitted = []
+    scale = uniform_scale(world0)                        # 輪切りはアーマチュアの中の単位で測るので、半径を世界の単位に直す
+    if settings.get("fitted") and scale is None:
+        raise SystemExit("拡大が軸ごとに違うアーマチュアでは、メッシュの輪切りから当たりを作れません（拡大をそろえてください）")
+    for spec in settings.get("fitted", []):
+        points = fit_capsules(_fitted_vertices(vl, sc, arm, bones, world0, spec), [np.array(bones[b].head_local) for b in spec["bones"]],
+                              spec["slices"], spec.get("extend_first", True))
+        if len(points) < 2:
+            raise SystemExit(f"当たりを作れる輪切りが 2 つ未満です: {spec['bones']}")
+        fitted.append((spec, [(j, point, radius * scale) for j, point, radius in points]))
+    return fitted
+
+
+def _sample_armature_frames(bpy, sc, arm, pb, frames, parents, chains, needed, world0):
+    # コマごとに読む（変形は止めて速くする。保存の前に戻す）
+    original_view = {(o.name, m.name): m.show_viewport for o in bpy.data.objects if o.type == "MESH" for m in o.modifiers}
+    for o in bpy.data.objects:
+        if o.type == "MESH":
+            for m in o.modifiers:
+                m.show_viewport = False
+    tracked = sorted(set(parents) | {n for c in chains for n in c} | set(needed))
+    poses = {n: np.zeros((len(frames), 4, 4)) for n in tracked}
+    heads = {n: np.zeros((len(frames), 3)) for n in tracked}
+    tips = {c[-1]: np.zeros((len(frames), 3)) for c in chains}
+    for k, f in enumerate(frames):
+        sc.frame_set(f)
+        if not np.allclose(np.array(arm.matrix_world), world0):
+            raise SystemExit("アーマチュアの物体が動いている .blend はまだ扱えません（骨の動きにしてください）")
+        for n in tracked:
+            poses[n][k] = np.array(pb[n].matrix)
+            heads[n][k] = np.array(pb[n].head)
+        for c in chains:
+            tips[c[-1]][k] = np.array(pb[c[-1]].tail)
+    parent_pose = [poses[p] for p in parents]
+    chain_pose = [np.stack([poses[n] for n in c], 1) for c in chains]                                   # 鎖ごと（コマ, 骨, 4, 4）
+    chain_nodes = [np.concatenate([np.stack([heads[n] for n in c], 1), tips[c[-1]][:, None]], 1) for c in chains]
+    return original_view, poses, heads, parent_pose, chain_pose, chain_nodes
+
+
+def _targets_for_chains(idx, rest_nodes, chains, parents, parent_pose, chain_pose, chain_nodes, poses, rest, settings, thigh, num_frames):
+    """鎖の番号の並び idx（同じ節の数）の、静止の節（鎖, 節, 3）・狙いの位置（コマ, 鎖, 節, 3）・狙いの骨の回転"""
+    nodes = np.array([rest_nodes[i] for i in idx])
+    chain_rest = np.array([[rest(n) for n in chains[i]] for i in idx])
+    if settings["target"] == "rest" and settings["follow"]:   # 骨と高さの並びで混ぜて付いて行く（リポジトリ外の試作と同じ）
+        moves = np.stack([poses[x["bone"]] @ np.linalg.inv(rest(x["bone"])) for x in settings["follow"]], 1)
+        flat = nodes.reshape(-1, 3)
+        extra = poses[thigh["bone"]] @ np.linalg.inv(rest(thigh["bone"])) if thigh else None
+        extra_w = lower_weights(flat[:, 2], thigh["weight"], thigh["from_height_m"], thigh["span_m"]) if thigh else None
+        x, turn = blend_follow(moves, height_weights(flat[:, 2], [x["height_m"] for x in settings["follow"]]), flat, extra, extra_w)
+        turn = turn.reshape((num_frames,) + nodes.shape[:2] + (3, 3))
+        return (nodes, x.reshape((num_frames,) + nodes.shape),
+                rotation_part(0.5 * (turn[:, :, :-1] + turn[:, :, 1:])) @ rotation_part(chain_rest))   # 骨の両端の回りの平均
+    if settings["target"] == "rest":                 # 鎖が親に固く付いて動いたとき（鎖の骨の回転と根元の位置は 0）
+        follow = np.array([parent_pose[i] @ np.linalg.inv(rest(parents[i])) for i in idx]).swapaxes(0, 1)
+        homogeneous = np.concatenate([nodes, np.ones(nodes.shape[:2] + (1,))], -1)
+        return (nodes, np.einsum("fcij,cnj->fcni", follow, homogeneous)[..., :3],
+                rotation_part(np.einsum("fcij,cnjk->fcnik", follow, chain_rest)))
+    if settings["target"] == "animation":
+        return (nodes, np.array([chain_nodes[i] for i in idx]).swapaxes(0, 1),
+                rotation_part(np.array([chain_pose[i] for i in idx]).swapaxes(0, 1)))
+    raise SystemExit(f"target は rest か animation: {settings['target']!r}")
+
+
+def _run_simulation(model, settings, chains, targets_for, to_world, colliders, poses, rest, world0, fitted, frames, fps, past, begin, starts):
+    records = [{} for _ in chains]
+    if model == "hair":
+        idx = list(range(len(chains)))
+        nodes, targets, target_rot = targets_for(idx)
+        whole = {}
+        start = {key: np.array([s[key] for s in starts]) for key in ("x", "v")} if starts[0] else None
+        sim, hits = simulate(to_world(nodes), to_world(targets)[begin:], [from_frame(c, begin) for c in colliders],
+                             [tuple(x) for x in settings["links"]], fps, int(settings["substeps"]),
+                             settings["f_root_hz"], settings["f_tip_hz"], settings["damping"],
+                             settings["bend"], settings["push"], settings["settle_s"],
+                             settings.get("self_gap_mm", 0.0) / 1000, start, whole)
+        records = [with_past(past and past[i], {key: whole[key][:, i] for key in ("x", "v")}) for i in idx]
+        sim = np.stack([row["x"] for row in records], 1)
+        sims, target_rots = [sim[:, i] for i in idx], [target_rot[:, i] for i in idx]
+        extra_report = {"collision_pushes": hits, "motion": motion_stats(sim, to_world(targets))}
+        if settings.get("self_gap_mm"):
+            extra_report["self_gap"] = {"asked_mm": settings["self_gap_mm"], **(gap_report(sim, to_world(nodes), 0.0) or {})}
+        return sims, target_rots, records, extra_report
+
+    sims, target_rots, ribbons = [], [], []
+    turn = poses[settings["hips"]][:, :3, :3] @ np.linalg.inv(rest(settings["hips"])[:3, :3])
+    hips = hip_axes(np.einsum("ij,fjk->fik", world0[:3, :3], turn))
+    for i in range(len(chains)):                      # 帯は 1 本ずつ（長さが違ってもよい）
+        nodes, targets, target_rot = targets_for([i])
+        sim = simulate_ribbon(to_world(nodes), to_world(targets)[begin:], [from_frame(c, begin) for c in colliders],
+                              {key: axis[begin:] for key, axis in hips.items()}, fps, int(settings["substeps"]),
+                              settings["f_root_hz"], settings["f_tip_hz"], settings["damping"], settings["gravity"],
+                              settings["lane"], settings["over"], settings["root_move_mm"] / 1000, settings["inelastic"],
+                              settings["interp"], settings["settle_s"],
+                              {key: starts[i][key][None] for key in ("x", "v")} if starts[i] else None, records[i])
+        records[i] = with_past(past and past[i], {key: records[i][key][:, 0] for key in ("x", "v")})
+        sim = records[i]["x"][:, None]
+        sims.append(sim[:, 0])
+        target_rots.append(target_rot[:, 0])
+        clear = surface_clear(sim, colliders)[:, :, 1:] if colliders else np.full((len(frames), 1, 1), np.inf)
+        ribbons.append({"root": chains[i][0], "motion": motion_stats(sim, to_world(targets)),
+                        "clearance_mm": {"min": round(float(clear.min()) * 1000, 1) if np.isfinite(clear.min()) else None,
+                                         "frames_under_3mm": int((clear.min(axis=(1, 2)) < -0.003).sum())}})
+    extra_report = {"ribbons": ribbons, "colliders": len(colliders),
+                    "fitted_radii_mm": [[round(radius * 1000, 1) for _, _, radius in points] for _, points in fitted]}
+    return sims, target_rots, records, extra_report
+
+
+def _bake_and_verify(sc, vl, pb, chains, parents, parent_pose, relation, rest, frames, sims, target_rots, rest_nodes, to_world, world0, Matrix):
+    to_armature = np.linalg.inv(world0)
+    for i, c in enumerate(chains):
+        sim_armature = sims[i] @ to_armature[:3, :3].T + to_armature[:3, 3]
+        basis = chain_basis(rotation_part(parent_pose[i]), relation[i], target_rots[i], np.diff(sim_armature, axis=1))
+        root_keys = root_location(parent_pose[i] @ np.linalg.inv(rest(parents[i])), rest(c[0]), sim_armature[:, 0])
+        for j, n in enumerate(c):
+            prev = None
+            for k, f in enumerate(frames):
+                q = Matrix(basis[k, j].tolist()).to_quaternion()
+                if prev is not None and q.dot(prev) < 0:
+                    q = -q
+                prev = q
+                pb[n].rotation_quaternion = q
+                pb[n].keyframe_insert("rotation_quaternion", frame=f)
+                if j == 0:                               # 根元の head を、ばねの根元の節に置く
+                    pb[n].location = root_keys[k].tolist()
+                    pb[n].keyframe_insert("location", frame=f)
+    # 確かめ: 焼き付けた骨の向きがばねの節の向きと、根元の head がばねの根元の節と合うこと。節の間の長さは、ばねの計算で
+    # 鎖のつなぎと当たりが節を動かすぶん伸び縮みするが、骨は長さを保つので、その先の節の位置の差は別に数える
+    worst = {"direction_deg": 0.0, "root_mm": 0.0, "nodes_mm": 0.0}
+    for k, f in enumerate(frames):
+        sc.frame_set(f)
+        vl.update()
+        for i, c in enumerate(chains):
+            got = to_world(np.array([np.array(pb[n].head) for n in c] + [np.array(pb[c[-1]].tail)]))
+            have, want = np.diff(got, axis=0), np.diff(sims[i][k], axis=0)
+            angle = np.arctan2(np.linalg.norm(np.cross(have, want), axis=1), np.sum(have * want, axis=1))
+            worst["direction_deg"] = max(worst["direction_deg"], float(np.degrees(angle.max())))
+            worst["root_mm"] = max(worst["root_mm"], float(np.linalg.norm(got[0] - sims[i][k, 0])) * 1000)
+            worst["nodes_mm"] = max(worst["nodes_mm"], float(np.linalg.norm(got - sims[i][k], axis=1).max()) * 1000)
+    stretch = np.concatenate([(np.linalg.norm(np.diff(sims[i], axis=1), axis=2)
+                               - np.linalg.norm(np.diff(to_world(rest_nodes[i]), axis=0), axis=1)[None]).ravel()
+                              for i in range(len(chains))]) * 1000
+    return worst, stretch
+
+
 def main(argv=None):
     import bpy  # Blender の中でだけ使える
     from mathutils import Matrix
@@ -673,102 +858,14 @@ def main(argv=None):
     # 静止の節と、骨どうしの静止での回転（鎖ごと）
     rest_nodes = [np.array([np.array(bones[n].head_local) for n in c] + [np.array(bones[c[-1]].tail_local)]) for c in chains]
     relation = [np.array([rotation_part(np.linalg.inv(rest(p if j == 0 else c[j - 1])) @ rest(n)) for j, n in enumerate(c)])
-                for c, p in zip(chains, parents)]
-
-    def fitted_vertices(spec):
-        """当たりを作るメッシュの静止の頂点（アーマチュアの空間）: objects の全頂点か、骨の重みがいちばん大きい骨が spec の骨の頂点"""
-        to_arm = np.linalg.inv(world0)
-        out = []
-        if spec.get("objects"):
-            for name in spec["objects"]:
-                o = vl.objects.get(name)
-                if o is None or o.type != "MESH" or secondary_rig.other_rig(o, arm):
-                    raise SystemExit(f"対象の当たりを作るメッシュがありません: {name}")
-                co = np.zeros(len(o.data.vertices) * 3)
-                o.data.vertices.foreach_get("co", co)
-                m = to_arm @ np.array(o.matrix_world)
-                out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3])
-        else:
-            wanted = set(spec["bones"])
-            for o in vl.objects:
-                if o.type != "MESH" or secondary_rig.other_rig(o, arm) or not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（コレクションで隠した衣装など）は選ばない
-                    continue
-                groups = {g.index: g.name for g in o.vertex_groups if g.name in bones}
-                if not groups:
-                    continue
-                pick = []
-                for v in o.data.vertices:
-                    best, which = 0.0, None
-                    for g in v.groups:
-                        if g.group in groups and g.weight > best:
-                            best, which = g.weight, groups[g.group]
-                    if which in wanted:
-                        pick.append(v.index)
-                if pick:
-                    co = np.zeros(len(o.data.vertices) * 3)
-                    o.data.vertices.foreach_get("co", co)
-                    m = to_arm @ np.array(o.matrix_world)
-                    out.append(co.reshape(-1, 3)[pick] @ m[:3, :3].T + m[:3, 3])
-        if not out:
-            raise SystemExit(f"当たりを作る頂点がありません（objects を渡すか、骨の重みを確かめてください）: {spec['bones']}")
-        return np.vstack(out)
-
-    fitted = []
-    scale = uniform_scale(world0)                        # 輪切りはアーマチュアの中の単位で測るので、半径を世界の単位に直す
-    if settings.get("fitted") and scale is None:
-        raise SystemExit("拡大が軸ごとに違うアーマチュアでは、メッシュの輪切りから当たりを作れません（拡大をそろえてください）")
-    for spec in settings.get("fitted", []):
-        points = fit_capsules(fitted_vertices(spec), [np.array(bones[b].head_local) for b in spec["bones"]], spec["slices"],
-                              spec.get("extend_first", True))
-        if len(points) < 2:
-            raise SystemExit(f"当たりを作れる輪切りが 2 つ未満です: {spec['bones']}")
-        fitted.append((spec, [(j, point, radius * scale) for j, point, radius in points]))
-
-    # コマごとに読む（変形は止めて速くする。保存の前に戻す）
-    original_view = {(o.name, m.name): m.show_viewport for o in bpy.data.objects if o.type == "MESH" for m in o.modifiers}
-    for o in bpy.data.objects:
-        if o.type == "MESH":
-            for m in o.modifiers:
-                m.show_viewport = False
-    tracked = sorted(set(parents) | {n for c in chains for n in c} | set(needed))
-    poses = {n: np.zeros((len(frames), 4, 4)) for n in tracked}
-    heads = {n: np.zeros((len(frames), 3)) for n in tracked}
-    tips = {c[-1]: np.zeros((len(frames), 3)) for c in chains}
-    for k, f in enumerate(frames):
-        sc.frame_set(f)
-        if not np.allclose(np.array(arm.matrix_world), world0):
-            raise SystemExit("アーマチュアの物体が動いている .blend はまだ扱えません（骨の動きにしてください）")
-        for n in tracked:
-            poses[n][k] = np.array(pb[n].matrix)
-            heads[n][k] = np.array(pb[n].head)
-        for c in chains:
-            tips[c[-1]][k] = np.array(pb[c[-1]].tail)
-    parent_pose = [poses[p] for p in parents]
-    chain_pose = [np.stack([poses[n] for n in c], 1) for c in chains]                                   # 鎖ごと（コマ, 骨, 4, 4）
-    chain_nodes = [np.concatenate([np.stack([heads[n] for n in c], 1), tips[c[-1]][:, None]], 1) for c in chains]
+                for c, p in zip(chains, parents, strict=True)]
+    fitted = _fit_all_capsules(vl, sc, arm, bones, world0, settings)
+    original_view, poses, heads, parent_pose, chain_pose, chain_nodes = _sample_armature_frames(
+        bpy, sc, arm, pb, frames, parents, chains, needed, world0)
 
     def targets_for(idx):
-        """鎖の番号の並び idx（同じ節の数）の、静止の節（鎖, 節, 3）・狙いの位置（コマ, 鎖, 節, 3）・狙いの骨の回転"""
-        nodes = np.array([rest_nodes[i] for i in idx])
-        chain_rest = np.array([[rest(n) for n in chains[i]] for i in idx])
-        if settings["target"] == "rest" and settings["follow"]:   # 骨と高さの並びで混ぜて付いて行く（リポジトリ外の試作と同じ）
-            moves = np.stack([poses[x["bone"]] @ np.linalg.inv(rest(x["bone"])) for x in settings["follow"]], 1)
-            flat = nodes.reshape(-1, 3)
-            extra = poses[thigh["bone"]] @ np.linalg.inv(rest(thigh["bone"])) if thigh else None
-            extra_w = lower_weights(flat[:, 2], thigh["weight"], thigh["from_height_m"], thigh["span_m"]) if thigh else None
-            x, turn = blend_follow(moves, height_weights(flat[:, 2], [x["height_m"] for x in settings["follow"]]), flat, extra, extra_w)
-            turn = turn.reshape((len(frames),) + nodes.shape[:2] + (3, 3))
-            return (nodes, x.reshape((len(frames),) + nodes.shape),
-                    rotation_part(0.5 * (turn[:, :, :-1] + turn[:, :, 1:])) @ rotation_part(chain_rest))   # 骨の両端の回りの平均
-        if settings["target"] == "rest":                 # 鎖が親に固く付いて動いたとき（鎖の骨の回転と根元の位置は 0）
-            follow = np.array([parent_pose[i] @ np.linalg.inv(rest(parents[i])) for i in idx]).swapaxes(0, 1)
-            homogeneous = np.concatenate([nodes, np.ones(nodes.shape[:2] + (1,))], -1)
-            return (nodes, np.einsum("fcij,cnj->fcni", follow, homogeneous)[..., :3],
-                    rotation_part(np.einsum("fcij,cnjk->fcnik", follow, chain_rest)))
-        if settings["target"] == "animation":
-            return (nodes, np.array([chain_nodes[i] for i in idx]).swapaxes(0, 1),
-                    rotation_part(np.array([chain_pose[i] for i in idx]).swapaxes(0, 1)))
-        raise SystemExit(f"target は rest か animation: {settings['target']!r}")
+        return _targets_for_chains(idx, rest_nodes, chains, parents, parent_pose, chain_pose, chain_nodes,
+                                   poses, rest, settings, thigh, len(frames))
 
     def to_world(points):
         return points @ world0[:3, :3].T + world0[:3, 3]
@@ -782,86 +879,17 @@ def main(argv=None):
             colliders.append({"pa": to_world(c["pa"]), "pb": to_world(c["pb"]), "ra": c["ra"], "rb": c["rb"],
                               "qa": to_world(c["qa"]), "qb": to_world(c["qb"]), "open_a": c["open_a"], "open_b": c["open_b"]})
 
-    sims, target_rots, extra_report = [], [], {}
     key = state_key(settings, world0, poses, chains, fitted) if settings.get("state") or settings.get("resume") else None
     past = load_state(settings.get("resume"), model, chains, frames, fps, settings["substeps"], settings.get("resume_from"), key)
     begin = len(past[0]["x"]) - 1 if past else 0          # このコマの状態から先だけを計算する（前のコマは残した節のまま）
     starts = [{key: p[key][-1] for key in ("x", "v")} for p in past] if past else [None] * len(chains)
-    records = [{} for _ in chains]
-    if model == "hair":
-        idx = list(range(len(chains)))
-        nodes, targets, target_rot = targets_for(idx)
-        whole = {}
-        start = {key: np.array([s[key] for s in starts]) for key in ("x", "v")} if starts[0] else None
-        sim, hits = simulate(to_world(nodes), to_world(targets)[begin:], [from_frame(c, begin) for c in colliders], [tuple(x) for x in settings["links"]], fps,
-                             int(settings["substeps"]), settings["f_root_hz"], settings["f_tip_hz"], settings["damping"],
-                             settings["bend"], settings["push"], settings["settle_s"], settings.get("self_gap_mm", 0.0) / 1000, start, whole)
-        records = [with_past(past and past[i], {key: whole[key][:, i] for key in ("x", "v")}) for i in idx]
-        sim = np.stack([row["x"] for row in records], 1)
-        sims, target_rots = [sim[:, i] for i in idx], [target_rot[:, i] for i in idx]
-        extra_report = {"collision_pushes": hits, "motion": motion_stats(sim, to_world(targets))}
-        if settings.get("self_gap_mm"):
-            extra_report["self_gap"] = {"asked_mm": settings["self_gap_mm"], **(gap_report(sim, to_world(nodes), 0.0) or {})}
-    else:
-        turn = poses[settings["hips"]][:, :3, :3] @ np.linalg.inv(rest(settings["hips"])[:3, :3])
-        hips = hip_axes(np.einsum("ij,fjk->fik", world0[:3, :3], turn))
-        ribbons = []
-        for i in range(len(chains)):                      # 帯は 1 本ずつ（長さが違ってもよい）
-            nodes, targets, target_rot = targets_for([i])
-            sim = simulate_ribbon(to_world(nodes), to_world(targets)[begin:], [from_frame(c, begin) for c in colliders],
-                                  {key: axis[begin:] for key, axis in hips.items()}, fps, int(settings["substeps"]),
-                                  settings["f_root_hz"], settings["f_tip_hz"], settings["damping"], settings["gravity"],
-                                  settings["lane"], settings["over"], settings["root_move_mm"] / 1000, settings["inelastic"],
-                                  settings["interp"], settings["settle_s"],
-                                  {key: starts[i][key][None] for key in ("x", "v")} if starts[i] else None, records[i])
-            records[i] = with_past(past and past[i], {key: records[i][key][:, 0] for key in ("x", "v")})
-            sim = records[i]["x"][:, None]
-            sims.append(sim[:, 0])
-            target_rots.append(target_rot[:, 0])
-            clear = surface_clear(sim, colliders)[:, :, 1:] if colliders else np.full((len(frames), 1, 1), np.inf)
-            ribbons.append({"root": chains[i][0], "motion": motion_stats(sim, to_world(targets)),
-                            "clearance_mm": {"min": round(float(clear.min()) * 1000, 1) if np.isfinite(clear.min()) else None,
-                                             "frames_under_3mm": int((clear.min(axis=(1, 2)) < -0.003).sum())}})
-        extra_report = {"ribbons": ribbons, "colliders": len(colliders),
-                        "fitted_radii_mm": [[round(radius * 1000, 1) for _, _, radius in points] for _, points in fitted]}
-
+    sims, target_rots, records, extra_report = _run_simulation(
+        model, settings, chains, targets_for, to_world, colliders, poses, rest, world0, fitted, frames, fps, past, begin, starts)
     if settings.get("state"):
         save_state(settings["state"], model, chains, frames, fps, settings["substeps"], records, key)
 
-    # 骨にする
-    to_armature = np.linalg.inv(world0)
-    for i, c in enumerate(chains):
-        sim_armature = sims[i] @ to_armature[:3, :3].T + to_armature[:3, 3]
-        basis = chain_basis(rotation_part(parent_pose[i]), relation[i], target_rots[i], np.diff(sim_armature, axis=1))
-        root_keys = root_location(parent_pose[i] @ np.linalg.inv(rest(parents[i])), rest(c[0]), sim_armature[:, 0])
-        for j, n in enumerate(c):
-            prev = None
-            for k, f in enumerate(frames):
-                q = Matrix(basis[k, j].tolist()).to_quaternion()
-                if prev is not None and q.dot(prev) < 0:
-                    q = -q
-                prev = q
-                pb[n].rotation_quaternion = q
-                pb[n].keyframe_insert("rotation_quaternion", frame=f)
-                if j == 0:                               # 根元の head を、ばねの根元の節に置く
-                    pb[n].location = root_keys[k].tolist()
-                    pb[n].keyframe_insert("location", frame=f)
-    # 確かめ: 焼き付けた骨の向きがばねの節の向きと、根元の head がばねの根元の節と合うこと。節の間の長さは、ばねの計算で
-    # 鎖のつなぎと当たりが節を動かすぶん伸び縮みするが、骨は長さを保つので、その先の節の位置の差は別に数える
-    worst = {"direction_deg": 0.0, "root_mm": 0.0, "nodes_mm": 0.0}
-    for k, f in enumerate(frames):
-        sc.frame_set(f)
-        vl.update()
-        for i, c in enumerate(chains):
-            got = to_world(np.array([np.array(pb[n].head) for n in c] + [np.array(pb[c[-1]].tail)]))
-            have, want = np.diff(got, axis=0), np.diff(sims[i][k], axis=0)
-            angle = np.arctan2(np.linalg.norm(np.cross(have, want), axis=1), np.sum(have * want, axis=1))
-            worst["direction_deg"] = max(worst["direction_deg"], float(np.degrees(angle.max())))
-            worst["root_mm"] = max(worst["root_mm"], float(np.linalg.norm(got[0] - sims[i][k, 0])) * 1000)
-            worst["nodes_mm"] = max(worst["nodes_mm"], float(np.linalg.norm(got - sims[i][k], axis=1).max()) * 1000)
-    stretch = np.concatenate([(np.linalg.norm(np.diff(sims[i], axis=1), axis=2)
-                               - np.linalg.norm(np.diff(to_world(rest_nodes[i]), axis=0), axis=1)[None]).ravel()
-                              for i in range(len(chains))]) * 1000
+    worst, stretch = _bake_and_verify(sc, vl, pb, chains, parents, parent_pose, relation, rest, frames, sims, target_rots,
+                                      rest_nodes, to_world, world0, Matrix)
     for o in bpy.data.objects:
         if o.type == "MESH":
             for m in o.modifiers:
@@ -872,7 +900,7 @@ def main(argv=None):
              ["thigh", "fitted", "fit_margin_mm", "hips", "gravity", "lane", "over", "root_move_mm", "inelastic", "interp"])
     report = {"schema_version": "model3d-spring-bones/0.1", "blender": bpy.app.version_string, "armature": arm.name,
               "frames": [frames[0], frames[-1]], "fps": fps,
-              "chains": [{"root": c[0], "bones": len(c), "parent": p} for c, p in zip(chains, parents)],
+              "chains": [{"root": c[0], "bones": len(c), "parent": p} for c, p in zip(chains, parents, strict=True)],
               "settings": {k: settings.get(k, model if k == "model" else None) for k in keys}, **extra_report,
               **({"resumed_from": frames[begin]} if settings.get("resume") else {}),
               "spring_stretch_mm": {"max": round(float(stretch.max()), 2), "min": round(float(stretch.min()), 2)},

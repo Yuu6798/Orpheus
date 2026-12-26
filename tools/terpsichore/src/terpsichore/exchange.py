@@ -68,38 +68,66 @@ def write_bvh(m: Motion, path: Path):
     return verify_bvh(m, path)
 
 
+def _step_bvh_row(fields, stack, parent, offsets, tips):
+    head = fields[0]
+    if head in ("ROOT", "JOINT"):
+        key = fields[1]
+        parent[key] = stack[-1] if stack else None
+        stack.append(key)
+        return
+    if head == "End":
+        stack.append(None)
+        return
+    if head == "}":
+        stack.pop()
+        return
+    if head == "OFFSET":
+        vector = np.array(fields[1:], float)
+        target = tips if stack[-1] is None else offsets
+        target[stack[-2] if stack[-1] is None else stack[-1]] = vector
+        return
+    if head == "CHANNELS":
+        expected = ["Zrotation", "Xrotation", "Yrotation"]
+        if len(stack) == 1:
+            expected = ["Xposition", "Yposition", "Zposition", *expected]
+        if fields[1:] != [str(len(expected)), *expected]:
+            raise ValueError("BVH channel order changed")
+
+
+def _parse_bvh_hierarchy(rows):
+    stack, parent, offsets, tips = [], {}, {}, {}
+    for row in rows:
+        _step_bvh_row(row.split(), stack, parent, offsets, tips)
+    return stack, parent, offsets, tips
+
+
+def _zxy_rotation(angles_deg, count):
+    z, x, y = np.deg2rad(angles_deg).T
+    cz, cx, cy = np.cos(z), np.cos(x), np.cos(y)
+    sz, sx, sy = np.sin(z), np.sin(x), np.sin(y)
+    return np.stack(
+        [
+            cz * cy - sz * sx * sy,
+            -sz * cx,
+            cz * sy + sz * sx * cy,
+            sz * cy + cz * sx * sy,
+            cz * cx,
+            sz * sy - cz * sx * cy,
+            -cx * sy,
+            sx,
+            cx * cy,
+        ],
+        -1,
+    ).reshape(count, 3, 3)
+
+
 def verify_bvh(m: Motion, path: Path):
     """Read back the written bytes with an independent ZXY matrix calculation."""
     lines = path.read_text("ascii").splitlines()
     split = lines.index("MOTION")
     if int(lines[split + 1].split()[-1]) != m.count or abs(float(lines[split + 2].split()[-1]) - m.dt) > 1e-12:
         raise ValueError("BVH frame clock changed")
-    stack = []
-    parent = {}
-    offsets = {}
-    tips = {}
-    for row in lines[1:split]:
-        fields = row.split()
-        if fields[0] in ("ROOT", "JOINT"):
-            key = fields[1]
-            parent[key] = stack[-1] if stack else None
-            stack.append(key)
-        elif fields[0] == "End":
-            stack.append(None)
-        elif fields[0] == "}":
-            stack.pop()
-        elif fields[0] == "OFFSET":
-            vector = np.array(fields[1:], float)
-            if stack[-1] is None:
-                tips[stack[-2]] = vector
-            else:
-                offsets[stack[-1]] = vector
-        elif fields[0] == "CHANNELS":
-            expected = ["Zrotation", "Xrotation", "Yrotation"]
-            if len(stack) == 1:
-                expected = ["Xposition", "Yposition", "Zposition", *expected]
-            if fields[1:] != [str(len(expected)), *expected]:
-                raise ValueError("BVH channel order changed")
+    stack, parent, offsets, tips = _parse_bvh_hierarchy(lines[1:split])
     matrix = np.loadtxt(lines[split + 3 :])
     if (
         stack
@@ -109,31 +137,12 @@ def verify_bvh(m: Motion, path: Path):
         or set(tips) != set(parent) - set(parent.values())
     ):
         raise ValueError("incomplete BVH")
-    points = {}
-    world = {}
-    errors = []
-    basis = []
+    points, world, errors, basis = {}, {}, [], []
     for i, (name, ancestor) in enumerate(parent.items()):
         k = m.index[name]
         if ancestor != (m.names[m.parent[k]] if m.parent[k] >= 0 else None):
             raise ValueError("BVH parents changed")
-        z, x, y = np.deg2rad(matrix[:, 3 + i * 3 : 6 + i * 3]).T
-        cz, cx, cy = np.cos(z), np.cos(x), np.cos(y)
-        sz, sx, sy = np.sin(z), np.sin(x), np.sin(y)
-        local = np.stack(
-            [
-                cz * cy - sz * sx * sy,
-                -sz * cx,
-                cz * sy + sz * sx * cy,
-                sz * cy + cz * sx * sy,
-                cz * cx,
-                sz * sy - cz * sx * cy,
-                -cx * sy,
-                sx,
-                cx * cy,
-            ],
-            -1,
-        ).reshape(m.count, 3, 3)
+        local = _zxy_rotation(matrix[:, 3 + i * 3 : 6 + i * 3], m.count)
         if ancestor is None:
             points[name] = matrix[:, :3] + offsets[name]
             world[name] = local

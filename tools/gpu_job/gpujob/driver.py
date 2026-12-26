@@ -413,7 +413,7 @@ class Driver:
             if not left:
                 break
             batch = left[:BATCH]
-            self.steady(lambda: self.link.send(self.bundle.parts, batch, "incoming", self.remaining(limit)), limit, "転送")
+            self.steady(lambda batch=batch: self.link.send(self.bundle.parts, batch, "incoming", self.remaining(limit)), limit, "転送")
         self.steady(lambda: self.link.call("unpack", expect=self.bundle.digest, timeout=self.remaining(limit)), limit, "展開")
 
     def start(self, limit):
@@ -432,7 +432,7 @@ class Driver:
         offset, shown = log.stat().st_size if log.exists() else 0, None
         waiting = time.monotonic()
         while True:
-            got = self.steady(lambda: self.link.call("poll", offset=offset, lease=lease), time.monotonic() + lease, "接続")
+            got = self.steady(lambda offset=offset: self.link.call("poll", offset=offset, lease=lease), time.monotonic() + lease, "接続")
             data = base64.b64decode(got["log"])
             if data:
                 with open(log, "ab") as stream:
@@ -478,7 +478,7 @@ class Driver:
             if not left:
                 break
             batch = left[:BATCH]
-            self.steady(lambda: self.link.fetch("out/parts", batch, incoming, self.remaining(limit)), limit, "回収")
+            self.steady(lambda batch=batch: self.link.fetch("out/parts", batch, incoming, self.remaining(limit)), limit, "回収")
             stuck = stuck + 1 if len(missing(rows, incoming, ready)) == len(left) else 0
             require(stuck < 5, "回収した断片の sha256 が合いません")
         try:

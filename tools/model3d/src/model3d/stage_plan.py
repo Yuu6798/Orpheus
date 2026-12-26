@@ -33,6 +33,7 @@ render.stage が描くトラック（model3d-stage-track/0.1）を作る。計�
   (j < 4 なら -1、ほかは 1) × pan.spread + pan.swing × sin(2π b / pan.period + j × pan.step) 度。
 """
 import math
+from typing import Any
 
 import numpy as np
 
@@ -42,16 +43,16 @@ SIGNALS = ("low", "mid", "high", "hit", "punch")
 BEAMS = 8
 EPS = 1e-6      # 時刻の境目は、この秒だけ前のコマから届いたとみなす（ちょうど当たるコマを、浮動小数の丸めで取り違えない）
 VIEW_KEYS = ("az", "dist", "height", "lens", "target")
-CAMERA_BASE = {"az": 0.0, "dist": 3.6, "height": 1.1, "lens": 35.0, "target": {"hips": 0.6, "z": 0.95}}
-SMOOTH = {"hips": {"sigma": 6.0}, "head": {"sigma": 1.5, "radius": 6}}
-EFFECTS = {
+CAMERA_BASE: dict[str, Any] = {"az": 0.0, "dist": 3.6, "height": 1.1, "lens": 35.0, "target": {"hips": 0.6, "z": 0.95}}
+SMOOTH: dict[str, Any] = {"hips": {"sigma": 6.0}, "head": {"sigma": 1.5, "radius": 6}}
+EFFECTS: dict[str, Any] = {
     "whip": {"before": 0.3, "hold": 0.15, "after": 0.5, "zoom": 0.35, "turn": [6.0, 10.0], "ease": "smooth"},
     "push": {"amount": 0.06, "tau": 0.12, "length": 0.4},
     "shake": {"tau": 0.18, "length": 0.6, "x": [0.05, 95.0], "z": [0.035, 80.0]},
     "beat_push": {"strong": 0.045, "weak": 0.022, "every": 4, "tau": 0.12},
 }
 PALETTE = [{"a": [0.30, 0.09, 1.0], "b": [1.0, 0.05, 0.45]}]      # render.stage の既定の縁の色と同じ
-LIGHTS = {
+LIGHTS: dict[str, Any] = {
     "hit": {"frames": 9.0},
     "punch": {"at": [], "frames": 12.0},
     "wall": {"base": 0.12, "low": 0.9, "punch": 1.2, "level": True, "scroll": -0.04},

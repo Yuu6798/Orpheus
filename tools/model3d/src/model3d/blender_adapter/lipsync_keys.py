@@ -53,24 +53,7 @@ def curves_of(data):
     return [action] if hasattr(action, "fcurves") else []
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = json.load(stream)
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    scene, shapes = bpy.context.scene, settings.get("shapes")
-    actual_fps = scene.render.fps / scene.render.fps_base
-    if abs(actual_fps - settings["fps"]) > 1e-3:
-        raise SystemExit(f"fps が .blend と違います: 設定 {settings['fps']:g}、.blend {actual_fps:g}")
-    armature = None
-    if shapes is None or settings.get("armature"):
-        if not settings.get("armature") and sum(o.type == "ARMATURE" for o in bpy.data.objects) != 1:
-            raise SystemExit("アーマチュアが 1 つに決まりません（armature で名前を渡してください）")
-        armature = pick_armature(bpy.data.objects, settings.get("armature"))
+def _resolve_lipsync_binds(scene, armature, shapes, settings):
     binds, unbound = {}, []
     if shapes is None:
         extension = getattr(armature.data, "vrm_addon_extension", None)
@@ -92,7 +75,10 @@ def main(argv=None):
                 raise SystemExit(f"{mouth} の形状キーがどのメッシュにもありません: {missing}")
     if not any(binds.values()):
         raise SystemExit("口の形の割り当てがありません（vrm.expressions で aa・ih・ou・ee・oh に割り当てるか、shapes を渡してください）")
-    values, start = tracks(settings["values"], binds), settings["start_frame"]
+    return binds, unbound
+
+
+def _check_and_clear_curves(bpy, values, replace):
     taken = {}
     for name, key in values:
         obj = bpy.data.objects.get(name)
@@ -110,7 +96,7 @@ def main(argv=None):
             taken[name, key] = found
         if data is not None and len(data.nla_tracks):
             raise SystemExit(f"{name} の形状キーの動きが NLA の層にあります。1 つのアクションに焼いてから使ってください")
-    if taken and not settings.get("replace"):
+    if taken and not replace:
         raise SystemExit(f"もう動きのある形状キーです（replace を true にすると置き換えます）: {sorted(f'{o}:{k}' for o, k in taken)}")
     cleared = set()
     for (name, key), rows in taken.items():
@@ -120,6 +106,30 @@ def main(argv=None):
         cleared.add(slot)
         for bag, curve in rows:
             bag.fcurves.remove(curve)
+    return taken
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = json.load(stream)
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    scene, shapes = bpy.context.scene, settings.get("shapes")
+    actual_fps = scene.render.fps / scene.render.fps_base
+    if abs(actual_fps - settings["fps"]) > 1e-3:
+        raise SystemExit(f"fps が .blend と違います: 設定 {settings['fps']:g}、.blend {actual_fps:g}")
+    armature = None
+    if shapes is None or settings.get("armature"):
+        if not settings.get("armature") and sum(o.type == "ARMATURE" for o in bpy.data.objects) != 1:
+            raise SystemExit("アーマチュアが 1 つに決まりません（armature で名前を渡してください）")
+        armature = pick_armature(bpy.data.objects, settings.get("armature"))
+    binds, unbound = _resolve_lipsync_binds(scene, armature, shapes, settings)
+    values, start = tracks(settings["values"], binds), settings["start_frame"]
+    taken = _check_and_clear_curves(bpy, values, settings.get("replace"))
     shared = {}
     for (name, key), series in values.items():
         shapes_data = bpy.data.objects[name].data.shape_keys

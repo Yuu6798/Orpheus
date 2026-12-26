@@ -32,6 +32,7 @@ evidence: measured。異常と読むかは、絵を見て人やエージェン�
 """
 import fnmatch
 import math
+from typing import Any
 
 import numpy as np
 
@@ -58,7 +59,7 @@ REQUIRED_ROLES = ("hips", "spine", "head", *(f"{side}_{part}" for side in SIDES
 TORSO_ROLES = ("hips", "spine", "chest", "upper_chest", "neck")
 
 # しきい値の既定（仮の値。コードで作った試しの動きと、2 作目・3 作目の VRM のダンスで決めた。長さは m、角度は度）
-DEFAULTS = {
+DEFAULTS: dict[str, Any] = {
     "arm_upper": [[0.55, 0.042], [0.80, 0.042], [1.00, 0.040]],     # 二の腕の上の点（付け根からの割合 u, 太さの半分 r）。最後の点がひじ
     "arm_lower": [[0.33, 0.036], [0.66, 0.033], [1.00, 0.030]],     # 前腕の上の点。最後の点が手首
     "fist": [0.075, 0.032],                                         # 手首からこぶしの中心まで, こぶしの太さの半分
@@ -106,7 +107,7 @@ SEVERITY_SCALE = {"cm": 1.0, "度": 30.0, "回": 3.0, "%": 1e9}
 
 def settings(parameters):
     """しきい値（DEFAULTS に parameters の同じ鍵を重ねたもの）。腕の点の表は形を確かめる（二の腕 3 点・前腕 3 点で、最後の点が u = 1）。"""
-    out = {key: (dict(value) if isinstance(value, dict) else value) for key, value in DEFAULTS.items()}
+    out: dict[str, Any] = {key: (dict(value) if isinstance(value, dict) else value) for key, value in DEFAULTS.items()}
     for key, value in parameters.items():
         if key not in DEFAULTS:
             continue
@@ -229,7 +230,7 @@ def load_sample(npz_path, meta):
         start, verts = arrays[f"body{k}_face_start"].tolist(), arrays[f"body{k}_face_verts"]
         ends = start[1:] + [len(verts)]
         body.append({"name": entry["name"], "co": arrays[f"body{k}_co"], "dominant": dominant, "torso": arrays[f"body{k}_torso"],
-                     "faces": [verts[a:b] for a, b in zip(start, ends)]})
+                     "faces": [verts[a:b] for a, b in zip(start, ends, strict=True)]})
     return Sample(meta["humanoid"], meta["bones"], meta["parents"], arrays["rest"], meta["frames"], meta["fps"], arrays["pose"],
                   arrays["quat"], arrays["heads"], arrays["foot_object"], arrays["foot_world"], meta["deform"], body,
                   world=arrays.get("world", meta.get("armature_world")), cloth=meta.get("cloth_objects", []),
@@ -362,7 +363,7 @@ class Body:
             raise SettingsError(f"人型の骨の割り当てに、アーマチュアに無い骨があります: {absent}")
         self.H = H
         self.index = {name: i for i, name in enumerate(sample.bones)}
-        self.parent = dict(zip(sample.bones, sample.parents))
+        self.parent = dict(zip(sample.bones, sample.parents, strict=True))
         self.role = {bone: role for role, bone in H.items()}
         self.human = set(H.values())
         self.chest = H.get("upper_chest") or H.get("chest") or H["spine"]
@@ -372,6 +373,7 @@ class Body:
         self.rest3_inv = {name: np.linalg.inv(m) for name, m in self.rest3.items()}
         self.deform = {name for name, weight in sample.deform.items() if weight >= DEFORM_WEIGHT}
         self.skip = list(skip_bones)
+        self.estimated_labels: set[tuple[str, str]] = set()
         self._torso(cfg)
         self._head()
         self._legs()
@@ -532,7 +534,7 @@ def slice_of(z, sel):
     y0, y1 = float(sel[:, 1].min()), float(sel[:, 1].max())
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     radii = [0.0] * BINS
-    for x, y in zip(sel[:, 0].tolist(), sel[:, 1].tolist()):
+    for x, y in zip(sel[:, 0].tolist(), sel[:, 1].tolist(), strict=True):
         dx, dy = x - cx, y - cy
         b = int((math.atan2(dy, dx) + math.pi) / (2 * math.pi) * BINS) % BINS
         radii[b] = max(radii[b], math.hypot(dx, dy))
@@ -557,6 +559,134 @@ def slice_sd(sl, q):
 
 
 # ---------------------------------------------------------------- 静的な検査（検-3。1 コマごと）
+def _body_sd(body, cfg, torso_ranges, to_rest, to_pose, pt, r):
+    best = (9.0, None, "")
+    for key, name, (z_lo, z_hi) in torso_ranges:
+        sd, n = body.torso_sd(_apply(to_rest[key], pt), z_lo, z_hi)
+        if sd < best[0]:
+            best = (sd, to_pose[key] @ n, name)
+    if body.head_tris is None:
+        return best
+    q = _apply(to_rest["head"], pt)
+    d = q - body.head_center
+    sphere = float(np.linalg.norm(d)) - body.head_radius
+    # 面までの距離は、腕の点が頭のそばにあるときだけ測る（遠い点は、接触の深さに届かないので、どちらでも同じ結果）
+    lo, hi = body.head_box
+    box = float(np.linalg.norm(np.maximum(np.maximum(lo - q, q - hi), 0.0)))
+    cutoff = r - cfg["contact_min_m"] + 1e-6
+    if min(sphere, box) <= cutoff:
+        if box <= cutoff:
+            c2 = cutoff * cutoff
+            t_box = np.maximum(np.maximum(body.head_tlo - q, q - body.head_thi), 0.0)
+            near_mask = np.einsum("ij,ij->i", t_box, t_box) <= c2
+            tri_d = closest_on_triangles(q, body.head_tris[near_mask]) if near_mask.any() else math.inf
+        else:
+            tri_d = math.inf
+        sd = min(tri_d, sphere)
+        if sd < best[0]:
+            best = (sd, to_pose["head"] @ (_normalized(d) if np.linalg.norm(d) > 1e-6 else np.array([0.0, 0.0, 1.0])), "頭")
+    return best
+
+
+def _static_side_hits(body, cfg, frame, fi, side, M, aw, feet, floor_z, torso_ranges, arm_mins, to_rest, to_pose, hits, contact):
+    H = body.H
+    S, E, W = M[f"{side}_upper_arm"][:3, 3], M[f"{side}_lower_arm"][:3, 3], M[f"{side}_hand"][:3, 3]
+    hand = H[f"{side}_hand"]
+    D = M[f"{side}_hand"][:3, :3] @ body.rest3_inv[hand]
+    p = ([(S + (E - S) * u, r) for u, r in cfg["arm_upper"]] + [(E + (W - E) * u, r) for u, r in cfg["arm_lower"]])
+    p.append((W + D @ body.rest3[hand][:, 1] * cfg["fist"][0], cfg["fist"][1]))
+    worst = None
+    for k, (pt, r) in enumerate(p):                                   # 腕 → 胴・頭
+        sd, n, region = _body_sd(body, cfg, torso_ranges, to_rest, to_pose, pt, r)
+        depth = r - sd - (body.baseline[side][k] if k < 3 and region != "頭" else 0.0)
+        if depth < cfg["contact_min_m"]:
+            continue
+        over = depth - (cfg["penetration_min_m"] if region == "頭" else arm_mins[k])     # 挙げ始める深さを超えた分
+        if worst is None or over > worst[4]:
+            worst = (depth, f"{SIDE[side]}の{ARM_NAMES[k]} → {region}", pt + n * max(0.0, -sd) if n is not None else pt, n, over)
+    if worst and worst[4] >= 0:
+        hits.append((frame, "penetration.arm_body", worst[1], worst[0], _apply(aw, worst[2]), _rotate(aw, worst[3])))
+    elif worst:
+        contact["腕と体"] = contact.get("腕と体", 0) + 1
+    worst = None
+    for k in range(3, 7):                                             # 前腕・手首・こぶし → 脚
+        pt, r = p[k]
+        for side2 in SIDES:
+            for part, child, word in (("upper_leg", "lower_leg", "太もも"), ("lower_leg", "foot", "すね")):
+                dist, c = seg_closest(pt, M[f"{side2}_{part}"][:3, 3], M[f"{side2}_{child}"][:3, 3])
+                depth = r + body.leg_radius[(side2, part)] - dist
+                if depth >= cfg["contact_min_m"] and (worst is None or depth > worst[0]):
+                    worst = (depth, f"{SIDE[side]}の{ARM_NAMES[k]} → {SIDE[side2]}の{word}", pt,
+                             _normalized(pt - c) if dist > 1e-6 else None, (side2, part) in body.leg_estimated)
+    if worst and worst[0] >= cfg["penetration_min_m"]:
+        hits.append((frame, "penetration.arm_leg", worst[1], worst[0], _apply(aw, worst[2]), _rotate(aw, worst[3])))
+        if worst[4]:
+            body.estimated_labels.add(("penetration.arm_leg", worst[1]))
+    elif worst:
+        contact["腕と脚"] = contact.get("腕と脚", 0) + 1
+    # 手首: 二の腕から見て、軸まわりに回っていない前腕の向き（前腕の骨そのものの軸まわりの向きには頼らない。前腕の骨が軸まわりに
+    # 裏返っても、見た目はねじれを分ける補助の骨が決めていて変わらないことがある）から見た手の回り
+    lower, upper = H[f"{side}_lower_arm"], H[f"{side}_upper_arm"]
+    axis = _normalized(body.rest3[lower][:, 1])
+    D_up = M[f"{side}_upper_arm"][:3, :3] @ np.linalg.inv(body.rest3[upper])
+    D_lo = rotation_between(D_up @ axis, _normalized(W - E)) @ D_up
+    q = quaternion(D_lo.T @ D)
+    proj = float(np.dot(q[1:], axis))
+    twist = (2 * math.atan2(proj, q[0]) + math.pi) % (2 * math.pi) - math.pi
+    swing = 2 * math.acos(min(1.0, math.sqrt(q[0] * q[0] + proj * proj)))
+    if math.degrees(swing) > cfg["wrist_bend_max_deg"]:
+        hits.append((frame, "joint.wrist_bend", f"{SIDE[side]}の手首", math.degrees(swing), _apply(aw, W), None))
+    if abs(math.degrees(twist)) > cfg["wrist_twist_max_deg"]:
+        hits.append((frame, "joint.wrist_twist", f"{SIDE[side]}の手首", abs(math.degrees(twist)), _apply(aw, W), None))
+    # ひざが逆に曲がる（ひざが、股と足首を結ぶ線より後ろ）
+    thigh = H[f"{side}_upper_leg"]
+    hip, knee, ankle = M[f"{side}_upper_leg"][:3, 3], M[f"{side}_lower_leg"][:3, 3], M[f"{side}_foot"][:3, 3]
+    forward = (M[f"{side}_upper_leg"][:3, :3] @ np.linalg.inv(body.rest3[thigh])) @ np.array([0.0, -1.0, 0.0])
+    _d, c = seg_closest(knee, hip, ankle)
+    back = -float(np.dot(knee - c, forward))
+    if back > cfg["knee_back_min_m"]:
+        hits.append((frame, "joint.knee_back", f"{SIDE[side]}のひざ", back, _apply(aw, knee), None))
+    # 床（足のメッシュの低い点が、床より下。床の高さは既定で z = 0）
+    lowest = feet[fi, 0 if side == "left" else 1]
+    if np.isfinite(lowest).all() and floor_z - lowest[2] > cfg["floor_min_m"]:
+        hits.append((frame, "penetration.floor", f"{SIDE[side]}の足", float(floor_z - lowest[2]), lowest.copy(), None))
+    return p
+
+
+def _static_pair_hits(body, cfg, frame, M, aw, points, arm_arm_hands, hits, contact):
+    worst = None
+    arm = slice(1, 7 if arm_arm_hands else 5)                             # 腕 ↔ 腕（既定は手首とこぶしを見ない。道具の上で隣り合う）
+    for k, (pt, r) in enumerate(points["left"][arm]):
+        for k2, (q2, r2) in enumerate(points["right"][arm]):
+            depth = r + r2 - float(np.linalg.norm(pt - q2))
+            if depth >= cfg["contact_min_m"] and (worst is None or depth > worst[0]):
+                worst = (depth, f"左の{ARM_NAMES[k + 1]} ↔ 右の{ARM_NAMES[k2 + 1]}", (pt + q2) / 2)
+    if worst and worst[0] >= cfg["penetration_min_m"]:
+        hits.append((frame, "penetration.arm_arm", worst[1], worst[0], _apply(aw, worst[2]), None))
+    elif worst:
+        contact["腕どうし"] = contact.get("腕どうし", 0) + 1
+    worst = None
+    legs = (("upper_leg", "lower_leg", "太もも"), ("lower_leg", "foot", "すね"))
+    for part, child, word in legs:                                         # 脚 ↔ 脚
+        a, b = M[f"left_{part}"][:3, 3], M[f"left_{child}"][:3, 3]
+        for u in (0.4, 0.6, 0.8, 1.0):
+            pt = a + (b - a) * u
+            for part2, child2, word2 in legs:
+                dist, c = seg_closest(pt, M[f"right_{part2}"][:3, 3], M[f"right_{child2}"][:3, 3])
+                r1, r2 = body.leg_radius[("left", part)], body.leg_radius[("right", part2)]
+                depth = r1 + r2 - dist
+                limit = cfg["leg_overlap_min_m"]
+                if part == "upper_leg" and part2 == "upper_leg":     # 太ももは、片方の軸が相手の中ほどまで入った時だけ
+                    limit = max(limit, r1 + r2 - 0.5 * min(r1, r2))
+                if depth >= limit and (worst is None or depth > worst[0]):
+                    worst = (depth, f"左の{word} ↔ 右の{word2}", (pt + c) / 2,
+                             ("left", part) in body.leg_estimated or ("right", part2) in body.leg_estimated)
+    if worst:
+        hits.append((frame, "penetration.leg_leg", worst[1], worst[0], _apply(aw, worst[2]), None))
+        if worst[3]:
+            body.estimated_labels.add(("penetration.leg_leg", worst[1]))
+
+
 def static_hits(body, cfg, foot_lowest, hits, contact, floor_z=0.0, arm_arm_hands=False):
     """1 コマで分かる物を hits に足す（試作と同じ順: コマごとに、左右の腕と体・腕と脚・手首・ひざ・床、腕どうし、脚どうし、首）。"""
     sample, H = body.sample, body.H
@@ -576,128 +706,10 @@ def static_hits(body, cfg, foot_lowest, hits, contact, floor_z=0.0, arm_arm_hand
             current = P[body.index[bone]]
             to_rest[key] = body.rest[bone] @ np.linalg.inv(current)
             to_pose[key] = (current @ body.rest_inv[bone])[:3, :3]
-
-        def body_sd(pt, r):
-            best = (9.0, None, "")
-            for key, name, (z_lo, z_hi) in torso_ranges:
-                sd, n = body.torso_sd(_apply(to_rest[key], pt), z_lo, z_hi)
-                if sd < best[0]:
-                    best = (sd, to_pose[key] @ n, name)
-            if body.head_tris is not None:
-                q = _apply(to_rest["head"], pt)
-                d = q - body.head_center
-                sphere = float(np.linalg.norm(d)) - body.head_radius
-                # 面までの距離は、腕の点が頭のそばにあるときだけ測る（遠い点は、接触の深さに届かないので、どちらでも同じ結果）
-                lo, hi = body.head_box
-                box = float(np.linalg.norm(np.maximum(np.maximum(lo - q, q - hi), 0.0)))
-                cutoff = r - cfg["contact_min_m"] + 1e-6
-                if min(sphere, box) <= cutoff:
-                    if box <= cutoff:
-                        c2 = cutoff * cutoff
-                        t_box = np.maximum(np.maximum(body.head_tlo - q, q - body.head_thi), 0.0)
-                        near_mask = np.einsum("ij,ij->i", t_box, t_box) <= c2
-                        tri_d = closest_on_triangles(q, body.head_tris[near_mask]) if near_mask.any() else math.inf
-                    else:
-                        tri_d = math.inf
-                    sd = min(tri_d, sphere)
-                    if sd < best[0]:
-                        best = (sd, to_pose["head"] @ (_normalized(d) if np.linalg.norm(d) > 1e-6 else np.array([0.0, 0.0, 1.0])), "頭")
-            return best
-
-        points = {}
-        for side in SIDES:
-            S, E, W = M[f"{side}_upper_arm"][:3, 3], M[f"{side}_lower_arm"][:3, 3], M[f"{side}_hand"][:3, 3]
-            hand = H[f"{side}_hand"]
-            D = M[f"{side}_hand"][:3, :3] @ body.rest3_inv[hand]
-            p = ([(S + (E - S) * u, r) for u, r in cfg["arm_upper"]] + [(E + (W - E) * u, r) for u, r in cfg["arm_lower"]])
-            p.append((W + D @ body.rest3[hand][:, 1] * cfg["fist"][0], cfg["fist"][1]))
-            points[side] = p
-            worst = None
-            for k, (pt, r) in enumerate(p):                                   # 腕 → 胴・頭
-                sd, n, region = body_sd(pt, r)
-                depth = r - sd - (body.baseline[side][k] if k < 3 and region != "頭" else 0.0)
-                if depth < cfg["contact_min_m"]:
-                    continue
-                over = depth - (cfg["penetration_min_m"] if region == "頭" else arm_mins[k])     # 挙げ始める深さを超えた分
-                if worst is None or over > worst[4]:
-                    worst = (depth, f"{SIDE[side]}の{ARM_NAMES[k]} → {region}", pt + n * max(0.0, -sd) if n is not None else pt, n, over)
-            if worst and worst[4] >= 0:
-                hits.append((frame, "penetration.arm_body", worst[1], worst[0], _apply(aw, worst[2]), _rotate(aw, worst[3])))
-            elif worst:
-                contact["腕と体"] = contact.get("腕と体", 0) + 1
-            worst = None
-            for k in range(3, 7):                                             # 前腕・手首・こぶし → 脚
-                pt, r = p[k]
-                for side2 in SIDES:
-                    for part, child, word in (("upper_leg", "lower_leg", "太もも"), ("lower_leg", "foot", "すね")):
-                        dist, c = seg_closest(pt, M[f"{side2}_{part}"][:3, 3], M[f"{side2}_{child}"][:3, 3])
-                        depth = r + body.leg_radius[(side2, part)] - dist
-                        if depth >= cfg["contact_min_m"] and (worst is None or depth > worst[0]):
-                            worst = (depth, f"{SIDE[side]}の{ARM_NAMES[k]} → {SIDE[side2]}の{word}", pt,
-                                     _normalized(pt - c) if dist > 1e-6 else None, (side2, part) in body.leg_estimated)
-            if worst and worst[0] >= cfg["penetration_min_m"]:
-                hits.append((frame, "penetration.arm_leg", worst[1], worst[0], _apply(aw, worst[2]), _rotate(aw, worst[3])))
-                if worst[4]:
-                    body.estimated_labels.add(("penetration.arm_leg", worst[1]))
-            elif worst:
-                contact["腕と脚"] = contact.get("腕と脚", 0) + 1
-            # 手首: 二の腕から見て、軸まわりに回っていない前腕の向き（前腕の骨そのものの軸まわりの向きには頼らない。前腕の骨が軸まわりに
-            # 裏返っても、見た目はねじれを分ける補助の骨が決めていて変わらないことがある）から見た手の回り
-            lower, upper = H[f"{side}_lower_arm"], H[f"{side}_upper_arm"]
-            axis = _normalized(body.rest3[lower][:, 1])
-            D_up = M[f"{side}_upper_arm"][:3, :3] @ np.linalg.inv(body.rest3[upper])
-            D_lo = rotation_between(D_up @ axis, _normalized(W - E)) @ D_up
-            q = quaternion(D_lo.T @ D)
-            proj = float(np.dot(q[1:], axis))
-            twist = (2 * math.atan2(proj, q[0]) + math.pi) % (2 * math.pi) - math.pi
-            swing = 2 * math.acos(min(1.0, math.sqrt(q[0] * q[0] + proj * proj)))
-            if math.degrees(swing) > cfg["wrist_bend_max_deg"]:
-                hits.append((frame, "joint.wrist_bend", f"{SIDE[side]}の手首", math.degrees(swing), _apply(aw, W), None))
-            if abs(math.degrees(twist)) > cfg["wrist_twist_max_deg"]:
-                hits.append((frame, "joint.wrist_twist", f"{SIDE[side]}の手首", abs(math.degrees(twist)), _apply(aw, W), None))
-            # ひざが逆に曲がる（ひざが、股と足首を結ぶ線より後ろ）
-            thigh = H[f"{side}_upper_leg"]
-            hip, knee, ankle = M[f"{side}_upper_leg"][:3, 3], M[f"{side}_lower_leg"][:3, 3], M[f"{side}_foot"][:3, 3]
-            forward = (M[f"{side}_upper_leg"][:3, :3] @ np.linalg.inv(body.rest3[thigh])) @ np.array([0.0, -1.0, 0.0])
-            _d, c = seg_closest(knee, hip, ankle)
-            back = -float(np.dot(knee - c, forward))
-            if back > cfg["knee_back_min_m"]:
-                hits.append((frame, "joint.knee_back", f"{SIDE[side]}のひざ", back, _apply(aw, knee), None))
-            # 床（足のメッシュの低い点が、床より下。床の高さは既定で z = 0）
-            lowest = feet[fi, 0 if side == "left" else 1]
-            if np.isfinite(lowest).all() and floor_z - lowest[2] > cfg["floor_min_m"]:
-                hits.append((frame, "penetration.floor", f"{SIDE[side]}の足", float(floor_z - lowest[2]), lowest.copy(), None))
-        worst = None
-        arm = slice(1, 7 if arm_arm_hands else 5)                             # 腕 ↔ 腕（既定は手首とこぶしを見ない。道具の上で隣り合う）
-        for k, (pt, r) in enumerate(points["left"][arm]):
-            for k2, (q2, r2) in enumerate(points["right"][arm]):
-                depth = r + r2 - float(np.linalg.norm(pt - q2))
-                if depth >= cfg["contact_min_m"] and (worst is None or depth > worst[0]):
-                    worst = (depth, f"左の{ARM_NAMES[k + 1]} ↔ 右の{ARM_NAMES[k2 + 1]}", (pt + q2) / 2)
-        if worst and worst[0] >= cfg["penetration_min_m"]:
-            hits.append((frame, "penetration.arm_arm", worst[1], worst[0], _apply(aw, worst[2]), None))
-        elif worst:
-            contact["腕どうし"] = contact.get("腕どうし", 0) + 1
-        worst = None
-        legs = (("upper_leg", "lower_leg", "太もも"), ("lower_leg", "foot", "すね"))
-        for part, child, word in legs:                                         # 脚 ↔ 脚
-            a, b = M[f"left_{part}"][:3, 3], M[f"left_{child}"][:3, 3]
-            for u in (0.4, 0.6, 0.8, 1.0):
-                pt = a + (b - a) * u
-                for part2, child2, word2 in legs:
-                    dist, c = seg_closest(pt, M[f"right_{part2}"][:3, 3], M[f"right_{child2}"][:3, 3])
-                    r1, r2 = body.leg_radius[("left", part)], body.leg_radius[("right", part2)]
-                    depth = r1 + r2 - dist
-                    limit = cfg["leg_overlap_min_m"]
-                    if part == "upper_leg" and part2 == "upper_leg":     # 太ももは、片方の軸が相手の中ほどまで入った時だけ
-                        limit = max(limit, r1 + r2 - 0.5 * min(r1, r2))
-                    if depth >= limit and (worst is None or depth > worst[0]):
-                        worst = (depth, f"左の{word} ↔ 右の{word2}", (pt + c) / 2,
-                                 ("left", part) in body.leg_estimated or ("right", part2) in body.leg_estimated)
-        if worst:
-            hits.append((frame, "penetration.leg_leg", worst[1], worst[0], _apply(aw, worst[2]), None))
-            if worst[3]:
-                body.estimated_labels.add(("penetration.leg_leg", worst[1]))
+        points = {side: _static_side_hits(
+            body, cfg, frame, fi, side, M, aw, feet, floor_z, torso_ranges, arm_mins, to_rest, to_pose, hits, contact
+        ) for side in SIDES}
+        _static_pair_hits(body, cfg, frame, M, aw, points, arm_arm_hands, hits, contact)
         head, chest = H["head"], body.chest
         rel = (M["head"][:3, :3] @ np.linalg.inv(body.rest3[head])).T @ (P[body.index[chest]][:3, :3] @ np.linalg.inv(body.rest3[chest]))
         neck = math.degrees(2 * math.acos(min(1.0, abs(quaternion(rel)[0]))))
@@ -882,7 +894,7 @@ def events_from(hits, frames, fps, merge_gap):
             category, title, unit = LABEL[signal]
             value = peak[3] * 100 if unit == "cm" else peak[3]
             static = signal.startswith(("penetration", "joint", "cloth."))
-            event = {"category": category, "signal": signal, "title": title, "part": part, "frames": [run[0][0], run[-1][0]],
+            event: dict[str, Any] = {"category": category, "signal": signal, "title": title, "part": part, "frames": [run[0][0], run[-1][0]],
                      "seconds": [round((run[0][0] - frames[0]) / fps, 2), round((run[-1][0] - frames[0]) / fps, 2)],
                      "peak_frame": peak[0], "peak_value": round(value, 1), "unit": unit, "kind": "静的" if static else "動的",
                      "momentary": bool(static and run[-1][0] - run[0][0] + 1 <= 2), "location": [round(float(v), 4) for v in peak[4]],

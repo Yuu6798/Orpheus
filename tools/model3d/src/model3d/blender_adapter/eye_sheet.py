@@ -92,48 +92,7 @@ def view_direction(yaw_deg, pitch_deg):
     return (math.sin(yaw) * math.cos(pitch), -math.cos(yaw) * math.cos(pitch), math.sin(pitch))
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Vector
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = json.load(stream)
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    head = bpy.data.objects.get(settings["object"])
-    if head is None or head.type != "MESH" or head.data.shape_keys is None:
-        raise SystemExit(f"形状キーのある頭のメッシュがありません: {settings['object']}")
-    problem = absolute_keys_problem(head.name, head.data.shape_keys.use_relative)   # 絶対の形状キーは値で姿勢を作れない
-    if problem:
-        raise SystemExit(problem)
-    armature = pick_armature(bpy, settings.get("armature"))
-    bones = eye_bones(settings.get("bones"), humanoid_map(armature))
-    missing = [name for name in bones.values() if name not in armature.pose.bones]
-    if missing:
-        raise SystemExit(f"{armature.name} に目の骨がありません: {missing}")
-    keys = head.data.shape_keys.key_blocks
-    scene = use_scene_of(bpy, armature)                                 # 作業用のシーンを開いたまま保存されたファイルでも、頭のあるシーンで描く
-    reference = head.data.shape_keys.reference_key.name
-    key_names = {key.name for key in keys if key.name != reference}
-    combos = [(pose["name"], key_targets(pose.get("keys", {}), key_names)) for pose in settings["poses"]]
-    states = {key.name: (key.mute, key.slider_min, key.slider_max) for key in keys if key.name != reference}
-    unmute, widen = key_changes(combos, states)                        # 入れる値が効くように（face_sheet と同じ。保存しない）
-    for name in unmute:
-        keys[name].mute = False
-    for name, (low, high) in widen.items():                            # 広げるだけなので、下の端から変えても上の端を越えない
-        keys[name].slider_min, keys[name].slider_max = low, high
-    prepared = {"unmuted": unmute, "widened": {name: [low, high] for name, (low, high) in widen.items()}, "pin_off": False,
-                "animation_cleared": None}
-    animation = head.data.shape_keys.animation_data
-    if animation is not None:                                          # アクション・ドライバー・NLA は、描くときに入れた値を上書きする
-        prepared["animation_cleared"] = {"action": animation.action.name if animation.action else None,
-                                         "drivers": len(animation.drivers), "nla_tracks": len(animation.nla_tracks)}
-        head.data.shape_keys.animation_data_clear()
-    if head.show_only_shape_key:                                       # 形状キーを 1 つだけ見せる設定（ピン）は、値を見ない
-        head.show_only_shape_key = False
-        prepared["pin_off"] = True
+def _configure_eye_scene(bpy, scene, head, armature, bones, settings, prepared):
     width, height = settings["size"]
     scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = width, height, 100
     scene.render.engine = "BLENDER_WORKBENCH"
@@ -197,24 +156,76 @@ def main(argv=None):
     if all(paths):                                                     # どの道にも描かない設定がある
         raise SystemExit(f"{head.name} は描かないコレクションの中にしかありません（{sorted({n for path in paths for n in path})}）。"
                          "コレクションの描かない設定（hide_render）かビューレイヤーの除外を外してください")
+    return cam, cam_data
+
+
+def _paint_diagnostic_eye_faces(bpy, head, settings):
     painted = {}
-    if settings.get("paint"):
-        # 目の板と瞳の面を、塗った材質に替える（顔の面からはみ出していれば、開きの外に色が出る）。保存はしない
-        mesh = head.data
-        plate = {int(i) for side in ("R", "L") for i in settings["plate_vertices"][side]}
-        iris = {int(i) for side in ("R", "L") for i in settings["iris_vertices"][side]}
-        for name, colour in (("diag_plate", settings["paint"]["plate"]), ("diag_iris", settings["paint"]["iris"])):
-            material = bpy.data.materials.new(name)
-            material.diffuse_color = (*colour, 1.0)
-            mesh.materials.append(material)
-        for poly in mesh.polygons:
-            first = poly.vertices[0]
-            if first in plate:
-                poly.material_index = len(mesh.materials) - 2
-                painted["plate"] = painted.get("plate", 0) + 1
-            elif first in iris:
-                poly.material_index = len(mesh.materials) - 1
-                painted["iris"] = painted.get("iris", 0) + 1
+    if not settings.get("paint"):
+        return painted
+    # 目の板と瞳の面を、塗った材質に替える（顔の面からはみ出していれば、開きの外に色が出る）。保存はしない
+    mesh = head.data
+    plate = {int(i) for side in ("R", "L") for i in settings["plate_vertices"][side]}
+    iris = {int(i) for side in ("R", "L") for i in settings["iris_vertices"][side]}
+    for name, colour in (("diag_plate", settings["paint"]["plate"]), ("diag_iris", settings["paint"]["iris"])):
+        material = bpy.data.materials.new(name)
+        material.diffuse_color = (*colour, 1.0)
+        mesh.materials.append(material)
+    for poly in mesh.polygons:
+        first = poly.vertices[0]
+        if first in plate:
+            poly.material_index = len(mesh.materials) - 2
+            painted["plate"] = painted.get("plate", 0) + 1
+        elif first in iris:
+            poly.material_index = len(mesh.materials) - 1
+            painted["iris"] = painted.get("iris", 0) + 1
+    return painted
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Vector
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = json.load(stream)
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    head = bpy.data.objects.get(settings["object"])
+    if head is None or head.type != "MESH" or head.data.shape_keys is None:
+        raise SystemExit(f"形状キーのある頭のメッシュがありません: {settings['object']}")
+    problem = absolute_keys_problem(head.name, head.data.shape_keys.use_relative)   # 絶対の形状キーは値で姿勢を作れない
+    if problem:
+        raise SystemExit(problem)
+    armature = pick_armature(bpy, settings.get("armature"))
+    bones = eye_bones(settings.get("bones"), humanoid_map(armature))
+    missing = [name for name in bones.values() if name not in armature.pose.bones]
+    if missing:
+        raise SystemExit(f"{armature.name} に目の骨がありません: {missing}")
+    keys = head.data.shape_keys.key_blocks
+    scene = use_scene_of(bpy, armature)                                 # 作業用のシーンを開いたまま保存されたファイルでも、頭のあるシーンで描く
+    reference = head.data.shape_keys.reference_key.name
+    key_names = {key.name for key in keys if key.name != reference}
+    combos = [(pose["name"], key_targets(pose.get("keys", {}), key_names)) for pose in settings["poses"]]
+    states = {key.name: (key.mute, key.slider_min, key.slider_max) for key in keys if key.name != reference}
+    unmute, widen = key_changes(combos, states)                        # 入れる値が効くように（face_sheet と同じ。保存しない）
+    for name in unmute:
+        keys[name].mute = False
+    for name, (low, high) in widen.items():                            # 広げるだけなので、下の端から変えても上の端を越えない
+        keys[name].slider_min, keys[name].slider_max = low, high
+    prepared = {"unmuted": unmute, "widened": {name: [low, high] for name, (low, high) in widen.items()}, "pin_off": False,
+                "animation_cleared": None}
+    animation = head.data.shape_keys.animation_data
+    if animation is not None:                                          # アクション・ドライバー・NLA は、描くときに入れた値を上書きする
+        prepared["animation_cleared"] = {"action": animation.action.name if animation.action else None,
+                                         "drivers": len(animation.drivers), "nla_tracks": len(animation.nla_tracks)}
+        head.data.shape_keys.animation_data_clear()
+    if head.show_only_shape_key:                                       # 形状キーを 1 つだけ見せる設定（ピン）は、値を見ない
+        head.show_only_shape_key = False
+        prepared["pin_off"] = True
+    cam, cam_data = _configure_eye_scene(bpy, scene, head, armature, bones, settings, prepared)
+    painted = _paint_diagnostic_eye_faces(bpy, head, settings)
 
     def aim(view):
         """試しと同じ置き方（mathutils の 32 ビットで計算する）。"""
@@ -226,11 +237,11 @@ def main(argv=None):
     names = image_names([pose["name"] for pose in settings["poses"]], [view["name"] for view in settings["views"]])
     os.makedirs(a.out_dir, exist_ok=True)
     images, unknown = [], {}
-    for pose, (_, targets) in zip(settings["poses"], combos):
+    for pose, (_, targets) in zip(settings["poses"], combos, strict=True):
         for block in keys:
             if block.name != reference:
                 block.value = 0.0
-        absent =[name for name in pose.get("keys", {}) if not any(t == name or t.startswith(name + "_") for t in targets)]
+        absent = [name for name in pose.get("keys", {}) if not any(t == name or t.startswith(name + "_") for t in targets)]
         if absent:
             unknown[pose["name"]] = absent
         for name, value in targets.items():

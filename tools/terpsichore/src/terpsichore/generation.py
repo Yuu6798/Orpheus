@@ -164,7 +164,7 @@ def generate(
     offsets = []
     support = []
     curls = []
-    for side, sign in zip(SIDES, (-1, 1)):
+    for side, sign in zip(SIDES, (-1, 1), strict=True):
         if steps:
             foot, stamp, q = steps.leg(beat, sign, body, travel_m)
         else:
@@ -188,11 +188,11 @@ def generate(
     if legacy:
         reach2 = [
             (0.993 * span) ** 2 - norm((target - offset - center)[:, :2]) ** 2
-            for target, offset in zip(targets, offsets)
+            for target, offset in zip(targets, offsets, strict=True)
         ]
         if np.min(reach2) <= 0:
             raise ValueError("reduce travel for the specified leg lengths")
-        z = [target[:, 2] - off[:, 2] + np.sqrt(r) for target, off, r in zip(targets, offsets, reach2)]
+        z = [target[:, 2] - off[:, 2] + np.sqrt(r) for target, off, r in zip(targets, offsets, reach2, strict=True)]
         center[:, 2] = -0.008 * np.logaddexp(-z[0] / 0.008, -z[1] / 0.008) - span * (
             0.025 + 0.04 * np.cos(beat * np.pi + 0.36) ** 2
         )
@@ -200,7 +200,7 @@ def generate(
         # Plan against the projected stance, not the height of a rapidly swinging
         # ankle. Keep a smooth lower envelope and reduce bounce at high tempos.
         ground = []
-        for target, off in zip(targets, offsets):
+        for target, off in zip(targets, offsets, strict=True):
             xy = target[:, :2] * ([1, 1] if steps else [1, 0]) - off[:, :2] - center[:, :2]
             limit = (0.993 * span) ** 2 - norm(xy) ** 2
             if np.min(limit) <= 0:
@@ -211,7 +211,7 @@ def generate(
         damping = np.minimum(1, (130 / np.maximum(timing.bpm, clock.BPM[0])) ** 2)
         bounce = 0.04 * np.cos(beat * np.pi + 0.36) ** 2 + 0.008 * accent
         center[:, 2] = envelope - span * (0.025 + damping * bounce)
-    for k, (side, sign) in enumerate(zip(SIDES, (-1, 1))):
+    for k, (side, sign) in enumerate(zip(SIDES, (-1, 1), strict=True)):
         start = center + offsets[k]
         pole = mv(hip, [0.18 * sign, -1.0, 0])
         knee, end = two_link(start, targets[k], body.thigh, body.shank, pole)

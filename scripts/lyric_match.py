@@ -160,7 +160,7 @@ def match_rows(texts, units, threshold=THRESHOLD):
                     links[place[i]] = owner[paths[0][i]]
         out.append({**row, "links": links})
     known = [row for row in out if row["source"] != "unknown"]
-    for left, right in zip(known, known[1:]):
+    for left, right in zip(known[:-1], known[1:], strict=True):
         if right["first"] <= left["last"]:
             for row in (left, right):
                 row.update(shared=True)

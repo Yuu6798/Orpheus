@@ -183,7 +183,7 @@ def effort(d, contact, points, rotations, names, strength=1.0, extra=()):
         arm_axis = unit(np.cross(elbow - shoulder, hand - elbow))
         sign = 1 - 2 * i
 
-        def channel(key, origin, axis, indices, angle, speed, ground=True, side=side):
+        def channel(key, origin, axis, indices, angle, speed, ground=True, side=side, i=i):
             net = d.segment_moments[:, indices].sum(1) - np.cross(origin, d.segment_forces[:, indices].sum(1))
             if ground:
                 net -= contact["moments"][:, i] - np.cross(origin, contact["forces"][:, i])

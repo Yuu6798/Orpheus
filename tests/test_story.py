@@ -341,7 +341,7 @@ def test_possible_panel_allocations_match_exhaustive_search(profile):
         anchors = [{"frame": rng.randrange(n), "panel": str(rng.randrange(count))} for _ in range(2)]
         data = {"panels": panels, "anchors": anchors, "ranges": [r]}
 
-        def valid(cuts):
+        def valid(cuts, anchors=anchors, r=r, lo=lo, hi=hi):
             return (
                 all(cuts[int(a["panel"])] <= a["frame"] < cuts[int(a["panel"]) + 1] for a in anchors)
                 and cuts[int(r["panel"])] <= lo

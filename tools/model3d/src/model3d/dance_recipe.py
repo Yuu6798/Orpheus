@@ -306,6 +306,86 @@ def copy_artifact(source, destination):
         shutil.copyfile(source, destination)
 
 
+def _run_assemble_stage(cli, config, inputs, job, work, execute):
+    # The legacy assembler writes logs/sequence into its job directory.
+    # Give it an isolated copy so a completed render step remains intact.
+    manifest_path = Path(inputs["render_manifest"])
+    manifest = read(manifest_path)
+    if manifest.get("status") != "passed" or manifest["config"]["frames"] != config["selected_frames"]:
+        raise ValueError("Assembly requires the validated render for this recipe")
+    if [v["frame"] for v in manifest["outputs"]] != config["selected_frames"]:
+        raise ValueError("Assembly frame list differs from requested frames")
+    shutil.copyfile(manifest_path, job / "render_manifest.json")
+    for item in manifest["outputs"]:
+        source = (manifest_path.parent / item["file"]).resolve(strict=True)
+        if not source.is_relative_to(manifest_path.parent) or digest(source) != item["sha256"]:
+            raise ValueError("Assembly source frame changed or escaped the render directory")
+        destination = job / item["file"]
+        try:
+            destination.symlink_to(source)
+        except OSError:
+            # Symlinks need extra privilege on Windows (WinError 1314); hand over a verified copy instead.
+            shutil.copyfile(source, destination)
+            if digest(destination) != item["sha256"]:
+                raise ValueError("Assembly frame copy differs from the render record")
+    execute([*cli, "assemble", "--job", job, "--output", work / "dance.mp4"])
+    report = read(work / "dance.json")
+    if report["frames"] != len(config["selected_frames"]) or report.get("audio") is not False:
+        raise ValueError("Encoded video metadata differs from this recipe")
+    return {name: work / filename for name, filename in OUTPUTS["assemble"].items()}
+
+
+def _dispatch_stage(stage, config, setting, root, python, blender, cli, inputs, job, work, execute):
+    if stage == "rebuild":
+        execute([python, root / "rebuild_recipe.py", "--blender", blender, "--recipe", root / setting["recipe"],
+                 "--source", root / setting["source_assets"], "--job", job, "--threads", config["threads"]])
+        execution, provenance = read(job / "execution.json"), read(job / "provenance.json")
+        if [v["step"] for v in execution] != list(REBUILD_STAGES) or any(v["status"] != "passed" for v in execution):
+            raise ValueError("Worker did not complete all twelve rebuild stages")
+        if provenance.get("starts_from_completed_character") is not False:
+            raise ValueError("Rebuild did not attest raw-asset input")
+        return {"blend": job / "models/mv/char_o.blend", "geometry": job / "models/mv/parts_geo.npz",
+                "normals": job / "models/mv/parts_n.npz", "provenance": job / "provenance.json", "execution": job / "execution.json"}
+    if stage == "project_reference":
+        face = read(config["face_config"])
+        if face.get("schema") == FACE_SCHEMA:
+            raise ValueError(f"A {FACE_SCHEMA} face config has no external project_reference stage; its face steps run in the recipe")
+        for name, value in face["inputs"].items():
+            if name != "part_name":
+                face["inputs"][name] = str((root / value).resolve())
+        face["inputs"].update(geometry_npz=str(inputs["source_geometry"]), normals_npz=str(inputs["source_normals"]))
+        face["output_dir"] = str(job)
+        write(work / "face_config.json", face)
+        execute([python, root / "face_project.py", "--config", work / "face_config.json"])
+        report = read(job / "integration_report.json")
+        if not all(report.get(k) is True for k in ("outside_exactly_accepted_fix3", "inside_exactly_new_projection", "source_files_unchanged")):
+            raise ValueError("Reference texture integration invariants failed")
+        return {name: job / filename for name, filename in OUTPUTS[stage].items()}
+    if stage == "apply_texture":
+        execute([blender, "--background", "--factory-startup", "--threads", config["threads"], "--disable-autoexec",
+                 "--python-exit-code", "1", "--python", root / "apply_texture.py", "--", "--blend", inputs["source_blend"],
+                 "--texture", inputs["source_texture"], "--out", work / "character.blend"])
+        report = read(work / "character.texture_application.json")
+        if not report.get("replacement_texture_packed") or not report.get("input_files_unchanged") or report.get("replaced_node_count", 0) < 1:
+            raise ValueError("Texture application did not meet its output contract")
+        return {name: work / filename for name, filename in OUTPUTS[stage].items()}
+    if stage == "render":
+        execute([*cli, "render", "--blend", inputs["source_blend"], "--job", work,
+                 "--frames", config["frames"], "--profile", config["profile"]])
+        manifest = read(work / "render_manifest.json")
+        if manifest.get("status") != "passed" or manifest["config"]["frames"] != config["selected_frames"]:
+            raise ValueError("Render did not validate every requested frame")
+        if [v["frame"] for v in manifest["outputs"]] != config["selected_frames"]:
+            raise ValueError("Render output list differs from requested frames")
+        for item in manifest["outputs"]:
+            if digest(work / item["file"]) != item["sha256"]:
+                raise ValueError("Rendered frame hash mismatch")
+        return {"manifest": work / "render_manifest.json"}
+    if stage == "assemble":
+        return _run_assemble_stage(cli, config, inputs, job, work, execute)
+    raise ValueError(f"Unknown stage: {stage}")
+
+
 def run_stage(stage, config, inventory, work, inputs):
     work = Path(work).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -334,80 +414,7 @@ def run_stage(stage, config, inventory, work, inputs):
 
     cli = [python, root / "dance_tool.py", "--preset", config["preset"], "--python", python,
            "--blender", blender, "--threads", str(config["threads"])]
-    if stage == "rebuild":
-        execute([python, root / "rebuild_recipe.py", "--blender", blender, "--recipe", root / setting["recipe"],
-                 "--source", root / setting["source_assets"], "--job", job, "--threads", config["threads"]])
-        execution, provenance = read(job / "execution.json"), read(job / "provenance.json")
-        if [v["step"] for v in execution] != list(REBUILD_STAGES) or any(v["status"] != "passed" for v in execution):
-            raise ValueError("Worker did not complete all twelve rebuild stages")
-        if provenance.get("starts_from_completed_character") is not False:
-            raise ValueError("Rebuild did not attest raw-asset input")
-        sources = {"blend": job / "models/mv/char_o.blend", "geometry": job / "models/mv/parts_geo.npz",
-                   "normals": job / "models/mv/parts_n.npz", "provenance": job / "provenance.json", "execution": job / "execution.json"}
-    elif stage == "project_reference":
-        face = read(config["face_config"])
-        if face.get("schema") == FACE_SCHEMA:
-            raise ValueError(f"A {FACE_SCHEMA} face config has no external project_reference stage; its face steps run in the recipe")
-        for name, value in face["inputs"].items():
-            if name != "part_name":
-                face["inputs"][name] = str((root / value).resolve())
-        face["inputs"].update(geometry_npz=str(inputs["source_geometry"]), normals_npz=str(inputs["source_normals"]))
-        face["output_dir"] = str(job)
-        write(work / "face_config.json", face)
-        execute([python, root / "face_project.py", "--config", work / "face_config.json"])
-        report = read(job / "integration_report.json")
-        if not all(report.get(k) is True for k in ("outside_exactly_accepted_fix3", "inside_exactly_new_projection", "source_files_unchanged")):
-            raise ValueError("Reference texture integration invariants failed")
-        sources = {name: job / filename for name, filename in OUTPUTS[stage].items()}
-    elif stage == "apply_texture":
-        execute([blender, "--background", "--factory-startup", "--threads", config["threads"], "--disable-autoexec",
-                 "--python-exit-code", "1", "--python", root / "apply_texture.py", "--", "--blend", inputs["source_blend"],
-                 "--texture", inputs["source_texture"], "--out", work / "character.blend"])
-        report = read(work / "character.texture_application.json")
-        if not report.get("replacement_texture_packed") or not report.get("input_files_unchanged") or report.get("replaced_node_count", 0) < 1:
-            raise ValueError("Texture application did not meet its output contract")
-        sources = {name: work / filename for name, filename in OUTPUTS[stage].items()}
-    elif stage == "render":
-        execute([*cli, "render", "--blend", inputs["source_blend"], "--job", work,
-                 "--frames", config["frames"], "--profile", config["profile"]])
-        manifest = read(work / "render_manifest.json")
-        if manifest.get("status") != "passed" or manifest["config"]["frames"] != config["selected_frames"]:
-            raise ValueError("Render did not validate every requested frame")
-        if [v["frame"] for v in manifest["outputs"]] != config["selected_frames"]:
-            raise ValueError("Render output list differs from requested frames")
-        for item in manifest["outputs"]:
-            if digest(work / item["file"]) != item["sha256"]:
-                raise ValueError("Rendered frame hash mismatch")
-        sources = {"manifest": work / "render_manifest.json"}
-    elif stage == "assemble":
-        # The legacy assembler writes logs/sequence into its job directory.
-        # Give it an isolated copy so a completed render step remains intact.
-        manifest_path = Path(inputs["render_manifest"])
-        manifest = read(manifest_path)
-        if manifest.get("status") != "passed" or manifest["config"]["frames"] != config["selected_frames"]:
-            raise ValueError("Assembly requires the validated render for this recipe")
-        if [v["frame"] for v in manifest["outputs"]] != config["selected_frames"]:
-            raise ValueError("Assembly frame list differs from requested frames")
-        shutil.copyfile(manifest_path, job / "render_manifest.json")
-        for item in manifest["outputs"]:
-            source = (manifest_path.parent / item["file"]).resolve(strict=True)
-            if not source.is_relative_to(manifest_path.parent) or digest(source) != item["sha256"]:
-                raise ValueError("Assembly source frame changed or escaped the render directory")
-            destination = job / item["file"]
-            try:
-                destination.symlink_to(source)
-            except OSError:
-                # Symlinks need extra privilege on Windows (WinError 1314); hand over a verified copy instead.
-                shutil.copyfile(source, destination)
-                if digest(destination) != item["sha256"]:
-                    raise ValueError("Assembly frame copy differs from the render record")
-        execute([*cli, "assemble", "--job", job, "--output", work / "dance.mp4"])
-        report = read(work / "dance.json")
-        if report["frames"] != len(config["selected_frames"]) or report.get("audio") is not False:
-            raise ValueError("Encoded video metadata differs from this recipe")
-        sources = {name: work / filename for name, filename in OUTPUTS[stage].items()}
-    else:
-        raise ValueError(f"Unknown stage: {stage}")
+    sources = _dispatch_stage(stage, config, setting, root, python, blender, cli, inputs, job, work, execute)
     for name, source in sources.items():
         copy_artifact(source, work / OUTPUTS[stage][name])
     check_inventory(inventory)

@@ -231,6 +231,33 @@ def read_gray(path, role="image"):
 
 # ---- 実行 ------------------------------------------------------------------------
 
+def _apply_step(current, step, index, mask_id, plan, base_dir, base_bgr, size, shape, states, grabcuts, warnings, inputs):
+    op = step["op"]
+    if op == "image":
+        path = safe_path(base_dir, step["path"])
+        layer = _resize(read_gray(path, f"image:{step['path']}"), size, f"image:{step['path']}", warnings)
+        inputs.setdefault("images", {})[step["path"]] = {"sha256": sha256(path)}
+        return combine(current, layer, step["combine"])
+    if op == "polygon":
+        layer = polygon(shape, step["points"], plan["units"])
+        if step["blur"] > 0:
+            layer = cv2.GaussianBlur(layer, (0, 0), step["blur"])
+        return combine(current, layer, step["combine"])
+    if op == "grabcut":
+        layer, _, changed = grabcut(base_bgr, step["points"], plan["units"], step["band_px"], step["iterations"], step["seed"])
+        grabcuts.append({"mask": mask_id, "step": index, "changed_px": changed,
+                         "points_px": points_px(step["points"], shape, plan["units"]).tolist()})
+        return combine(current, layer, step["combine"])
+    if op == "close":
+        return cv2.morphologyEx(current, cv2.MORPH_CLOSE, ellipse(step["px"]))
+    if op == "islands":
+        return islands(current, step["keep"], step["share"], step["threshold"], step["grow_px"])
+    if op == "cut":
+        other = states[step["mask"]]["before_blur" if step["before_blur"] else "final"]
+        return cut_out(current, other, step["threshold"], step["grow_px"])
+    return cv2.GaussianBlur(current, (0, 0), step["sigma"])
+
+
 def build(plan, base_dir):
     """計画からマスクを作る。{"size", "base_rgb", "masks": {id: {"final", "before_blur"}}, "grabcuts": [...], "warnings", "inputs"}。"""
     base_dir = Path(base_dir)
@@ -246,31 +273,9 @@ def build(plan, base_dir):
     for mask in plan["masks"]:
         current = np.zeros(shape, np.uint8)
         for index, step in enumerate(mask["steps"]):
-            op = step["op"]
-            if op == "image":
-                path = safe_path(base_dir, step["path"])
-                layer = _resize(read_gray(path, f"image:{step['path']}"), size, f"image:{step['path']}", warnings)
-                inputs.setdefault("images", {})[step["path"]] = {"sha256": sha256(path)}
-                current = combine(current, layer, step["combine"])
-            elif op == "polygon":
-                layer = polygon(shape, step["points"], plan["units"])
-                if step["blur"] > 0:
-                    layer = cv2.GaussianBlur(layer, (0, 0), step["blur"])
-                current = combine(current, layer, step["combine"])
-            elif op == "grabcut":
-                layer, person, changed = grabcut(base_bgr, step["points"], plan["units"], step["band_px"], step["iterations"], step["seed"])
-                grabcuts.append({"mask": mask["id"], "step": index, "changed_px": changed,
-                                 "points_px": points_px(step["points"], shape, plan["units"]).tolist()})
-                current = combine(current, layer, step["combine"])
-            elif op == "close":
-                current = cv2.morphologyEx(current, cv2.MORPH_CLOSE, ellipse(step["px"]))
-            elif op == "islands":
-                current = islands(current, step["keep"], step["share"], step["threshold"], step["grow_px"])
-            elif op == "cut":
-                other = states[step["mask"]]["before_blur" if step["before_blur"] else "final"]
-                current = cut_out(current, other, step["threshold"], step["grow_px"])
-            else:
-                current = cv2.GaussianBlur(current, (0, 0), step["sigma"])
+            current = _apply_step(
+                current, step, index, mask["id"], plan, base_dir, base_bgr, size, shape, states, grabcuts, warnings, inputs
+            )
         before_blur = current
         if mask["blur"] > 0:
             current = cv2.GaussianBlur(current, (0, 0), mask["blur"])

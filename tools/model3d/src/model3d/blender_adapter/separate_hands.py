@@ -171,6 +171,8 @@ class Separator:
         first, last = self.frames[0], self.frames[-1]
         self.edges = [0] + [c - first for c in s["cuts"] if first < c <= last] + [self.n]
         self.segs = {side: self.segments_of(side) for side in names.sides}
+        self.fps = 0.0
+        self.arm_bones = {}
 
     def segments_of(self, side):
         """片方の腕の棒の一覧: (名前, 始点, 終点, 太さ, やわらかいか)。始点・終点は (骨, 端) か、前腕の上の位置 ("forearm", 側, t)。"""
@@ -247,7 +249,7 @@ class Separator:
         """量（長さ）を、前後の最大を取ってからならす。切り替えはまたがない。"""
         dilate = self.s["dilate"]
         out = np.zeros_like(x)
-        for lo, hi in zip(self.edges[:-1], self.edges[1:]):
+        for lo, hi in zip(self.edges[:-1], self.edges[1:], strict=True):
             part = x[lo:hi]
             if len(part) == 0:
                 continue
@@ -267,7 +269,7 @@ class Separator:
         direction = np.zeros((n, 3))
         spread = self.s["dilate"] + radius
         sides = []
-        for lo, hi in zip(self.edges[:-1], self.edges[1:]):
+        for lo, hi in zip(self.edges[:-1], self.edges[1:], strict=True):
             groups = []
             for i in range(lo, hi):
                 if overlap[i] <= 0:
@@ -344,22 +346,16 @@ class Separator:
             centre = pos[(self.head, "head")] + axis * s["head_radius"]
             for i, p in enumerate(points):
                 clear[:, i] = np.minimum(clear[:, i], np.linalg.norm(p - centre, axis=1) - s["head_radius"])
-        for a, b in zip(self.torso[:-1], self.torso[1:]):
+        for a, b in zip(self.torso[:-1], self.torso[1:], strict=True):
             for i, p in enumerate(points):
                 _, q = closest(p, p, pos[(a, "head")], pos[(b, "head")])
                 clear[:, i] = np.minimum(clear[:, i], np.linalg.norm(p - q, axis=1) - s["torso_radius"])
         return clear if per_point else clear.min(axis=1)
 
-    def plan_detours(self, pos):
-        """くり返しのあとに残った短い重なりごとに、すれ違う向きと量を探す（モジュールの説明）。
-        戻り: (当てたあとの位置（計算）, [(側, 始まりのコマの番号, 回転)], 記録)"""
-        s, names, n, frames = self.s, self.names, self.n, self.frames
-        left_side, right_side = names.sides
-        overlap = self.measure(pos)[0]
-        limit, tol = s["threshold"] + s["gap"], s["gap"]
+    def _split_overlap_runs(self, overlap, limit):
         runs, start = [], None
-        for i in range(n + 1):
-            on = i < n and overlap[i] > limit
+        for i in range(self.n + 1):
+            on = i < self.n and overlap[i] > limit
             if on and start is None:
                 start = i
             if not on and start is not None:
@@ -368,8 +364,69 @@ class Separator:
         split = []                                       # 切り替えのコマをまたぐ区間は、切り替えごとに分ける（どの本の区間も手当てする）
         for g0, g1 in runs:
             inner = [e for e in self.edges if g0 < e <= g1]
-            split += list(zip([g0] + inner, [e - 1 for e in inner] + [g1]))
-        runs = split
+            split += list(zip([g0] + inner, [e - 1 for e in inner] + [g1], strict=True))
+        return split
+
+    def _detour_candidates(self, win, pl_w, pr_w, j, g0, g1, a0, a1):
+        left_side, right_side = self.names.sides
+        left = unit(win[(self.names.upper(left_side), "head")][j] - win[(self.names.upper(right_side), "head")][j])
+        up = np.array([0.0, 0.0, 1.0])
+        fwd = unit(np.cross(up, left))
+        dirs = [left, up, fwd, unit(left + up), unit(left - up), unit(left + fwd), unit(left - fwd), unit(up + fwd), unit(up - fwd)]
+        kb, ka = g0 - a0 - 1, g1 - a0 + 1
+        if kb >= 0 and ka < a1 - a0:
+            d_b, d_a = pl_w[kb] - pr_w[kb], pl_w[ka] - pr_w[ka]
+            travel = d_a - d_b
+            if np.linalg.norm(travel) > 0.01:                           # 通り抜ける向きに垂直で、もともと少しずれている側
+                u = unit(travel)
+                mean = (d_a + d_b) / 2
+                beside = mean - u * float(mean @ u)
+                if np.linalg.norm(beside) > 0.003:
+                    dirs.append(unit(beside))
+            for d in (d_b, d_a):
+                if np.linalg.norm(d) > 0.003:
+                    dirs.append(unit(d))
+        return left, fwd, [v * sign for v in dirs for sign in (1.0, -1.0)]
+
+    def _trial_detour(self, win, bump, before_clear, core, before_ov, tol, w, amount):
+        s, names = self.s, self.names
+        left_side, right_side = names.sides
+        share = 0.5 + (s["up_share"] - 0.5) * math.tanh(w[2] / 0.3)
+        out, omegas = win, {}
+        for side, sign, part in ((left_side, 1.0, share), (right_side, -1.0, 1.0 - share)):
+            r = win[(names.hand(side), "head")] - win[(names.upper(side), "head")]
+            delta = w[None, :] * (sign * part * amount * bump)[:, None]
+            omegas[side] = np.cross(r, delta) / np.maximum((r * r).sum(1), 1e-8)[:, None]
+            out = self.rotate_arm(out, side, omegas[side])
+        ov = self.measure(out)[0]
+        loss = body_loss(before_clear, self.body_clearance(out, per_point=True))
+        worst = float(ov[core].max())
+        outside = float(np.max(np.maximum(ov[~core] - np.maximum(before_ov[~core], tol), 0.0))) if (~core).any() else 0.0
+        return worst, outside, loss, omegas
+
+    def _search_detour_candidate(self, win, bump, before_clear, core, before_ov, amounts, candidates, tol):
+        before_worst = float(before_ov[core].max())
+        fallback = (before_worst, None, 0.0, None, before_worst, 0.0)
+        for amount in amounts:
+            best = None
+            for w in candidates:
+                worst, outside, loss, omegas = self._trial_detour(win, bump, before_clear, core, before_ov, tol, w, float(amount))
+                score = worst + outside + loss
+                if score < fallback[0] - 1e-6:
+                    fallback = (score, w, float(amount), omegas, worst, loss)
+                if worst <= tol and outside <= 0.0005 and loss <= self.s["detour_body_loss"] and (best is None or worst + loss < best[0]):
+                    best = (worst + loss, w, float(amount), omegas, worst, loss)
+            if best is not None:
+                return True, best
+        return False, fallback
+
+    def plan_detours(self, pos):
+        """くり返しのあとに残った短い重なりごとに、すれ違う向きと量を探す（モジュールの説明）。
+        戻り: (当てたあとの位置（計算）, [(側, 始まりのコマの番号, 回転)], 記録)"""
+        s, names, n, frames = self.s, self.names, self.n, self.frames
+        overlap = self.measure(pos)[0]
+        limit, tol = s["threshold"] + s["gap"], s["gap"]
+        runs = self._split_overlap_runs(overlap, limit)
         spread = s["dilate"] + self.radius
         amounts = np.arange(0.01, s["detour_max"] + 1e-9, 0.005)
         todo, records = [], []
@@ -387,63 +444,16 @@ class Separator:
             before_clear = self.body_clearance(win, per_point=True)        # 点ごとに比べる（別の点が体に入るのを、いちばん小さい値で隠さない）
             core = np.zeros(a1 - a0, dtype=bool)
             core[g0 - a0:g1 - a0 + 1] = True
-            if float(before_ov[core].max()) <= limit:                       # 前の区間の手当てで、もう解けている
+            before_worst = float(before_ov[core].max())
+            if before_worst <= limit:                       # 前の区間の手当てで、もう解けている
                 continue
             j = int(np.argmax(np.where(core, before_ov, -1.0)))
             if which_w[j].count("(袖)") == 2:                                 # 袖どうしは動かさない（フリルは押し出しで直す）
-                records.append({"frames": [frames[g0], frames[g1]], "pair": which_w[j], "overlap_before_mm": round(float(before_ov[core].max()) * 1000, 1),
+                records.append({"frames": [frames[g0], frames[g1]], "pair": which_w[j], "overlap_before_mm": round(before_worst * 1000, 1),
                                 "solved": False, "note": "袖どうし（やわらかい物どうし）なので手当てしない"})
                 continue
-            left = unit(win[(names.upper(left_side), "head")][j] - win[(names.upper(right_side), "head")][j])
-            up = np.array([0.0, 0.0, 1.0])
-            fwd = unit(np.cross(up, left))
-            dirs = [left, up, fwd, unit(left + up), unit(left - up), unit(left + fwd), unit(left - fwd), unit(up + fwd), unit(up - fwd)]
-            kb, ka = g0 - a0 - 1, g1 - a0 + 1
-            if kb >= 0 and ka < a1 - a0:
-                d_b, d_a = pl_w[kb] - pr_w[kb], pl_w[ka] - pr_w[ka]
-                travel = d_a - d_b
-                if np.linalg.norm(travel) > 0.01:                           # 通り抜ける向きに垂直で、もともと少しずれている側
-                    u = unit(travel)
-                    mean = (d_a + d_b) / 2
-                    beside = mean - u * float(mean @ u)
-                    if np.linalg.norm(beside) > 0.003:
-                        dirs.append(unit(beside))
-                for d in (d_b, d_a):
-                    if np.linalg.norm(d) > 0.003:
-                        dirs.append(unit(d))
-            candidates = [v * sign for v in dirs for sign in (1.0, -1.0)]
-
-            def trial(w, amount):
-                share = 0.5 + (s["up_share"] - 0.5) * math.tanh(w[2] / 0.3)
-                out, omegas = win, {}
-                for side, sign, part in ((left_side, 1.0, share), (right_side, -1.0, 1.0 - share)):
-                    r = win[(names.hand(side), "head")] - win[(names.upper(side), "head")]
-                    delta = w[None, :] * (sign * part * amount * bump)[:, None]
-                    omegas[side] = np.cross(r, delta) / np.maximum((r * r).sum(1), 1e-8)[:, None]
-                    out = self.rotate_arm(out, side, omegas[side])
-                ov = self.measure(out)[0]
-                loss = body_loss(before_clear, self.body_clearance(out, per_point=True))
-                worst = float(ov[core].max())
-                outside = float(np.max(np.maximum(ov[~core] - np.maximum(before_ov[~core], tol), 0.0))) if (~core).any() else 0.0
-                return worst, outside, loss, omegas
-
-            before_worst = float(before_ov[core].max())
-            chosen, fallback = None, (before_worst, None, 0.0, None, before_worst, 0.0)
-            for amount in amounts:
-                best = None
-                for w in candidates:
-                    worst, outside, loss, omegas = trial(w, float(amount))
-                    score = worst + outside + loss
-                    if score < fallback[0] - 1e-6:
-                        fallback = (score, w, float(amount), omegas, worst, loss)
-                    if worst <= tol and outside <= 0.0005 and loss <= s["detour_body_loss"] and (best is None or worst + loss < best[0]):
-                        best = (worst + loss, w, float(amount), omegas, worst, loss)
-                if best is not None:
-                    chosen = best
-                    break
-            solved = chosen is not None
-            if chosen is None:
-                chosen = fallback
+            left, fwd, candidates = self._detour_candidates(win, pl_w, pr_w, j, g0, g1, a0, a1)
+            solved, chosen = self._search_detour_candidate(win, bump, before_clear, core, before_ov, amounts, candidates, tol)
             _, w, amount, omegas, worst, loss = chosen
             record = {"frames": [frames[g0], frames[g1]], "seconds": [round((frames[g0] - 1) / self.fps, 2), round((frames[g1] - 1) / self.fps, 2)],
                       "pair": which_w[j], "overlap_before_mm": round(before_worst * 1000, 1), "solved": solved}
@@ -476,7 +486,7 @@ def forearm_profile(body, armature, names, side, s, aliases, deform):
             name = groups[item.group]
             name = aliases.get(name, name)
             totals[name] = totals.get(name, 0.0) + item.weight
-        return max(totals, key=totals.get) if totals else ""
+        return max(totals, key=lambda name: totals[name]) if totals else ""
 
     m = np.array(armature.matrix_world)
     head = m[:3, :3] @ np.array(armature.data.bones[forearm].head_local) + m[:3, 3]
@@ -508,16 +518,7 @@ def forearm_profile(body, armature, names, side, s, aliases, deform):
     return rows
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Matrix, Vector
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        s = {**DEFAULTS, **json.load(stream)}
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+def _load_separate_hands_scene(bpy, s):
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE" and (not s["armature"] or obj.name == s["armature"])]
     if not armatures:
         raise SystemExit(f"アーマチュアがありません{'（' + s['armature'] + '）' if s['armature'] else ''}")
@@ -557,52 +558,48 @@ def main(argv=None):
     for side in names.sides:                            # 腕の骨: 上腕とその子孫（肩から先。回すと付いて回る点）
         bone = armature.data.bones[names.upper(side)]
         plan.arm_bones[side] = {bone.name} | {child.name for child in bone.children_recursive}
-    hidden = [(obj, obj.hide_viewport) for obj in bpy.data.objects if obj.type == "MESH"]
-    for obj, _ in hidden:
-        obj.hide_viewport = True                         # メッシュの変形は要らない（コマ送りを速くする）
-    bone_list = plan.bones()
+    return armature, scene, names, frames, fps, profile, plan
+
+
+def _sample_arm_bones(scene, armature, pose, bone_list, frames, plan):
+    """全コマの、骨の付け根と先の位置（世界の座標）。"""
     n = len(frames)
+    pos = {(b, e): np.zeros((n, 3)) for b in bone_list for e in ("head", "tail")}
+    for i, f in enumerate(frames):
+        scene.frame_set(f)
+        aw = armature.matrix_world.copy()           # そのコマのアーマチュアの向き（アーマチュアや親が動いても合う）
+        for b in bone_list:
+            pb = pose[b]
+            pos[(b, "head")][i] = aw @ pb.head
+            pos[(b, "tail")][i] = aw @ pb.tail
+    return plan.add_forearm(pos)
 
-    def sample():
-        """全コマの、骨の付け根と先の位置（世界の座標）。"""
-        pos = {(b, e): np.zeros((n, 3)) for b in bone_list for e in ("head", "tail")}
-        for i, f in enumerate(frames):
-            scene.frame_set(f)
-            aw = armature.matrix_world.copy()           # そのコマのアーマチュアの向き（アーマチュアや親が動いても合う）
-            for b in bone_list:
-                pb = pose[b]
-                pos[(b, "head")][i] = aw @ pb.head
-                pos[(b, "tail")][i] = aw @ pb.tail
-        return plan.add_forearm(pos)
 
-    def rotate_keys(side, a0, omega):
-        """rotate_arm と同じ回転を、Blender の上腕の骨のキーに書く。戻り: 書いたキーの数。"""
-        pb = pose[names.upper(side)]
-        count = 0
-        for k in range(len(omega)):
-            angle = float(np.linalg.norm(omega[k]))
-            if angle < 1e-5:
-                continue
-            f = frames[a0 + k]
-            scene.frame_set(f)
-            aw = armature.matrix_world.copy()
-            pivot = aw @ pb.head
-            rotation = Matrix.Translation(pivot) @ Matrix.Rotation(angle, 4, Vector(omega[k] / angle)) @ Matrix.Translation(-pivot)
-            pb.matrix = aw.inverted() @ rotation @ aw @ pb.matrix
-            bpy.context.view_layer.update()
-            pb.keyframe_insert("rotation_quaternion", frame=f)
-            count += 1
-        return count
+def _rotate_upper_keys(bpy, scene, armature, pose, names, frames, side, a0, omega, Matrix, Vector):
+    """rotate_arm と同じ回転を、Blender の上腕の骨のキーに書く。戻り: 書いたキーの数。"""
+    pb = pose[names.upper(side)]
+    count = 0
+    for k in range(len(omega)):
+        angle = float(np.linalg.norm(omega[k]))
+        if angle < 1e-5:
+            continue
+        f = frames[a0 + k]
+        scene.frame_set(f)
+        aw = armature.matrix_world.copy()
+        pivot = aw @ pb.head
+        rotation = Matrix.Translation(pivot) @ Matrix.Rotation(angle, 4, Vector(omega[k] / angle)) @ Matrix.Translation(-pivot)
+        pb.matrix = aw.inverted() @ rotation @ aw @ pb.matrix
+        bpy.context.view_layer.update()
+        pb.keyframe_insert("rotation_quaternion", frame=f)
+        count += 1
+    return count
 
-    pos = sample()
-    overlap, pl, pr, need, which = plan.measure(pos)
-    report = {"schema_version": "model3d-separate-hands/0.1", "blender": bpy.app.version_string, "scene": scene.name,
-              "armature": armature.name, "frames": [frames[0], frames[-1]], "gap": s["gap"],
-              "radii": {"palm": s["palm_radius"], "finger": s["finger_radius"], "soft_factor": s["soft_factor"],
-                        "forearm_profile_mm": {side: [[t0, t1, round(r * 1000, 1), soft] for t0, t1, r, soft in profile[side]] for side in names.sides}},
-              "before": plan.summary(overlap, which, fps), "passes": []}
-    start_wrist = {side: pos[(names.hand(side), "head")].copy() for side in names.sides}
+
+def _run_separation_passes(plan, pos, measured, s, fps, sample_fn, rotate_fn):
+    overlap, pl, pr, need, which = measured
+    names, n = plan.names, len(plan.frames)
     left_side, right_side = names.sides
+    passes_report = []
     for number in range(s["passes"]):
         if overlap.max() <= s["gap"] + 0.0005:
             break
@@ -619,39 +616,80 @@ def main(argv=None):
             r = point - pos[(names.upper(side), "head")]
             delta = direction * (sign * share * move)[:, None]
             omega = np.cross(r, delta) / np.maximum((r * r).sum(1), 1e-8)[:, None]
-            changed += rotate_keys(side, 0, omega)
-        pos = sample()
+            changed += rotate_fn(side, 0, omega)
+        pos = sample_fn()
         overlap, pl, pr, need, which = plan.measure(pos)
-        report["passes"].append({"pass": number + 1, "keys_changed": changed, "sides": sides,
-                                 **{k: v for k, v in plan.summary(overlap, which, fps).items() if k != "runs"}})
-    report["after_passes"] = plan.summary(overlap, which, fps)
-    report["detours"] = []
+        passes_report.append({"pass": number + 1, "keys_changed": changed, "sides": sides,
+                              **{k: v for k, v in plan.summary(overlap, which, fps).items() if k != "runs"}})
+    return pos, (overlap, pl, pr, need, which), passes_report
+
+
+def _run_detour_rounds(plan, pos, measured, s, fps, sample_fn, rotate_fn):
+    overlap, pl, pr, need, which = measured
+    names = plan.names
+    detours_report = []
     for number in range(s["detour"]):                    # 残った短い重なりに、すれ違いの手当て
         planned, todo, records = plan.plan_detours(pos)
         if not records:
             break
-        changed = sum(rotate_keys(side, a0, omega) for side, a0, omega in todo)
-        pos = sample()
+        changed = sum(rotate_fn(side, a0, omega) for side, a0, omega in todo)
+        pos = sample_fn()
         differ = max(float(np.linalg.norm(pos[(names.hand(side), "head")] - planned[(names.hand(side), "head")], axis=1).max())
                      for side in names.sides)
         overlap, pl, pr, need, which = plan.measure(pos)
-        report["detours"].append({"round": number + 1, "keys_changed": changed, "events": records, "computed_vs_actual_mm": round(differ * 1000, 2),
-                                  **{k: v for k, v in plan.summary(overlap, which, fps).items() if k != "runs"}})
+        detours_report.append({"round": number + 1, "keys_changed": changed, "events": records, "computed_vs_actual_mm": round(differ * 1000, 2),
+                               **{k: v for k, v in plan.summary(overlap, which, fps).items() if k != "runs"}})
         if not todo:
             break
-    report["after"] = plan.summary(overlap, which, fps)
+    return pos, (overlap, pl, pr, need, which), detours_report
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Matrix, Vector
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        s = {**DEFAULTS, **json.load(stream)}
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    armature, scene, names, frames, fps, profile, plan = _load_separate_hands_scene(bpy, s)
+    pose = armature.pose.bones
+    hidden = [(obj, obj.hide_viewport) for obj in bpy.data.objects if obj.type == "MESH"]
+    for obj, _ in hidden:
+        obj.hide_viewport = True                         # メッシュの変形は要らない（コマ送りを速くする）
+    bone_list = plan.bones()
+
+    def sample_fn():
+        return _sample_arm_bones(scene, armature, pose, bone_list, frames, plan)
+
+    def rotate_fn(side, a0, omega):
+        return _rotate_upper_keys(bpy, scene, armature, pose, names, frames, side, a0, omega, Matrix, Vector)
+
+    pos = sample_fn()
+    measured = plan.measure(pos)
+    overlap, _, _, _, which = measured
+    report = {"schema_version": "model3d-separate-hands/0.1", "blender": bpy.app.version_string, "scene": scene.name,
+              "armature": armature.name, "frames": [frames[0], frames[-1]], "gap": s["gap"],
+              "radii": {"palm": s["palm_radius"], "finger": s["finger_radius"], "soft_factor": s["soft_factor"],
+                        "forearm_profile_mm": {side: [[t0, t1, round(r * 1000, 1), soft] for t0, t1, r, soft in profile[side]] for side in names.sides}},
+              "before": plan.summary(overlap, which, fps), "passes": []}
+    start_wrist = {side: pos[(names.hand(side), "head")].copy() for side in names.sides}
+    pos, measured, report["passes"] = _run_separation_passes(plan, pos, measured, s, fps, sample_fn, rotate_fn)
+    report["after_passes"] = plan.summary(measured[0], measured[4], fps)
+    pos, measured, report["detours"] = _run_detour_rounds(plan, pos, measured, s, fps, sample_fn, rotate_fn)
+    report["after"] = plan.summary(measured[0], measured[4], fps)
     hard, _, _, _, hard_which = plan.measure(pos, hard_only=True)
     report["after_hard"] = plan.summary(hard, hard_which, fps)   # 袖どうしでない組だけ（いちばん大きい組が袖どうしでも隠れない）
     moved = {side: np.linalg.norm(pos[(names.hand(side), "head")] - start_wrist[side], axis=1) for side in names.sides}
     report["wrist_moved"] = {side: {"frames_over_1mm": int((moved[side] > 0.001).sum()), "max_mm": round(float(moved[side].max()) * 1000, 1),
                                     "at_frame": frames[int(np.argmax(moved[side]))]} for side in names.sides}
-    acc = {}
-    for side in names.sides:                             # 手首の加速度（m/s²）。直す前と後。切り替えの前後 3 コマは除く
-        row = {}
-        for label, w in (("before", start_wrist[side]), ("after", pos[(names.hand(side), "head")])):
-            row[label] = wrist_acceleration(w, fps, frames, s["cuts"])
-        acc[side] = row
-    report["wrist_acceleration"] = acc
+    report["wrist_acceleration"] = {
+        side: {label: wrist_acceleration(w, fps, frames, s["cuts"])
+               for label, w in (("before", start_wrist[side]), ("after", pos[(names.hand(side), "head")]))}
+        for side in names.sides
+    }
     for obj, state in hidden:
         obj.hide_viewport = state
     scene.frame_set(frames[0])

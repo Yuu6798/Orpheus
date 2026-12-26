@@ -235,54 +235,156 @@ def _brief_timeline(result):
     return json.dumps({"video": str(path), **summary}, ensure_ascii=False, separators=(",", ":"))
 
 
-def fx_command(args):
-    """fx サブコマンドを実行して結果の辞書を返す。fx の import はここで遅延させる（既存コマンドは cv2 なしで動く）。"""
-    command = args.fx_command
+def _fx_legacy(args):
+    from ..fx import legacy
+    if args.cuts is not None:
+        if args.start is not None or args.duration is not None:
+            raise PipelineError("--cuts は区間を区切りのフレーム番号で決めるので、--start・--duration と一緒には使えません")
+        if args.units != "frames":
+            raise PipelineError("--cuts はフレーム番号の区切りです。レンダラがフレーム番号で受け取る形（--units frames）にしてください")
+        return legacy.run_segments(args.renderer, args.config, args.cuts, args.fps, args.python, args.width, args.height,
+                                   args.out, args.timeout, args.cwd, _progress, args.python_flags, args.jobs)
+    if args.jobs is not None:
+        raise PipelineError("--jobs は --cuts（区間を並べて描く）のときだけ使えます")
+    if args.duration is None:
+        raise PipelineError("--duration が要ります（区間を並べて描くなら --cuts）")
+    return legacy.run_legacy(args.renderer, args.config, 0.0 if args.start is None else args.start, args.duration,
+                             args.python, args.width, args.height, args.fps, args.out, args.timeout, args.cwd, _progress,
+                             args.units, args.python_flags)
+
+
+def _fx_timeline(args):
+    from ..fx import sequence
+    if args.timeline_command == "plan":                 # 描かないので cv2 は要らない
+        return sequence.plan_text(args.timeline)
+    if args.timeline_command == "new":                  # timeline.json を書くだけ（cv2 は要らない）
+        from ..fx import sequence_new
+        summary = sequence_new.create(args.specs, args.out, args.starts, args.duration, force=args.force, size=args.size,
+                                      fps=args.fps, crf=args.crf, first=args.first, transition=args.transition,
+                                      audio=args.audio, audio_offset=args.audio_offset)
+        return summary if args.json else sequence_new.summary_text(summary)
+    _require_fx()
+    if args.timeline_command == "camera3d":
+        from ..fx import sequence_camera3d
+        return sequence_camera3d.create(args.timeline, args.out, focal_px=args.focal_px, center_px=args.center_px,
+                                         origin_px=args.origin_px, height_m=args.height_m,
+                                         motion_fps=args.motion_fps, frame0=args.frame0, allow=args.allow, bake_shake=args.bake_shake)
+    if args.timeline_command == "demo":
+        return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
+    if args.hooks and not (args.quiet or args.brief):
+        from .. import hook_notice
+        from ..fx import hooks
+        hook_notice.announce(args.hooks, hooks.NAMES)
+    result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,
+                                 None if args.brief else _progress, args.quiet or args.brief, args.hooks,
+                                 jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))
+    return _brief_timeline(result) if args.brief else result
+
+
+def _fx_draft_brief(result, args):
+    from ..fx import draft_summary
+    brief = draft_summary.preview(result) if args.sheet_only else draft_summary.delivery(result)
+    if not args.auto_place:
+        return brief
+    choice = result["auto_placement"]
+    brief += (f"\n字幕の初期配置 {choice['selected']} 行・手動 {choice['manual']} 行・要確認 {choice['review']} 行"
+              f"（{choice['layout']} / {choice['report']}）")
+    if grouping := choice.get("panel_grouping"):
+        brief += f"\n暗帯を {grouping['groups']} 区間で統一し、{grouping['added']} 行に追加"
+        if grouping["unlabelled"]:
+            brief += f"（楽節名なし {grouping['unlabelled']} 行は対象外）"
+    if choice["review_ids"]:
+        brief += "\n要確認の行 " + " ".join(choice["review_ids"])
+        if choice["review"] > len(choice["review_ids"]):
+            brief += " …（続きは placement.json）"
+    return brief
+
+
+def _fx_draft(args):
+    from ..fx import draft
+    result = draft.render(
+        args.material, args.out, font=args.font, layout=args.layout, crf=args.crf,
+        audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
+        motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
+        place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
+        placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
+        motion_sheet=args.motion_sheet, cut_sheet=args.cut_sheet,
+        auto_place=args.auto_place, min_contrast=args.min_contrast, caption_rescue=args.caption_rescue,
+        panel_section=args.panel_section, panel_gap_s=args.panel_gap_s,
+    )
+    if args.brief or args.show_cues:
+        return _fx_draft_brief(result, args)
+    if args.sheet_only:
+        return result
+    check = result["verification"]
+    vid, aud = check["video"], check["audio"]
+    avoid_overlaps = sum(1 for row in result["lyrics"] for loc in row["cuts"].values() if loc["overlaps_avoid"])
+    summary = {
+        **{key: result[key] for key in (
+            "video", "sheet", "report", "evidence", "frames", "fps", "size",
+            "crf", "encode_preset", "audio_bitrate", "technical_pass", "human_review",
+            "repositioned_lines", "warnings",
+        )},
+        "review_point_count": len(result["review_points"]),
+        **({"auto_placement": result["auto_placement"]} if args.auto_place else {}),
+        "verified": {
+            "decode_ok": check["decode_ok"],
+            "video": f"{vid['codec']}/{vid['pix_fmt']}/{vid['matrix']}/{vid['range']}",
+            "audio": f"{aud['codec']}/{aud['sample_rate']}Hz/{aud['channels']}ch/{result['audio_bitrate']}",
+            "audio_origin_s": 0.0,
+            "audio_fades_added": False,
+            "audio_source_s": round(result["audio_source_samples"] / result["audio_source_rate"], 6),
+            "audio_decoded_s": aud["decoded_s"],
+            "cuts": len(result["cuts"]),
+            "cut_boundaries": max(0, len(result["cuts"]) - 1),
+            "lines_drawn": len(result["lyrics"]),
+            "avoid_overlaps": avoid_overlaps,
+            "frame_rounding": {
+                "total_frames": "round(samples*fps/rate)",
+                "cut_start": "round(start_s*fps)",
+                "lyric_span": "[ceil(start_s*fps), ceil(end_s*fps))",
+            },
+        },
+    }
+    if args.review:
+        review = result["review"]
+        summary["review"] = {
+            "lyrics_sheet": str(Path(result["video"]).with_name(review["lyrics_sheet"])),
+            "source": review["source"], "sampled_overview_frames": len(result["sample_frames"]),
+            "sampled_lyrics": len(review["lyric_samples"]), "unsampled_lines": len(review["unsampled_lines"]),
+            "min_ink_height_px": review["min_ink_height_px"], "audio": review["audio"],
+        }
+        if args.cut_sheet:
+            summary["review"].update(
+                cut_sheet=str(Path(result["video"]).with_name(review["cut_sheet"])),
+                sampled_cut_frames=len(review["cut_samples"]), unsampled_cuts=review["unsampled_cuts"],
+            )
+    return summary
+
+
+def _fx_quick(args):
+    from ..fx import quick, quick_layout
+    given = [f"--{name.replace('_', '-')} {value}" for name, value in
+             (("focus", args.focus), ("focus_radius", args.focus_radius), ("path", args.path), ("impact", args.impact),
+              ("impact_at", args.impact_at), ("zoom", args.zoom), ("size", args.size), ("seconds", args.seconds),
+              ("fps", args.fps)) if value is not None]
+    given += [f"--{name}" for name in ("preview", "render", "force") if getattr(args, name)]
+    summary = quick.run(args.image, args.out, quick_layout.parse_point(args.focus, "--focus"), quick_layout.parse_path(args.path),
+                        quick_layout.parse_point(args.impact, "--impact"), quick_layout.parse_size(args.size), args.seconds, args.fps,
+                        args.zoom, args.impact_at, args.preview, args.render, args.force, _progress,
+                        image_text=str(args.image), out_text=str(args.out), focus_radius=args.focus_radius,
+                        argv_text=" ".join(given))
+    return summary if args.json else quick.summary_text(summary)
+
+
+def _fx_non_cv_command(command, args):
     if command == "accept":
         from ..fx import runs
         return runs.accept(args.run_dir, args.variant, args.decision, args.by, args.note)
     if command == "legacy":
-        from ..fx import legacy
-        if args.cuts is not None:
-            if args.start is not None or args.duration is not None:
-                raise PipelineError("--cuts は区間を区切りのフレーム番号で決めるので、--start・--duration と一緒には使えません")
-            if args.units != "frames":
-                raise PipelineError("--cuts はフレーム番号の区切りです。レンダラがフレーム番号で受け取る形（--units frames）にしてください")
-            return legacy.run_segments(args.renderer, args.config, args.cuts, args.fps, args.python, args.width, args.height,
-                                       args.out, args.timeout, args.cwd, _progress, args.python_flags, args.jobs)
-        if args.jobs is not None:
-            raise PipelineError("--jobs は --cuts（区間を並べて描く）のときだけ使えます")
-        if args.duration is None:
-            raise PipelineError("--duration が要ります（区間を並べて描くなら --cuts）")
-        return legacy.run_legacy(args.renderer, args.config, 0.0 if args.start is None else args.start, args.duration,
-                                 args.python, args.width, args.height, args.fps, args.out, args.timeout, args.cwd, _progress,
-                                 args.units, args.python_flags)
+        return _fx_legacy(args)
     if command == "timeline":
-        from ..fx import sequence
-        if args.timeline_command == "plan":                 # 描かないので cv2 は要らない
-            return sequence.plan_text(args.timeline)
-        if args.timeline_command == "new":                  # timeline.json を書くだけ（cv2 は要らない）
-            from ..fx import sequence_new
-            summary = sequence_new.create(args.specs, args.out, args.starts, args.duration, force=args.force, size=args.size,
-                                          fps=args.fps, crf=args.crf, first=args.first, transition=args.transition,
-                                          audio=args.audio, audio_offset=args.audio_offset)
-            return summary if args.json else sequence_new.summary_text(summary)
-        _require_fx()
-        if args.timeline_command == "camera3d":
-            from ..fx import sequence_camera3d
-            return sequence_camera3d.create(args.timeline, args.out, focal_px=args.focal_px, center_px=args.center_px,
-                                             origin_px=args.origin_px, height_m=args.height_m,
-                                             motion_fps=args.motion_fps, frame0=args.frame0, allow=args.allow, bake_shake=args.bake_shake)
-        if args.timeline_command == "demo":
-            return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
-        if args.hooks and not (args.quiet or args.brief):
-            from .. import hook_notice
-            from ..fx import hooks
-            hook_notice.announce(args.hooks, hooks.NAMES)
-        result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,
-                                     None if args.brief else _progress, args.quiet or args.brief, args.hooks,
-                                     jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))
-        return _brief_timeline(result) if args.brief else result
+        return _fx_timeline(args)
     if command == "encoders":
         from .. import encode_formats
         return encode_formats.survey()
@@ -293,99 +395,22 @@ def fx_command(args):
         from ..fx.draft_copy import copy_draft
         return copy_draft(args.work, args.out, notes=args.note, tools=args.tool, skipped=args.skipped,
                           receipt=args.receipt)
+    return None
+
+
+def fx_command(args):
+    """fx サブコマンドを実行して結果の辞書を返す。fx の import はここで遅延させる（既存コマンドは cv2 なしで動く）。"""
+    command = args.fx_command
+    if command in ("accept", "legacy", "timeline", "encoders", "mix", "draft-copy"):
+        return _fx_non_cv_command(command, args)
     _require_fx()
     if command == "draft":
-        from ..fx import draft
-        result = draft.render(
-            args.material, args.out, font=args.font, layout=args.layout, crf=args.crf,
-            audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
-            motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
-            place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
-            placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
-            motion_sheet=args.motion_sheet, cut_sheet=args.cut_sheet,
-            auto_place=args.auto_place, min_contrast=args.min_contrast, caption_rescue=args.caption_rescue,
-            panel_section=args.panel_section, panel_gap_s=args.panel_gap_s,
-        )
-        if args.brief or args.show_cues:
-            from ..fx import draft_summary
-            brief = draft_summary.preview(result) if args.sheet_only else draft_summary.delivery(result)
-            if args.auto_place:
-                choice = result["auto_placement"]
-                brief += (f"\n字幕の初期配置 {choice['selected']} 行・手動 {choice['manual']} 行・要確認 {choice['review']} 行"
-                          f"（{choice['layout']} / {choice['report']}）")
-                if grouping := choice.get("panel_grouping"):
-                    brief += f"\n暗帯を {grouping['groups']} 区間で統一し、{grouping['added']} 行に追加"
-                    if grouping["unlabelled"]:
-                        brief += f"（楽節名なし {grouping['unlabelled']} 行は対象外）"
-                if choice["review_ids"]:
-                    brief += "\n要確認の行 " + " ".join(choice["review_ids"])
-                    if choice["review"] > len(choice["review_ids"]):
-                        brief += " …（続きは placement.json）"
-            return brief
-        if args.sheet_only:
-            return result
-        check = result["verification"]
-        vid, aud = check["video"], check["audio"]
-        avoid_overlaps = sum(
-            1 for row in result["lyrics"] for loc in row["cuts"].values() if loc["overlaps_avoid"]
-        )
-        summary = {
-            **{key: result[key] for key in (
-                "video", "sheet", "report", "evidence", "frames", "fps", "size",
-                "crf", "encode_preset", "audio_bitrate", "technical_pass", "human_review",
-                "repositioned_lines", "warnings",
-            )},
-            "review_point_count": len(result["review_points"]),
-            **({"auto_placement": result["auto_placement"]} if args.auto_place else {}),
-            "verified": {
-                "decode_ok": check["decode_ok"],
-                "video": f"{vid['codec']}/{vid['pix_fmt']}/{vid['matrix']}/{vid['range']}",
-                "audio": f"{aud['codec']}/{aud['sample_rate']}Hz/{aud['channels']}ch/{result['audio_bitrate']}",
-                "audio_origin_s": 0.0,
-                "audio_fades_added": False,
-                "audio_source_s": round(result["audio_source_samples"] / result["audio_source_rate"], 6),
-                "audio_decoded_s": aud["decoded_s"],
-                "cuts": len(result["cuts"]),
-                "cut_boundaries": max(0, len(result["cuts"]) - 1),
-                "lines_drawn": len(result["lyrics"]),
-                "avoid_overlaps": avoid_overlaps,
-                "frame_rounding": {
-                    "total_frames": "round(samples*fps/rate)",
-                    "cut_start": "round(start_s*fps)",
-                    "lyric_span": "[ceil(start_s*fps), ceil(end_s*fps))",
-                },
-            },
-        }
-        if args.review:
-            review = result["review"]
-            summary["review"] = {
-                "lyrics_sheet": str(Path(result["video"]).with_name(review["lyrics_sheet"])),
-                "source": review["source"], "sampled_overview_frames": len(result["sample_frames"]),
-                "sampled_lyrics": len(review["lyric_samples"]), "unsampled_lines": len(review["unsampled_lines"]),
-                "min_ink_height_px": review["min_ink_height_px"], "audio": review["audio"],
-            }
-            if args.cut_sheet:
-                summary["review"].update(
-                    cut_sheet=str(Path(result["video"]).with_name(review["cut_sheet"])),
-                    sampled_cut_frames=len(review["cut_samples"]), unsampled_cuts=review["unsampled_cuts"],
-                )
-        return summary
+        return _fx_draft(args)
+    if command == "quick":
+        return _fx_quick(args)
     from ..fx import demo, runs
     if command == "demo":
         return demo.create(args.dir, args.width, args.height, args.duration, args.fps, look=args.look)
-    if command == "quick":
-        from ..fx import quick, quick_layout
-        given = [f"--{name.replace('_', '-')} {value}" for name, value in
-                 (("focus", args.focus), ("focus_radius", args.focus_radius), ("path", args.path), ("impact", args.impact),
-                  ("impact_at", args.impact_at), ("zoom", args.zoom), ("size", args.size), ("seconds", args.seconds),
-                  ("fps", args.fps)) if value is not None]
-        given += [f"--{name}" for name in ("preview", "render", "force") if getattr(args, name)]
-        summary = quick.run(args.image, args.out, quick_layout.parse_point(args.focus, "--focus"), quick_layout.parse_path(args.path),
-                            quick_layout.parse_point(args.impact, "--impact"), quick_layout.parse_size(args.size), args.seconds, args.fps,
-                            args.zoom, args.impact_at, args.preview, args.render, args.force, _progress,
-                            image_text=str(args.image), out_text=str(args.out), focus_radius=args.focus_radius,
-                            argv_text=" ".join(given))
-        return summary if args.json else quick.summary_text(summary)
     if command == "render":
         return runs.render_run(args.spec, args.variants, args.start, args.duration, args.out, args.scale,
                                not args.no_grid, args.force, _progress, no_look=args.no_look, no_overlays=args.no_overlays,

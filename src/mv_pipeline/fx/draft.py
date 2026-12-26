@@ -301,41 +301,46 @@ def _frame_stream(plan, sheet, drawn, preview, glyph=None):
         bank.close()
 
 
+def _cut_frame_indices(plan, cut_i, cut, preview, samples):
+    if not preview:
+        return range(cut.start, cut.end)
+    picked = list(samples[bisect_left(samples, cut.start):bisect_left(samples, cut.end)])
+    if cut_i + 1 < len(plan.cuts):
+        nxt = plan.cuts[cut_i + 1]
+        nxt_pos = bisect_left(samples, nxt.start)
+        if nxt.fade and nxt_pos < len(samples) and samples[nxt_pos] < nxt.start + nxt.fade:
+            if not picked or picked[-1] != cut.end - 1:
+                picked.append(cut.end - 1)
+    return picked
+
+
+def _render_cut_frame(plan, cut, index, hold, bank, previous):
+    local = index - cut.start
+    if hold is not None:
+        frame = hold
+    else:
+        plate = bank.frame(cut, index)
+        move_progress = 0.0 if cut.move == "hold" else local / max(1, cut.end - cut.start - 1)
+        frame = _camera(plate, plan.size, cut.move, move_progress)
+    if local < cut.fade:
+        if previous is None:
+            raise PipelineError(f"{cut.id} の xfade に使う前のカットがありません")
+        alpha = local / cut.fade
+        frame = cv2.addWeighted(previous, 1 - alpha, frame, alpha, 0)
+    return frame
+
+
 def _frame_stream_bank(plan, sheet, drawn, preview, glyph, bank, previous, active, samples):
     for cut_i, cut in enumerate(plan.cuts):
-        if preview:
-            picked = list(samples[bisect_left(samples, cut.start):bisect_left(samples, cut.end)])
-            if cut_i + 1 < len(plan.cuts):
-                nxt = plan.cuts[cut_i + 1]
-                nxt_pos = bisect_left(samples, nxt.start)
-                if nxt.fade and nxt_pos < len(samples) and samples[nxt_pos] < nxt.start + nxt.fade:
-                    if not picked or picked[-1] != cut.end - 1:
-                        picked.append(cut.end - 1)
-            indices = picked
-        else:
-            indices = range(cut.start, cut.end)
+        indices = _cut_frame_indices(plan, cut_i, cut, preview, samples)
         if not indices:
             continue
         # The previous cut's last warped frame is already kept in `previous` for xfade.
         bank.retain({cut.image})
         still_hold = cut.kind != "video" and cut.move == "hold" and not cut.freeze_frame
-        hold = None
-        if still_hold:
-            hold = _camera(bank.frame(cut, cut.start), plan.size, cut.move, 0)
+        hold = _camera(bank.frame(cut, cut.start), plan.size, cut.move, 0) if still_hold else None
         for index in indices:
-            local = index - cut.start
-            progress = local / max(1, cut.end - cut.start - 1)
-            if hold is not None:
-                frame = hold
-            else:
-                plate = bank.frame(cut, index)
-                move_progress = 0.0 if cut.move == "hold" else progress
-                frame = _camera(plate, plan.size, cut.move, move_progress)
-            if local < cut.fade:
-                if previous is None:
-                    raise PipelineError(f"{cut.id} の xfade に使う前のカットがありません")
-                alpha = local / cut.fade
-                frame = cv2.addWeighted(previous, 1 - alpha, frame, alpha, 0)
+            frame = _render_cut_frame(plan, cut, index, hold, bank, previous)
             # Never blend a subtitle from the old cut into the next background.
             if index == cut.end - 1:
                 previous = frame

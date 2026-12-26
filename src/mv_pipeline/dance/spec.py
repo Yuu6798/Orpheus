@@ -504,25 +504,7 @@ def _validate_seams(seams, fps, warnings):
             warnings.append(f"camera: seams（{seam['t']:g} 秒）の回転が切れ目で止まったり逆に回ったりしないよう、頂点を {curve.sign * curve.peak:.2f} 度にしました")
 
 
-def _validate_semantics(data):
-    warnings = []
-    out, duration = data["output"], data["duration_s"]
-    if out["width"] % 2 or out["height"] % 2:
-        raise PipelineError(f"dance spec: 出力寸法は偶数にしてください: {out['width']}x{out['height']}")
-    keys = [k["t"] for k in data["camera"]["keys"]]
-    if any(b <= a for a, b in zip(keys, keys[1:])):
-        raise PipelineError(f"dance spec: camera.keys の t は厳密な昇順にしてください: {keys}")
-    _validate_seams(data["camera"]["seams"], out["fps"], warnings)
-    _validate_clips(data["performer"]["clips"], duration, warnings)
-    if data["performer"]["rows"]["box_frames"] % 2 == 0:
-        raise PipelineError(f"dance spec: performer.rows.box_frames は奇数にしてください（中心のコマの前後を同じ数だけ平均する）: "
-                            f"{data['performer']['rows']['box_frames']}")
-    _validate_seam_shapes(data["performer"]["clips"], out["fps"])
-    _validate_retime(data["performer"]["clips"], warnings)
-    _validate_replace(data["performer"]["replace_frames"], data["performer"]["clips"])
-    _validate_audio(data["audio"], warnings, duration)
-    warnings += fxspec.look_warnings(data["look"])
-    lyrics = data["lyrics"]
+def _validate_lyrics(lyrics, duration, warnings):
     layers = {layer["name"]: layer for layer in lyrics["layers"]}
     if lyrics["font"] is not None and lyrics["font"] not in lyrics["fonts"]:
         raise PipelineError(f"dance spec: lyrics.font の書体 {lyrics['font']!r} が lyrics.fonts にありません")
@@ -556,4 +538,25 @@ def _validate_semantics(data):
             raise PipelineError(f"dance spec: 歌詞 {line['text']!r} は words の row と wrap のどちらか片方だけ使えます")
         if line["start"] >= duration:
             warnings.append(f"lyrics: {line['text']!r} はショットの長さの後に始まるので出ません")
+
+
+def _validate_semantics(data):
+    warnings = []
+    out, duration = data["output"], data["duration_s"]
+    if out["width"] % 2 or out["height"] % 2:
+        raise PipelineError(f"dance spec: 出力寸法は偶数にしてください: {out['width']}x{out['height']}")
+    keys = [k["t"] for k in data["camera"]["keys"]]
+    if any(b <= a for a, b in zip(keys, keys[1:])):
+        raise PipelineError(f"dance spec: camera.keys の t は厳密な昇順にしてください: {keys}")
+    _validate_seams(data["camera"]["seams"], out["fps"], warnings)
+    _validate_clips(data["performer"]["clips"], duration, warnings)
+    if data["performer"]["rows"]["box_frames"] % 2 == 0:
+        raise PipelineError(f"dance spec: performer.rows.box_frames は奇数にしてください（中心のコマの前後を同じ数だけ平均する）: "
+                            f"{data['performer']['rows']['box_frames']}")
+    _validate_seam_shapes(data["performer"]["clips"], out["fps"])
+    _validate_retime(data["performer"]["clips"], warnings)
+    _validate_replace(data["performer"]["replace_frames"], data["performer"]["clips"])
+    _validate_audio(data["audio"], warnings, duration)
+    warnings += fxspec.look_warnings(data["look"])
+    _validate_lyrics(data["lyrics"], duration, warnings)
     return warnings

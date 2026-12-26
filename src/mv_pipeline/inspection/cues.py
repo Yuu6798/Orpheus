@@ -178,7 +178,7 @@ def from_track(frames, fps):
         if T[k + 1] != T[k] + 1:                       # 並びにとびがあれば、その間は見ない
             continue
         (before, look_a), (after, look_b) = _light_levels(frames[k]), _light_levels(frames[k + 1])
-        jumps = [abs(b - a) / max(abs(a), abs(b), 1e-6) for a, b in zip(before, after) if a is not None and b is not None]
+        jumps = [abs(b - a) / max(abs(a), abs(b), 1e-6) for a, b in zip(before, after, strict=True) if a is not None and b is not None]
         if look_a != look_b or (jumps and max(jumps) >= LIGHT_REL):
             lights.append(round(T[k] / fps, 4))
         a, b = cameras[k], cameras[k + 1]
@@ -268,6 +268,44 @@ def validate_timeline_sources(cue_times, info, frames):
             raise PipelineError("cues.timeline の描画区間のコマ数が動画と違います")
 
 
+def _load_tracks(tracks, base, cues):
+    frames, rates, digests = [], set(), []
+    for rel in tracks:
+        path = (Path(base) / rel).resolve()
+        if not path.is_file():
+            raise PipelineError(f"cues.track が見つかりません: {rel}")
+        extra, fps = _track(read_json(path), rel)
+        frames.extend(extra)
+        rates.add(fps)
+        digests.append(sha256(path))               # 報告の run.inputs に入れる（その場で書き換えたトラックを見分ける）
+    if len(rates) != 1:
+        raise PipelineError(f"cues.track の fps がそろっていません: {sorted(rates)}")
+    if len({f["T"] for f in frames}) != len(frames):
+        raise PipelineError("cues.track の並びで、同じコマ T が重なっています")
+    try:
+        cuts, moves, light_times = from_track(frames, rates.pop())
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as error:
+        raise PipelineError(f"cues.track のカメラや照明の値を確認してください（{tracks}）: {error}") from error
+    cues["cuts"] += cuts
+    cues["moves"] += moves
+    cues["lights"] += [[t, t] for t in light_times]
+    cues["sources"].append({"kind": "track", "paths": [str(rel) for rel in tracks], "sha256": digests, "cuts": len(cuts), "moves": len(moves),
+                            "lights": len(light_times),
+                            "frames_without_camera": sum(1 for f in frames if not f.get("camera"))})   # カットと動きを見ていないコマ
+
+
+def _apply_offset(cues, offset):
+    cues["cuts"] = [t - offset for t in cues["cuts"]]
+    cues["moves"] = [[a - offset, b - offset] for a, b in cues["moves"]]
+    cues["lights"] = [[a - offset, b - offset] for a, b in cues["lights"]]
+    cues["stills"] = [[a - offset, b - offset] for a, b in cues["stills"]]
+    for still in cues.get("still_timing", []):
+        still["span"] = [t - offset for t in still["span"]]
+    cues["beats"] = [t - offset for t in cues["beats"]]
+    if cues["grid"]:
+        cues["grid"]["k0_time"] -= offset
+
+
 def load(spec, base):
     """設定の cues を読む（パスは base 基準）。→ {"cuts", "moves", "lights", "beats"（秒の並び）か "grid", "tolerance_s",
     "beat_tolerance", "sources"}。無ければ None。"""
@@ -307,29 +345,7 @@ def load(spec, base):
     tracks = spec.get("track")
     tracks = [tracks] if isinstance(tracks, str) else list(tracks or [])
     if tracks:                                         # 並びはつないでから読む（クリップの境目のカットも見るため）
-        frames, rates, digests = [], set(), []
-        for rel in tracks:
-            path = (Path(base) / rel).resolve()
-            if not path.is_file():
-                raise PipelineError(f"cues.track が見つかりません: {rel}")
-            extra, fps = _track(read_json(path), rel)
-            frames.extend(extra)
-            rates.add(fps)
-            digests.append(sha256(path))               # 報告の run.inputs に入れる（その場で書き換えたトラックを見分ける）
-        if len(rates) != 1:
-            raise PipelineError(f"cues.track の fps がそろっていません: {sorted(rates)}")
-        if len({f["T"] for f in frames}) != len(frames):
-            raise PipelineError("cues.track の並びで、同じコマ T が重なっています")
-        try:
-            cuts, moves, light_times = from_track(frames, rates.pop())
-        except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as error:
-            raise PipelineError(f"cues.track のカメラや照明の値を確認してください（{tracks}）: {error}") from error
-        cues["cuts"] += cuts
-        cues["moves"] += moves
-        cues["lights"] += [[t, t] for t in light_times]
-        cues["sources"].append({"kind": "track", "paths": [str(rel) for rel in tracks], "sha256": digests, "cuts": len(cuts), "moves": len(moves),
-                                "lights": len(light_times),
-                                "frames_without_camera": sum(1 for f in frames if not f.get("camera"))})   # カットと動きを見ていないコマ
+        _load_tracks(tracks, base, cues)
     if spec.get("light_keys"):
         path = (Path(base) / spec["light_keys"]).resolve()
         if not path.is_file():
@@ -340,15 +356,7 @@ def load(spec, base):
         cues["grid"] = _grid(data.get("grid"), f"cues.light_keys（{spec['light_keys']}）.grid")
         cues["sources"].append({"kind": "light_keys", "path": str(spec["light_keys"]), "sha256": sha256(path)})
     if offset:                                         # cue の時刻 → クリップの時刻
-        cues["cuts"] = [t - offset for t in cues["cuts"]]
-        cues["moves"] = [[a - offset, b - offset] for a, b in cues["moves"]]
-        cues["lights"] = [[a - offset, b - offset] for a, b in cues["lights"]]
-        cues["stills"] = [[a - offset, b - offset] for a, b in cues["stills"]]
-        for still in cues.get("still_timing", []):
-            still["span"] = [t - offset for t in still["span"]]
-        cues["beats"] = [t - offset for t in cues["beats"]]
-        if cues["grid"]:
-            cues["grid"]["k0_time"] -= offset
+        _apply_offset(cues, offset)
     cues["cuts"].sort()
     return cues
 
@@ -364,6 +372,53 @@ def _beat_near(t, cues):
         beat = min(cues["beats"], key=lambda b: abs(b - t))
         return beat, None
     return None
+
+
+def _match_still(signal, cues, fps, times, a, peak, check, note):
+    timing = cues.get("still_timing", [{"span": span, "fps": None} for span in cues.get("stills", [])])
+    for still in timing:
+        start, end = still["span"]
+        rate = still["fps"]
+        if rate is None:
+            covered = start <= a + 1e-9 and seconds(signal["frames"][1], fps, times) <= end + 1e-9
+            cue_peak = peak
+        else:
+            # Compare frame boundaries without using FFmpeg's rounded display fps.
+            epsilon = rate * 1e-9
+            covered = start * rate <= signal["frames"][0] + epsilon and signal["frames"][1] <= end * rate + epsilon
+            cue_peak = signal["peak"] / rate
+        if covered:
+            note("still", [start, end], cue_peak, check)
+
+
+def _match_signal_kind(kind, signal, cues, fps, times, tol, a, b, peak, instantaneous, note):
+    check = signal["check"]
+    if kind == "cut":
+        if not instantaneous:
+            return
+        for cut in cues["cuts"]:
+            if a - tol <= cut <= b + tol:
+                note("cut", cut, peak, check)
+        return
+    if kind == "still":
+        _match_still(signal, cues, fps, times, a, peak, check, note)
+        return
+    if kind in ("move", "light"):
+        key = {"move": "moves", "light": "lights"}[kind]
+        for start, end in cues.get(key, []):
+            # 一部の重なりで長い信号を説明済みにしない。
+            if start - tol <= a and b <= end + tol and (start != end or instantaneous):
+                note(kind, [start, end], peak, check)
+        return
+    if not instantaneous:
+        return
+    near = _beat_near(peak, cues)
+    if near is None:
+        return
+    beat, beats_off = near
+    close = beats_off <= cues["beat_tolerance"] if beats_off is not None else abs(peak - beat) <= tol
+    if close:
+        note("beat", round(beat, 4), peak, check)
 
 
 def match(event, cues, fps, times=None):
@@ -386,48 +441,10 @@ def match(event, cues, fps, times=None):
         a, b = seconds(signal["frames"][0], fps, times), seconds(signal["frames"][1] - 1, fps, times)
         peak = seconds(signal["peak"], fps, times)
         instantaneous = signal["frames"][1] - signal["frames"][0] <= 2
-        for kind in KIND_CHECKS:
-            wanted = KIND_CHECKS[kind]
+        for kind, wanted in KIND_CHECKS.items():
             if wanted is not None and check not in wanted:
                 continue
-            if kind == "cut":
-                if not instantaneous:
-                    continue
-                for cut in cues["cuts"]:
-                    if a - tol <= cut <= b + tol:
-                        note("cut", cut, peak, check)
-            elif kind == "still":
-                timing = cues.get("still_timing", [{"span": span, "fps": None} for span in cues.get("stills", [])])
-                for still in timing:
-                    start, end = still["span"]
-                    rate = still["fps"]
-                    if rate is None:
-                        covered = start <= a + 1e-9 and seconds(signal["frames"][1], fps, times) <= end + 1e-9
-                        cue_peak = peak
-                    else:
-                        # Compare frame boundaries without using FFmpeg's rounded display fps.
-                        epsilon = rate * 1e-9
-                        covered = start * rate <= signal["frames"][0] + epsilon and signal["frames"][1] <= end * rate + epsilon
-                        cue_peak = signal["peak"] / rate
-                    if covered:
-                        note(kind, [start, end], cue_peak, check)
-            elif kind in ("move", "light"):
-                key = {"move": "moves", "light": "lights"}[kind]
-                for start, end in cues.get(key, []):
-                    # 一部の重なりで長い信号を説明済みにしない。
-                    covered = start - tol <= a and b <= end + tol and (start != end or instantaneous)
-                    if covered:
-                        note(kind, [start, end], peak, check)
-            else:
-                if not instantaneous:
-                    continue
-                near = _beat_near(peak, cues)
-                if near is None:
-                    continue
-                beat, beats_off = near
-                close = beats_off <= cues["beat_tolerance"] if beats_off is not None else abs(peak - beat) <= tol
-                if close:
-                    note("beat", round(beat, 4), peak, check)
+            _match_signal_kind(kind, signal, cues, fps, times, tol, a, b, peak, instantaneous, note)
     return sorted(found.values(), key=lambda m: (list(KIND_TEXT).index(m["kind"]), m["t"] if not isinstance(m["t"], list) else m["t"][0]))
 
 

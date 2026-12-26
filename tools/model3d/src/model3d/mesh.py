@@ -499,6 +499,21 @@ def read_parts(path, part, normals=None):
 
 # ---- OBJ ------------------------------------------------------------------------
 
+def _resolve_obj_uvs(faces, face_uvs, uvs, n_vertices):
+    if not (uvs and faces):
+        return None
+    per_vertex = {}
+    for corner, corner_uv in zip(faces, face_uvs, strict=True):
+        for vi, ti in zip(corner, corner_uv, strict=True):
+            if ti is None or ti < 0 or ti >= len(uvs):
+                return None
+            if per_vertex.setdefault(vi, ti) != ti:
+                return None
+    if len(per_vertex) != n_vertices:
+        return None
+    return [uvs[per_vertex[i]] for i in range(n_vertices)]
+
+
 def read_obj(path):
     """OBJ を読む（v / vt / f / o / g）。頂点ごとの uv は、各頂点が 1 つの vt にだけ対応するときに持つ。
 
@@ -534,32 +549,15 @@ def read_obj(path):
                     fields = item.split("/")
                     vi = int(fields[0])
                     corner.append(vi - 1 if vi > 0 else len(vertices) + vi)
-                    if len(fields) > 1 and fields[1]:
-                        ti = int(fields[1])
-                        corner_uv.append(ti - 1 if ti > 0 else len(uvs) + ti)
-                    else:
-                        corner_uv.append(None)
+                    ti = int(fields[1]) if len(fields) > 1 and fields[1] else None
+                    corner_uv.append(None if ti is None else (ti - 1 if ti > 0 else len(uvs) + ti))
                 faces.append(corner)
                 face_uvs.append(corner_uv)
                 if group:
                     parts.setdefault(group, []).append(len(faces) - 1)
         except ValueError as error:
             raise ToolError(f"OBJ の {number} 行目を読めません: {raw.strip()!r}（{error}）") from error
-    uv = None
-    if uvs and faces:
-        per_vertex, consistent = {}, True
-        for corner, corner_uv in zip(faces, face_uvs):
-            for vi, ti in zip(corner, corner_uv):
-                if ti is None or ti < 0 or ti >= len(uvs):
-                    consistent = False
-                    break
-                if per_vertex.setdefault(vi, ti) != ti:
-                    consistent = False
-                    break
-            if not consistent:
-                break
-        if consistent and len(per_vertex) == len(vertices):
-            uv = [uvs[per_vertex[i]] for i in range(len(vertices))]
+    uv = _resolve_obj_uvs(faces, face_uvs, uvs, len(vertices))
     extra = {}
     if vertices and all(c is not None for c in colors):   # 頂点色（0..1 の RGB。trimesh などの書き方）
         extra["x_vertex_colors"] = colors
@@ -580,7 +578,7 @@ def write_obj(mesh, path):
     colors = mesh.extra.get("x_vertex_colors")
     if isinstance(colors, list) and len(colors) == mesh.vertex_count:
         lines.extend(f"v {x!r} {y!r} {z!r} {float(c[0])!r} {float(c[1])!r} {float(c[2])!r}"
-                     for (x, y, z), c in zip(mesh.vertices.tolist(), colors))
+                     for (x, y, z), c in zip(mesh.vertices.tolist(), colors, strict=True))
     else:
         lines.extend(f"v {x!r} {y!r} {z!r}" for x, y, z in mesh.vertices.tolist())   # repr: 往復で値が変わらない最短表記
     if mesh.uv is not None:
@@ -716,6 +714,56 @@ class _Union:
             self.parent[b] = a
 
 
+def _weld_groups(mesh, distance, chosen):
+    union = _Union(chosen)
+    if chosen:
+        points = mesh.vertices[chosen]
+        cand = _candidate_pairs(points, float(distance))
+        if cand:
+            pairs = np.asarray(cand, dtype=np.int64)
+            diff = points[pairs[:, 0]] - points[pairs[:, 1]]
+            d2 = np.einsum("ij,ij->i", diff, diff)
+            close = pairs[d2 <= float(distance) * float(distance)]
+            for a, b in close.tolist():
+                union.union(chosen[a], chosen[b])
+    groups = {}
+    for i in chosen:
+        groups.setdefault(union.find(i), []).append(i)
+    return {root: members for root, members in groups.items() if len(members) > 1}
+
+
+def _weld_faces(mesh, representative, remap):
+    faces, kept_faces, touched, degenerate = [], [], [], 0
+    for k, face in enumerate(mesh.faces):
+        corners = [remap[i] for i in face]
+        folded = [corners[j] for j in range(len(corners)) if corners[j] != corners[j - 1]]
+        if len(set(folded)) < 3:
+            degenerate += 1
+            continue
+        faces.append(folded)
+        kept_faces.append(k)
+        if any(representative[i] != i for i in face):
+            touched.append(len(faces) - 1)
+    sets = [frozenset(f) for f in faces]
+    by_vertex = {}
+    for k in range(len(faces)):
+        for vertex in sets[k]:
+            by_vertex.setdefault(vertex, []).append(k)
+    pool = set(touched)
+    for a in touched:   # 結合に関わった面と頂点を共有する面も見る（そちらが含まれる側のこともある）
+        for vertex in sets[a]:
+            pool.update(by_vertex[vertex])
+    contained = set()
+    for a in sorted(pool):
+        for b in by_vertex[faces[a][0]]:   # a を含む面は a の全頂点、特に先頭の頂点を持つ
+            if a != b and sets[a] <= sets[b] and (len(sets[a]) < len(sets[b]) or a > b):
+                contained.add(a)
+                break
+    final_faces = [faces[k] for k in range(len(faces)) if k not in contained]
+    final_old = [kept_faces[k] for k in range(len(faces)) if k not in contained]
+    return final_faces, final_old, degenerate, len(contained)
+
+
 def weld(mesh, distance, selection=None, center="mean"):
     """距離 distance 以内の頂点（selection があればその中だけ）を結合した写しと、結果の数。
 
@@ -733,21 +781,7 @@ def weld(mesh, distance, selection=None, center="mean"):
     chosen = sorted(set(range(n)) if selection is None else {int(i) for i in selection})
     if any(i < 0 or i >= n for i in chosen):
         raise ToolError("selection が無い頂点を指しています")
-    union = _Union(chosen)
-    if chosen:
-        points = mesh.vertices[chosen]
-        cand = _candidate_pairs(points, float(distance))
-        if cand:
-            pairs = np.asarray(cand, dtype=np.int64)
-            diff = points[pairs[:, 0]] - points[pairs[:, 1]]
-            d2 = np.einsum("ij,ij->i", diff, diff)
-            close = pairs[d2 <= float(distance) * float(distance)]
-            for a, b in close.tolist():
-                union.union(chosen[a], chosen[b])
-    groups = {}
-    for i in chosen:
-        groups.setdefault(union.find(i), []).append(i)
-    groups = {root: members for root, members in groups.items() if len(members) > 1}
+    groups = _weld_groups(mesh, distance, chosen)
     representative = {i: i for i in range(n)}
     for root, members in groups.items():
         for i in members:
@@ -770,34 +804,7 @@ def weld(mesh, distance, selection=None, center="mean"):
     keep = [i for i in range(n) if representative[i] == i]
     new_index = {old: new for new, old in enumerate(keep)}
     remap = {i: new_index[representative[i]] for i in range(n)}
-    faces, kept_faces, touched, degenerate = [], [], [], 0
-    for k, face in enumerate(mesh.faces):
-        corners = [remap[i] for i in face]
-        folded = [corners[j] for j in range(len(corners)) if corners[j] != corners[j - 1]]
-        if len(set(folded)) < 3:
-            degenerate += 1
-            continue
-        faces.append(folded)
-        kept_faces.append(k)
-        if any(representative[i] != i for i in face):
-            touched.append(len(faces) - 1)
-    sets = [frozenset(f) for f in faces]
-    by_vertex = {}
-    for k, face in enumerate(faces):
-        for vertex in sets[k]:
-            by_vertex.setdefault(vertex, []).append(k)
-    pool = set(touched)
-    for a in touched:   # 結合に関わった面と頂点を共有する面も見る（そちらが含まれる側のこともある）
-        for vertex in sets[a]:
-            pool.update(by_vertex[vertex])
-    contained = set()
-    for a in sorted(pool):
-        for b in by_vertex[faces[a][0]]:   # a を含む面は a の全頂点、特に先頭の頂点を持つ
-            if a != b and sets[a] <= sets[b] and (len(sets[a]) < len(sets[b]) or a > b):
-                contained.add(a)
-                break
-    final_faces = [faces[k] for k in range(len(faces)) if k not in contained]
-    final_old = [kept_faces[k] for k in range(len(faces)) if k not in contained]
+    final_faces, final_old, degenerate, removed_contained = _weld_faces(mesh, representative, remap)
     face_index = {old: new for new, old in enumerate(final_old)}
     parts = {name: sorted(face_index[k] for k in indices if k in face_index) for name, indices in mesh.parts.items()}
     selection_out = None if mesh.selection is None else sorted({remap[i] for i in mesh.selection})
@@ -818,7 +825,7 @@ def weld(mesh, distance, selection=None, center="mean"):
                       "source_name": mesh.name, "target_name": out.name}   # 面領域の付け替えをこの部品だけに限る
     report = {"distance": float(distance), "center": center, "selected": len(chosen), "merged_groups": len(groups),
               "vertices_before": n, "vertices_after": out.vertex_count, "faces_before": mesh.face_count,
-              "faces_after": out.face_count, "faces_removed_degenerate": degenerate, "faces_removed_contained": len(contained),
+              "faces_after": out.face_count, "faces_removed_degenerate": degenerate, "faces_removed_contained": removed_contained,
               "vertex_mapping": vertex_mapping}
     return out, report
 

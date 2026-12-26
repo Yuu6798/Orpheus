@@ -379,12 +379,7 @@ def _grid(cells, columns):
     return np.vstack([np.hstack(row + [blank] * (columns - len(row))) for row in rows])
 
 
-def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEFAULT_BACKGROUNDS, cell_width=None, columns=4, kinds=KINDS, font=None,
-          every=None, count=None, crop=None, units="norm", *, cuts=None, guides=False, cuts_out=None):
-    """シート（--out の拡張子で PNG か JPEG）と sheet.json を書く。要約を返す。
-
-    cell_width を省くと 320（crop があれば、切り出した範囲の原寸）。"""
-    has_at = at is not None and len(at) > 0
+def _validate_build_options(source_path, out, has_at, events_path, backgrounds, cell_width, columns, kinds, font, every, count, cuts, cuts_out):
     if has_at and events_path is not None:
         raise PipelineError("--at（秒の並び）と --events（timeline.json）はどちらか一方にしてください（--every・--count はどちらとも併用できます）")
     if cuts is not None and (has_at or events_path is not None):
@@ -397,7 +392,6 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         raise PipelineError(f"--every は正の秒数にしてください: {every}")
     if count is not None and (isinstance(count, bool) or not isinstance(count, int) or count < 1):
         raise PipelineError(f"--count は 1 以上の整数にしてください: {count}")
-    out = Path(out)
     kind = image_format(out)                          # 知らない拡張子は、動画を読む前に止める
     unknown = [k for k in kinds if k not in KINDS]
     if unknown:
@@ -416,32 +410,31 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         paths = (source_path, font, out, meta)
         if target.name.casefold() == meta.name.casefold() or same_file(target) in {same_file(p) for p in paths if p is not None}:
             raise PipelineError("--cuts-out が入力、一覧画像またはその記録と重なります")
-    timeline, fps_origin, offset = None, "--fps", 0.0
-    if events_path is not None:
-        timeline = read_json(events_path)
-        if not isinstance(timeline, dict) or not isinstance(timeline.get("interval", {}), dict):
-            raise PipelineError("--events に timeline.json を指定し、interval の形を確認してください")
-        if timeline.get("schema_version") in ("fx-timeline/0.1", "fx-timeline/0.2", "fx-timeline/0.3"):
-            from .fx import sequence_render, sequence_spec
-            plan = sequence_spec.parse_timeline(timeline, Path(events_path).resolve().parent)
-            timeline = sequence_render.timeline_record(plan, sequence_render.output_size(plan.data))
-        if fps is None and timeline.get("fps") is not None:
-            fps, fps_origin = timeline["fps"], "timeline"
-        offset = _number(timeline.get("interval", {}).get("start", 0.0), "--events の interval.start")
-    source = describe_source(source_path, fps, fps_origin, auto_cuts=cuts == "auto")
+    return kind
+
+
+def _load_events_timeline(events_path, fps):
+    if events_path is None:
+        return None, fps, "--fps", 0.0
+    timeline = read_json(events_path)
+    if not isinstance(timeline, dict) or not isinstance(timeline.get("interval", {}), dict):
+        raise PipelineError("--events に timeline.json を指定し、interval の形を確認してください")
+    if timeline.get("schema_version") in ("fx-timeline/0.1", "fx-timeline/0.2", "fx-timeline/0.3"):
+        from .fx import sequence_render, sequence_spec
+        plan = sequence_spec.parse_timeline(timeline, Path(events_path).resolve().parent)
+        timeline = sequence_render.timeline_record(plan, sequence_render.output_size(plan.data))
+    fps_origin = "--fps"
+    if fps is None and timeline.get("fps") is not None:
+        fps, fps_origin = timeline["fps"], "timeline"
+    offset = _number(timeline.get("interval", {}).get("start", 0.0), "--events の interval.start")
+    return timeline, fps, fps_origin, offset
+
+
+def _collect_sheet_entries(source, source_path, has_at, at, events_path, timeline, kinds, offset, every, count, cuts, cuts_out):
     fps = source["fps"]
-    box = None if crop is None else crop_box(crop, units, source["size"])
-    width = DEFAULT_CELL_WIDTH if cell_width is None and box is None else cell_width      # None: 切り出した範囲を縮めず原寸で並べる
-    font_path = find_font(font)
-    wanted = []
-    if has_at:
-        wanted = [(_number(t, "--at"), "指定", "given") for t in at]
-    elif events_path is not None:
-        wanted = events_from_timeline(timeline, kinds)
-    # timeline の時刻はショットの時刻。一部の区間だけ描いた run の動画は interval.start から始まるので、その分を引いてコマにする
+    wanted = [(_number(t, "--at"), "指定", "given") for t in at] if has_at else (events_from_timeline(timeline, kinds) if events_path is not None else [])
     entries: list[_Entry] = []
-    extras = {}
-    saved = {}
+    extras, saved = {}, {}
     if cuts is not None:
         from .inspection import cuts as cut_list
         if source["kind"] != "video":
@@ -487,12 +480,10 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
                 taken.add(frame)
                 entries.append({"t": offset + t, "frame": frame, "event": name, "event_ascii": short, "missing": False})
         entries.sort(key=lambda entry: entry["t"])       # 併用したら時刻順（--events があれば、等間隔・等分の時刻も timeline の時刻で書く）
-    if not entries:
-        raise PipelineError("並べる時刻がありません" + ("（timeline に行・フラッシュ・切れ目・打点が無い）" if events_path is not None else ""))
-    frames = _load_frames(source, [e["frame"] for e in entries if not e["missing"]])
-    grid = (source["size"], box, units) if guides else None
-    if guides:
-        extras["guides"] = {"units": units, "step_norm": 0.1, "origin": "source"}
+    return entries, fps, extras, saved
+
+
+def _render_sheet_cells(entries, frames, source, box, width, backgrounds, font_path, grid):
     cells, layout = [], []
     for entry in entries:
         if entry["missing"]:
@@ -510,6 +501,32 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         else:
             cells.append(cell(image[..., :3], width, label, font_path, keep_picture=box is not None, guides=grid))
             layout.append({**record, "background": None, "cell": len(cells) - 1, "sha256": digest})
+    return cells, layout
+
+
+def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEFAULT_BACKGROUNDS, cell_width=None, columns=4, kinds=KINDS, font=None,
+          every=None, count=None, crop=None, units="norm", *, cuts=None, guides=False, cuts_out=None):
+    """シート（--out の拡張子で PNG か JPEG）と sheet.json を書く。要約を返す。
+
+    cell_width を省くと 320（crop があれば、切り出した範囲の原寸）。"""
+    has_at = at is not None and len(at) > 0
+    out = Path(out)
+    kind = _validate_build_options(source_path, out, has_at, events_path, backgrounds, cell_width, columns, kinds, font, every, count, cuts, cuts_out)
+    timeline, fps, fps_origin, offset = _load_events_timeline(events_path, fps)
+    source = describe_source(source_path, fps, fps_origin, auto_cuts=cuts == "auto")
+    box = None if crop is None else crop_box(crop, units, source["size"])
+    width = DEFAULT_CELL_WIDTH if cell_width is None and box is None else cell_width      # None: 切り出した範囲を縮めず原寸で並べる
+    font_path = find_font(font)
+    entries, fps, extras, saved = _collect_sheet_entries(
+        source, source_path, has_at, at, events_path, timeline, kinds, offset, every, count, cuts, cuts_out
+    )
+    if not entries:
+        raise PipelineError("並べる時刻がありません" + ("（timeline に行・フラッシュ・切れ目・打点が無い）" if events_path is not None else ""))
+    frames = _load_frames(source, [e["frame"] for e in entries if not e["missing"]])
+    grid = (source["size"], box, units) if guides else None
+    if guides:
+        extras["guides"] = {"units": units, "step_norm": 0.1, "origin": "source"}
+    cells, layout = _render_sheet_cells(entries, frames, source, box, width, backgrounds, font_path, grid)
     if not cells:
         raise PipelineError(f"どの時刻も動画の中にありません（コマ数 {source['frames']}、fps {fps:g}）")
     per_row = len(backgrounds) if source["transparent"] else columns

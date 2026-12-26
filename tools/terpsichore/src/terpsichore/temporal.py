@@ -25,7 +25,7 @@ def normal(values, jacobian, velocity, curvature):
     matrix = np.zeros((3, n, d, d))
     rhs = np.zeros((n, d))
     for r, j, weights, coefficients in zip(
-        values, jacobian, (1.0, velocity, curvature), ((1,), (-1, 1), (1, -2, 1))
+        values, jacobian, (1.0, velocity, curvature), ((1,), (-1, 1), (1, -2, 1)), strict=True
     ):
         length = n + 1 - len(coefficients)
         delta = sum(c * r[i : i + length] for i, c in enumerate(coefficients)) * weights**2
@@ -56,7 +56,7 @@ def differences(x, terms, values, epsilon):
     for j in range(d):
         perturbed = x.copy()
         perturbed[:, j] += epsilon
-        for derivative, test, base in zip(jacobian, terms(perturbed), values):
+        for derivative, test, base in zip(jacobian, terms(perturbed), values, strict=True):
             derivative[:, :, j] = (test - base) / epsilon
     return jacobian
 

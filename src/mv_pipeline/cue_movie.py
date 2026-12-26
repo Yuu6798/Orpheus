@@ -167,6 +167,18 @@ def _held_base_frames(base, frames):
         yield held.copy()
 
 
+def _paint_phrases(layer, phrases, paint, t, size, unseen):
+    for index, phrase in enumerate(phrases):
+        for tile, x, y in _tiles(phrase, paint, t):
+            left, top = round(x), round(y)
+            layer.alpha_composite(tile, (left, top))
+            if index not in unseen:
+                continue
+            box = tile.getbbox()
+            if box and left + box[0] < size[0] and top + box[1] < size[1] and left + box[2] > 0 and top + box[3] > 0:
+                unseen.remove(index)
+
+
 def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progress, sprites=None, first=None):
     """Match the separate PNG layers, including rounding after each blend."""
     size = tuple(base["size"])
@@ -193,15 +205,7 @@ def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progre
                     under = overlay.composite(under, np.asarray(mouth))
             if phrases:
                 with closing(Image.new("RGBA", size)) as layer:
-                    for index, phrase in enumerate(phrases):
-                        for tile, x, y in _tiles(phrase, paint, t):
-                            left, top = round(x), round(y)
-                            layer.alpha_composite(tile, (left, top))
-                            if index in unseen:
-                                box = tile.getbbox()
-                                if (box and left + box[0] < size[0] and top + box[1] < size[1]
-                                        and left + box[2] > 0 and top + box[3] > 0):
-                                    unseen.remove(index)
+                    _paint_phrases(layer, phrases, paint, t, size, unseen)
                     under = overlay.composite(under, np.asarray(layer))
             yield under
     require(not unseen, "描画範囲に現れない文字列があります。文字の位置・時刻を確認してください"

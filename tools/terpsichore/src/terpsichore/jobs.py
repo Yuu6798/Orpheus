@@ -111,6 +111,100 @@ def version():
 class Job:
     file: Path
 
+    def _validate_score_and_quality(self):
+        self.score = self.spec.get("score", {})
+        fields = {"bpm", "beats", "travel_m", "reach"}
+        if not self.legacy:
+            fields.update(("arrangement", "accents"))
+        if self.anticipate:
+            fields.update(("pattern", "tempo", "beat_times", "lead_s", "hands"))
+        if not isinstance(self.score, dict) or set(self.score) - fields:
+            raise ValueError("invalid score fields")
+        if any(value is None for value in self.score.values()):
+            raise ValueError("score fields may not be null")
+        if "quality_weight" in self.spec and (self.mode != "solve" or self.legacy):
+            raise ValueError("quality_weight requires a solve job in version 0.2 or later")
+        self.quality_weight = number(
+            self.spec.get("quality_weight", 0 if self.legacy else 1), "quality_weight", 0, 1
+        )
+        self.quality_mode = self.spec.get("quality_mode", "flow")
+        if "quality_mode" in self.spec and (
+            self.mode != "solve" or self.legacy or self.quality_mode not in ("flow", "discontinuity")
+        ):
+            raise ValueError("quality_mode requires flow or discontinuity on a solve job in version 0.2 or later")
+        self.mass = self.spec.get("mass_kg")
+        if self.mass is not None:
+            number(self.mass, "mass_kg", 1, 1000)
+        self.loop = self.spec.get("loop", False)
+        if not isinstance(self.loop, bool):
+            raise ValueError("loop must be boolean")
+        if self.loop and self.mode == "choreograph":
+            raise ValueError("a dance from a sheet has a beginning and an end: it cannot loop")
+
+    def _validate_inputs(self):
+        inputs = self.spec.get("inputs", {})
+        if not isinstance(inputs, dict):
+            raise ValueError("inputs must be a mapping of names to files")
+        needed, optional = MODES[self.mode]
+        require(inputs, *needed)
+        unknown = set(inputs) - needed - optional - {"audit", "bind", "profile", "contacts"}
+        if unknown:
+            raise ValueError(f"unknown inputs for {self.mode}: {sorted(unknown)}")
+        if "contacts" in inputs and self.mass is None:
+            raise ValueError("contacts require mass_kg")
+        if ("strength" in self.spec or "friction" in self.spec) and "contacts" not in inputs:
+            raise ValueError("strength and friction require explicit foot contacts")
+        if "profile" in inputs and "bind" not in inputs:
+            raise ValueError("a retarget profile requires a bind file")
+        if "character" in inputs and "bind" not in inputs:
+            raise ValueError("a character file requires a bind file")
+        self.files = {"job": self.file}
+        for key, value in inputs.items():
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"expected a path for {key}")
+            p = (self.file.parent / value).resolve(strict=True)
+            if not p.is_file():
+                raise ValueError(f"expected a file for {key}")
+            self.files[key] = p
+        return inputs
+
+    def _validate_frozen_and_expected(self, inputs):
+        self.hashes = self.inventory()
+        self.frozen = self.spec.get("frozen")
+        if "frozen" in self.spec:
+            fields = {"reference", "inputs", "settings", "arrays", "tables"}
+            if not isinstance(self.frozen, dict) or set(self.frozen) != fields:
+                raise ValueError("invalid frozen job")
+            check_digest(self.frozen["reference"])
+            if self.frozen["inputs"] != self.data_hashes():
+                raise ValueError("frozen input hashes changed")
+            if self.frozen["settings"] != digest_json({k: v for k, v in self.spec.items() if k != "frozen"}):
+                raise ValueError("frozen job settings changed")
+        self.expected = self.spec.get("expected_states", {})
+        if not isinstance(self.expected, dict) or set(self.expected) - (
+            {"actor", "target"} if "bind" in inputs else {"actor"}
+        ):
+            raise ValueError("unexpected reference state")
+        for value in [
+            *self.expected.values(),
+            *([self.spec["source_sha256"]] if "source_sha256" in self.spec else []),
+        ]:
+            check_digest(value)
+
+    def _validate_camera_and_framing(self, inputs):
+        if "camera" in self.spec or "audit" in inputs or self.mode in ("capture", "solve"):
+            require(self.spec, "pixels")
+        if self.mode in ("capture", "solve"):
+            require(self.spec, "camera")
+            number(self.body.ankle_height, "ankle_height of a fitted body", *FITTED_ANKLE)
+        self.camera = Camera(*self.spec["camera"], self.spec["pixels"]) if "camera" in self.spec else None
+        if "framing" in self.spec:
+            if not self.anticipate or self.mode != "generate" or not self.camera or "profile" not in inputs:
+                raise ValueError("framing requires a 0.3 generate job with camera and target profile")
+            from .framing import validate
+
+            validate(self.spec["framing"], self.camera)
+
     def __post_init__(self):
         self.file = self.file.resolve(strict=True)
         self.spec = read(self.file)
@@ -152,91 +246,10 @@ class Job:
         if "body" in self.spec and self.mode == "replay":
             raise ValueError("replay uses the original body")
         self.body = Body(**self.spec.get("body", {}))
-        self.score = self.spec.get("score", {})
-        fields = {"bpm", "beats", "travel_m", "reach"}
-        if not self.legacy:
-            fields.update(("arrangement", "accents"))
-        if self.anticipate:
-            fields.update(("pattern", "tempo", "beat_times", "lead_s", "hands"))
-        if not isinstance(self.score, dict) or set(self.score) - fields:
-            raise ValueError("invalid score fields")
-        if any(value is None for value in self.score.values()):
-            raise ValueError("score fields may not be null")
-        if "quality_weight" in self.spec and (self.mode != "solve" or self.legacy):
-            raise ValueError("quality_weight requires a solve job in version 0.2 or later")
-        self.quality_weight = number(
-            self.spec.get("quality_weight", 0 if self.legacy else 1), "quality_weight", 0, 1
-        )
-        self.quality_mode = self.spec.get("quality_mode", "flow")
-        if "quality_mode" in self.spec and (
-            self.mode != "solve" or self.legacy or self.quality_mode not in ("flow", "discontinuity")
-        ):
-            raise ValueError("quality_mode requires flow or discontinuity on a solve job in version 0.2 or later")
-        self.mass = self.spec.get("mass_kg")
-        if self.mass is not None:
-            number(self.mass, "mass_kg", 1, 1000)
-        self.loop = self.spec.get("loop", False)
-        if not isinstance(self.loop, bool):
-            raise ValueError("loop must be boolean")
-        if self.loop and self.mode == "choreograph":
-            raise ValueError("a dance from a sheet has a beginning and an end: it cannot loop")
-        inputs = self.spec.get("inputs", {})
-        if not isinstance(inputs, dict):
-            raise ValueError("inputs must be a mapping of names to files")
-        needed, optional = MODES[self.mode]
-        require(inputs, *needed)
-        unknown = set(inputs) - needed - optional - {"audit", "bind", "profile", "contacts"}
-        if unknown:
-            raise ValueError(f"unknown inputs for {self.mode}: {sorted(unknown)}")
-        if "contacts" in inputs and self.mass is None:
-            raise ValueError("contacts require mass_kg")
-        if ("strength" in self.spec or "friction" in self.spec) and "contacts" not in inputs:
-            raise ValueError("strength and friction require explicit foot contacts")
-        if "profile" in inputs and "bind" not in inputs:
-            raise ValueError("a retarget profile requires a bind file")
-        if "character" in inputs and "bind" not in inputs:
-            raise ValueError("a character file requires a bind file")
-        self.files = {"job": self.file}
-        for key, value in inputs.items():
-            if not isinstance(value, str) or not value:
-                raise ValueError(f"expected a path for {key}")
-            p = (self.file.parent / value).resolve(strict=True)
-            if not p.is_file():
-                raise ValueError(f"expected a file for {key}")
-            self.files[key] = p
-        self.hashes = self.inventory()
-        self.frozen = self.spec.get("frozen")
-        if "frozen" in self.spec:
-            fields = {"reference", "inputs", "settings", "arrays", "tables"}
-            if not isinstance(self.frozen, dict) or set(self.frozen) != fields:
-                raise ValueError("invalid frozen job")
-            check_digest(self.frozen["reference"])
-            if self.frozen["inputs"] != self.data_hashes():
-                raise ValueError("frozen input hashes changed")
-            if self.frozen["settings"] != digest_json({k: v for k, v in self.spec.items() if k != "frozen"}):
-                raise ValueError("frozen job settings changed")
-        self.expected = self.spec.get("expected_states", {})
-        if not isinstance(self.expected, dict) or set(self.expected) - (
-            {"actor", "target"} if "bind" in inputs else {"actor"}
-        ):
-            raise ValueError("unexpected reference state")
-        for value in [
-            *self.expected.values(),
-            *([self.spec["source_sha256"]] if "source_sha256" in self.spec else []),
-        ]:
-            check_digest(value)
-        if "camera" in self.spec or "audit" in inputs or self.mode in ("capture", "solve"):
-            require(self.spec, "pixels")
-        if self.mode in ("capture", "solve"):
-            require(self.spec, "camera")
-            number(self.body.ankle_height, "ankle_height of a fitted body", *FITTED_ANKLE)
-        self.camera = Camera(*self.spec["camera"], self.spec["pixels"]) if "camera" in self.spec else None
-        if "framing" in self.spec:
-            if not self.anticipate or self.mode != "generate" or not self.camera or "profile" not in inputs:
-                raise ValueError("framing requires a 0.3 generate job with camera and target profile")
-            from .framing import validate
-
-            validate(self.spec["framing"], self.camera)
+        self._validate_score_and_quality()
+        inputs = self._validate_inputs()
+        self._validate_frozen_and_expected(inputs)
+        self._validate_camera_and_framing(inputs)
 
     def inventory(self):
         return {name: sha256(file) for name, file in self.files.items()}

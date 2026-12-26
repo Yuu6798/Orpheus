@@ -136,7 +136,7 @@ def align(i, j, starts, allowed, latest, gap, lower, prior, rhythm, original=Non
             goal = min(allowed[last], max(allowed[first], goal))
             pool = _pool(allowed, first, last, goal, events, width)
 
-            def estimate(f):
+            def estimate(f, goal=goal, width=width):
                 return (abs(f - goal) / width - benefit(f), f)
 
             choices = sorted(set(sorted(pool, key=estimate)[:24]) | {allowed[first], allowed[last]})

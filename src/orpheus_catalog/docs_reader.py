@@ -330,7 +330,7 @@ def _inside(inner: Section, outer: Section) -> bool:
 
 
 def _heading_matches(doc: Document, terms: list[str]) -> list[Section]:
-    hits = [section for section, heading in zip(doc.sections, doc.normalized_headings)
+    hits = [section for section, heading in zip(doc.sections, doc.normalized_headings, strict=True)
             if any(_contains(heading, term) for term in terms)]
     return [section for section in hits if not any(_inside(section, other) for other in hits)]
 
@@ -615,7 +615,7 @@ def section_excerpt(path: str, heading: str, *, max_chars: int = DEFAULT_MAX_CHA
     exact = [(doc, section) for doc in docs for section in doc.sections if section.heading == query]
     loose = normalize(query)
     candidates = exact or [(doc, section) for doc in docs
-                           for section, normalized in zip(doc.sections, doc.normalized_headings) if loose in normalized]
+                           for section, normalized in zip(doc.sections, doc.normalized_headings, strict=True) if loose in normalized]
     if not candidates:
         raise CatalogError("NOT_FOUND", f"見出しが見つかりません: {query}", path=index.file, section=query)
     if len(candidates) > 1:

@@ -1,5 +1,6 @@
 """手の返しの観測。動きのコマ f で点を引き、出力コマ T の順で表裏の変化をたどる。"""
 import math
+from typing import Any
 
 import numpy as np
 
@@ -93,8 +94,11 @@ def measure(path, cameras, settings):
     if cuts - numbers:
         raise ToolError(f"check.hand_turn: cuts に cameras に無い T があります: {sorted(cuts - numbers)[:10]}")
 
-    stats = {side: {"views": dict.fromkeys(("palm", "back", "edge", "undefined", "behind"), 0),
-                    "peak_bend": None, "missing_bend": 0, "turns": 0} for side in hands}
+    stats: dict[str, dict[str, Any]] = {
+        side: {"views": dict.fromkeys(("palm", "back", "edge", "undefined", "behind"), 0),
+               "peak_bend": None, "missing_bend": 0, "turns": 0}
+        for side in hands
+    }
     rows, turns, previous = [], [], {}
     for frame in frames:
         T, f = frame["T"], frame.get("f")

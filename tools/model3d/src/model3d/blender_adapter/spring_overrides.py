@@ -188,6 +188,7 @@ def add_collider(bpy, armature, spring, spec):
         if inside:
             target.inside = True
     bpy.context.view_layer.update()
+    assert target is not None
     target.offset = spec["offset"]
     if shape == "capsule":
         target.tail = spec["tail"]

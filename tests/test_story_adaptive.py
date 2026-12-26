@@ -234,7 +234,7 @@ def test_pruned_paths_and_hard_slots_against_exhaustive_search():
             pacing="adaptive", panels=p, anchors=anchors, ranges=[dict(panel=str(k), kind="lock", start=l, end=r)]
         )
 
-        def valid(path):
+        def valid(path, k=k, l=l, r=r, anchors=anchors):
             return (
                 path[k] <= l
                 and path[k + 1] >= r

@@ -1,8 +1,6 @@
 """Colab での SAM 3D Body の抽出の、手前の動画の検査（motion.preflight_s3d）と、受け取った点の検査（motion.check_s3d）。"""
 from pathlib import Path
 
-import numpy as np
-
 from ..io import ToolError, atomic_json, read_json, sha256
 from . import StepResult, execution, number, register, require
 from .parameter_schema import parameters as schema
@@ -22,6 +20,8 @@ def _settings(operation, given, allowed):
 
 
 def _picks(frames, count):
+    import numpy as np
+
     return sorted({round(float(v)) for v in np.linspace(0, frames - 1, min(count, frames))})
 
 

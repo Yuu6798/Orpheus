@@ -20,8 +20,8 @@ ice = "#8ef2ea"
 
 def gradient(w, h, stops):
     y = np.arange(h) / h
-    levels, c = zip(*[(yy, tuple(bytes.fromhex(cl.strip("#")))) for yy, cl in stops])
-    rgb = np.stack([np.interp(y, levels, ch) for ch in zip(*c)], axis=-1).astype("uint8")
+    levels, c = zip(*[(yy, tuple(bytes.fromhex(cl.strip("#")))) for yy, cl in stops], strict=True)
+    rgb = np.stack([np.interp(y, levels, ch) for ch in zip(*c, strict=True)], axis=-1).astype("uint8")
     return Image.fromarray(rgb[:, None, :]).resize((w, h))
 
 

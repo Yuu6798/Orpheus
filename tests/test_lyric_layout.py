@@ -44,7 +44,7 @@ def test_sweep_matches_brute_force_for_moving_obstacles(fraction):
             x, y = rng.randrange(w - 5), rng.randrange(h - 3)
             protected[t] = [(x, y, x + 5, y + 3)]
 
-        def fits(dx, dy):
+        def fits(dx, dy, raw=raw, w=w, h=h, padding=padding, protected=protected):
             for i, (x0, y0, x1, y1) in raw.items():
                 a, b, c, d = round(x0 + dx), round(y0 + dy), round(x1 + dx), round(y1 + dy)
                 if min(a, b, w - c, h - d) < padding:

@@ -121,11 +121,7 @@ def _line_shapes(outline):
     return o
 
 
-def _look_settings(parameters):
-    meshes = _names(parameters.get("meshes"), "meshes")
-    faces = _names(parameters.get("faces", []), "faces", allow_none=False)
-    if meshes is not None and set(meshes) & set(faces):
-        raise ToolError(f"同じメッシュを meshes と faces の両方に入れています: {sorted(set(meshes) & set(faces))}")
+def _toon_settings(parameters, meshes):
     toon = _section(parameters, "toon", TOON_KEYS)
     t = {}
     if "light" in toon:
@@ -166,8 +162,10 @@ def _look_settings(parameters):
                 raise ToolError(f"toon.weak_rim の各項目は {{attribute: 属性, scale: 0〜1}} にしてください: {w!r}")
             t["weak_rim"].append({"attribute": w["attribute"], "scale": scale})
     t.update(_shading(toon, meshes))
-    face = _section(parameters, "face", FACE_KEYS)
-    f = {k: float(number(face, k, minimum=0)) for k in FACE_KEYS if k in face}
+    return t
+
+
+def _outline_settings(parameters):
     outline = _section(parameters, "outline", OUTLINE_KEYS)
     o = {}
     if "enabled" in outline:
@@ -196,7 +194,17 @@ def _look_settings(parameters):
         if o["hand_line"] > 1:
             raise ToolError(f"outline.hand_line は 0〜1 にしてください: {o['hand_line']!r}")
     o.update(_line_shapes(outline))
-    return {"meshes": meshes, "faces": faces, "toon": t, "face": f, "outline": o}
+    return o
+
+
+def _look_settings(parameters):
+    meshes = _names(parameters.get("meshes"), "meshes")
+    faces = _names(parameters.get("faces", []), "faces", allow_none=False)
+    if meshes is not None and set(meshes) & set(faces):
+        raise ToolError(f"同じメッシュを meshes と faces の両方に入れています: {sorted(set(meshes) & set(faces))}")
+    face = _section(parameters, "face", FACE_KEYS)
+    f = {k: float(number(face, k, minimum=0)) for k in FACE_KEYS if k in face}
+    return {"meshes": meshes, "faces": faces, "toon": _toon_settings(parameters, meshes), "face": f, "outline": _outline_settings(parameters)}
 
 
 @register("look.toon", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
@@ -371,20 +379,7 @@ def _over_settings(parameters):
     return out
 
 
-def _lit_settings(parameters):
-    """look.lit の設定を確かめる。省いたものは書かない（Blender の側の既定で埋める）。"""
-    out: dict = {"meshes": _names(parameters.get("meshes"), "meshes")}
-    if out["meshes"] is not None and not out["meshes"]:
-        raise ToolError("meshes は塗りを替えるメッシュの名前（1 つ以上）にしてください")
-    if "soft" in parameters:
-        soft = parameters["soft"]
-        if not isinstance(soft, list) or not all(isinstance(n, str) and n for n in soft) or len(set(soft)) != len(soft):
-            raise ToolError(f"soft は材質の名前（空でない・重ならない文字列）の配列にしてください: {soft!r}")
-        out["soft"] = soft
-    if "texture" in parameters:
-        if not isinstance(parameters["texture"], str) or not parameters["texture"]:
-            raise ToolError(f"texture は絵の色の画像ノードの名前に含まれる文字にしてください: {parameters['texture']!r}")
-        out["texture"] = parameters["texture"]
+def _lit_shade_sections(parameters, out):
     for key in ("lit", "soft_lit"):
         section = _section(parameters, key, LIT_SHADE_KEYS)
         shade = {}
@@ -403,6 +398,33 @@ def _lit_settings(parameters):
             out["extra"]["from"] = _pair(extra["from"], "extra.from")
         if "to" in extra:
             out["extra"]["to"] = _pair(extra["to"], "extra.to", increasing=False)
+
+
+def _validate_lit_material_modes(out):
+    chosen = {}                                          # 塗り方は、材質ごとに 1 つ
+    for key, names in (("soft", out.get("soft", [])), ("unlit", out.get("unlit", {})), ("rim.materials", out.get("rim", {}).get("materials", {})),
+                       ("painted", out.get("painted", {})), ("matcap", out.get("matcap", [])), ("skin", out.get("skin", {}))):
+        for name in names:
+            if name in chosen and key in ("painted", "matcap", "skin"):
+                raise ToolError(f"材質 {name} を {chosen[name]} と {key} の両方に入れています（塗り方が別なので、どちらか 1 つにしてください）")
+            chosen[name] = key
+
+
+def _lit_settings(parameters):
+    """look.lit の設定を確かめる。省いたものは書かない（Blender の側の既定で埋める）。"""
+    out: dict = {"meshes": _names(parameters.get("meshes"), "meshes")}
+    if out["meshes"] is not None and not out["meshes"]:
+        raise ToolError("meshes は塗りを替えるメッシュの名前（1 つ以上）にしてください")
+    if "soft" in parameters:
+        soft = parameters["soft"]
+        if not isinstance(soft, list) or not all(isinstance(n, str) and n for n in soft) or len(set(soft)) != len(soft):
+            raise ToolError(f"soft は材質の名前（空でない・重ならない文字列）の配列にしてください: {soft!r}")
+        out["soft"] = soft
+    if "texture" in parameters:
+        if not isinstance(parameters["texture"], str) or not parameters["texture"]:
+            raise ToolError(f"texture は絵の色の画像ノードの名前に含まれる文字にしてください: {parameters['texture']!r}")
+        out["texture"] = parameters["texture"]
+    _lit_shade_sections(parameters, out)
     if "floor" in parameters:
         out["floor"] = float(number(parameters, "floor", minimum=0, exclusive=True))
     if "ambient" in parameters:
@@ -426,13 +448,7 @@ def _lit_settings(parameters):
         if both:
             raise ToolError(f"unlit の材質には縁の光を足しません（rim.materials から外してください）: {both}")
     out.update(_painted_settings(parameters))
-    chosen = {}                                          # 塗り方は、材質ごとに 1 つ
-    for key, names in (("soft", out.get("soft", [])), ("unlit", out.get("unlit", {})), ("rim.materials", out.get("rim", {}).get("materials", {})),
-                       ("painted", out.get("painted", {})), ("matcap", out.get("matcap", [])), ("skin", out.get("skin", {}))):
-        for name in names:
-            if name in chosen and key in ("painted", "matcap", "skin"):
-                raise ToolError(f"材質 {name} を {chosen[name]} と {key} の両方に入れています（塗り方が別なので、どちらか 1 つにしてください）")
-            chosen[name] = key
+    _validate_lit_material_modes(out)
     if "over" in parameters:
         out["over"] = _over_settings(parameters)
     return out

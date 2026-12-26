@@ -332,25 +332,7 @@ def _relative_or_absolute(target: Path, base: Path) -> str:
         return str(target)
 
 
-def ingest(
-    keypoints_path: Path,
-    folder: Path,
-    *,
-    source_path: Path | None = None,
-    pixels=None,
-    fps=None,
-    pitch_deg=None,
-    bind_path: Path | None = None,
-    profile_path: Path | None = None,
-    mass_kg=60.0,
-):
-    """Convert SAM 3D Body keypoints.npz into Terpsichore solve inputs (marks, priors, job)."""
-    out = new_output(folder)
-    environment = version()
-    kp_file = keypoints_path.resolve(strict=True)
-    if not kp_file.is_file():
-        raise ValueError("keypoints input must be a file")
-    kp_hash = sha256(kp_file)
+def _load_keypoints(kp_file: Path):
     data = arrays(kp_file)
     require(data, "pred_keypoints_3d", "pred_cam_t")
     pts3d = np.asarray(data["pred_keypoints_3d"], dtype=float)
@@ -375,15 +357,96 @@ def ingest(
         raise ValueError("nonfinite values in valid SAM 3D Body keypoints or camera translation")
     if "frame_index" in data and not np.array_equal(np.asarray(data["frame_index"]), np.arange(n)):
         raise ValueError("frame_index must be contiguous 0..N-1")
+    return data, pts3d, cam_t, valid
 
+
+def _validate_timestamps(data, n, parsed_fps):
+    if "t" not in data:
+        return
+    times = np.asarray(data["t"], dtype=float).reshape(-1)
+    if len(times) != n or not np.isfinite(times).all():
+        raise ValueError("t must be a finite 1D array matching frame count")
+    step = 1.0 / float(parsed_fps)
+    if not np.allclose(np.diff(times), step, atol=0.02 * step):
+        raise ValueError("t timestamps do not match constant fps")
+
+
+def _extract_2d_observations(data, projected_2d, valid, n):
+    if "pred_keypoints_2d" not in data:
+        return projected_2d, 0.0, 0.0, "projected_3d"
+    obs_2d = np.asarray(data["pred_keypoints_2d"], dtype=float)
+    if obs_2d.shape != (n, 70, 2) or not np.isfinite(obs_2d[valid]).all():
+        raise ValueError("pred_keypoints_2d must be finite with shape (N, 70, 2)")
+    xy70 = _bridge_invalid(obs_2d, valid)
+    gap = np.linalg.norm(projected_2d[valid] - xy70[valid], axis=-1)
+    return xy70, round(float(np.median(gap)), 3), round(float(np.percentile(gap, 95)), 3), "pred_keypoints_2d"
+
+
+def _write_job_spec(
+    job_path: Path,
+    out: Path,
+    marks_path: Path,
+    obs_path: Path,
+    priors_path: Path,
+    parsed_fps,
+    size,
+    camera,
+    body_dict,
+    bind_path,
+    profile_path,
+    mass_kg,
+    source_video,
+):
+    job_inputs = {
+        "marks": marks_path.name,
+        "observations": obs_path.name,
+        "priors": priors_path.name,
+    }
+    if bind_path is not None:
+        job_inputs["bind"] = _relative_or_absolute(bind_path.resolve(strict=True), out)
+    if profile_path is not None:
+        if bind_path is None:
+            raise ValueError("--profile requires --bind")
+        job_inputs["profile"] = _relative_or_absolute(profile_path.resolve(strict=True), out)
+    job_spec = {
+        "schema_version": JOB,
+        "mode": "solve",
+        "fps": [parsed_fps.numerator, parsed_fps.denominator],
+        "pixels": [size[0], size[1]],
+        "camera": [round(float(v), 6) for v in camera.parameters],
+        "body": body_dict,
+        "inputs": job_inputs,
+    }
+    if mass_kg is not None:
+        job_spec["mass_kg"] = number(mass_kg, "mass_kg", 1, 1000)
+    if source_video is not None:
+        job_spec["source_sha256"] = source_video
+    write(job_path, job_spec)
+
+
+def ingest(
+    keypoints_path: Path,
+    folder: Path,
+    *,
+    source_path: Path | None = None,
+    pixels=None,
+    fps=None,
+    pitch_deg=None,
+    bind_path: Path | None = None,
+    profile_path: Path | None = None,
+    mass_kg=60.0,
+):
+    """Convert SAM 3D Body keypoints.npz into Terpsichore solve inputs (marks, priors, job)."""
+    out = new_output(folder)
+    environment = version()
+    kp_file = keypoints_path.resolve(strict=True)
+    if not kp_file.is_file():
+        raise ValueError("keypoints input must be a file")
+    kp_hash = sha256(kp_file)
+    data, pts3d, cam_t, valid = _load_keypoints(kp_file)
+    n = len(pts3d)
     parsed_fps = _fps_from_npz(data, fps)
-    if "t" in data:
-        times = np.asarray(data["t"], dtype=float).reshape(-1)
-        if len(times) != n or not np.isfinite(times).all():
-            raise ValueError("t must be a finite 1D array matching frame count")
-        step = 1.0 / float(parsed_fps)
-        if not np.allclose(np.diff(times), step, atol=0.02 * step):
-            raise ValueError("t timestamps do not match constant fps")
+    _validate_timestamps(data, n, parsed_fps)
     explicit_pixels = _validate_pixels(pixels) if pixels is not None else None
     focal, cx, cy, size, matrix = _parse_intrinsics(data, valid, explicit_pixels)
     _validate_pixels(size)
@@ -406,38 +469,19 @@ def ingest(
 
     theta, pitch_source = _estimate_pitch(points_cam, valid, pitch_deg=pitch_deg)
     world, camera = _level_world(points_cam, valid, theta, focal, cx, cy, size)
-    projected_2d = camera.project(world)
-    if "pred_keypoints_2d" in data:
-        obs_2d = np.asarray(data["pred_keypoints_2d"], dtype=float)
-        if obs_2d.shape != (n, 70, 2) or not np.isfinite(obs_2d[valid]).all():
-            raise ValueError("pred_keypoints_2d must be finite with shape (N, 70, 2)")
-        xy70 = _bridge_invalid(obs_2d, valid)
-        gap = np.linalg.norm(projected_2d[valid] - xy70[valid], axis=-1)
-        reproj_median = round(float(np.median(gap)), 3)
-        reproj_p95 = round(float(np.percentile(gap, 95)), 3)
-        image_source = "pred_keypoints_2d"
-    else:
-        xy70 = projected_2d
-        reproj_median = 0.0
-        reproj_p95 = 0.0
-        image_source = "projected_3d"
-
+    xy70, reproj_median, reproj_p95, image_source = _extract_2d_observations(data, camera.project(world), valid, n)
     marks = _build_marks(xy70, valid)
     body_dict = _estimate_body(world, valid)
     priors = _build_priors(world, body_dict, parsed_fps)
-
     if sha256(kp_file) != kp_hash:
         raise ValueError("keypoints.npz changed during ingestion")
 
     out.mkdir(parents=True, exist_ok=True)
-    marks_path = out / "marks.npz"
-    priors_path = out / "priors.npz"
-    obs_path = out / "observations.json"
-    job_path = out / "job.json"
+    marks_path, priors_path = out / "marks.npz", out / "priors.npz"
+    obs_path, job_path = out / "observations.json", out / "job.json"
     np.savez_compressed(marks_path, **marks)
     np.savez_compressed(priors_path, **priors)
     marks_digest = state_hash(marks)
-
     measurement = {
         "mode": "sam3d",
         "layout": "MHR70",
@@ -452,52 +496,29 @@ def ingest(
         measurement["full_image_box_frames"] = int(np.asarray(data["used_full_image_box"], dtype=bool).sum())
     if source_video is not None:
         inputs_hashes["video"] = source_video
-
-    record = {
-        "schema_version": RESULT,
-        "scope": "local_review",
-        "accepted": False,
-        "inputs": inputs_hashes,
-        "environment": environment,
-        "frames": n,
-        "fps": [parsed_fps.numerator, parsed_fps.denominator],
-        "pixels": [size[0], size[1]],
-        "measurement": measurement,
-        "keypoints_sha256": fingerprint(data),
-        "priors_sha256": sha256(priors_path),
-        "marks_sha256": sha256(marks_path),
-        "state_sha256": marks_digest,
-        "reference_checked": False,
-    }
-    write(obs_path, record)
-
-    job_inputs = {
-        "marks": marks_path.name,
-        "observations": obs_path.name,
-        "priors": priors_path.name,
-    }
-    if bind_path is not None:
-        job_inputs["bind"] = _relative_or_absolute(bind_path.resolve(strict=True), out)
-    if profile_path is not None:
-        if bind_path is None:
-            raise ValueError("--profile requires --bind")
-        job_inputs["profile"] = _relative_or_absolute(profile_path.resolve(strict=True), out)
-
-    job_spec = {
-        "schema_version": JOB,
-        "mode": "solve",
-        "fps": [parsed_fps.numerator, parsed_fps.denominator],
-        "pixels": [size[0], size[1]],
-        "camera": [round(float(v), 6) for v in camera.parameters],
-        "body": body_dict,
-        "inputs": job_inputs,
-    }
-    if mass_kg is not None:
-        job_spec["mass_kg"] = number(mass_kg, "mass_kg", 1, 1000)
-    if source_video is not None:
-        job_spec["source_sha256"] = source_video
-    write(job_path, job_spec)
-
+    write(
+        obs_path,
+        {
+            "schema_version": RESULT,
+            "scope": "local_review",
+            "accepted": False,
+            "inputs": inputs_hashes,
+            "environment": environment,
+            "frames": n,
+            "fps": [parsed_fps.numerator, parsed_fps.denominator],
+            "pixels": [size[0], size[1]],
+            "measurement": measurement,
+            "keypoints_sha256": fingerprint(data),
+            "priors_sha256": sha256(priors_path),
+            "marks_sha256": sha256(marks_path),
+            "state_sha256": marks_digest,
+            "reference_checked": False,
+        },
+    )
+    _write_job_spec(
+        job_path, out, marks_path, obs_path, priors_path, parsed_fps, size,
+        camera, body_dict, bind_path, profile_path, mass_kg, source_video,
+    )
     return {
         "marks": str(marks_path),
         "priors": str(priors_path),

@@ -97,21 +97,24 @@ def _touches(point, triangles):
     return bool(np.any((size > 0) & (height <= 10 * EPS) & (s >= -pad) & (t >= -pad) & (s + t <= 1 + pad)))
 
 
+def _row_dot(p, q):
+    return np.einsum("ij,ij->i", p, q)
+
+
 def _inside(point, triangles):
     """Odd ray crossings for a closed component. Retry a ray on a seam."""
     for direction in ((1.0, 0.37241, 0.7193), (0.54, 1.0, -0.1632), (-0.2342, 0.753, 1.0)):
         a = triangles[:, 0]
         e, f = triangles[:, 1] - a, triangles[:, 2] - a
         h = np.cross(direction, f)
-        dot = lambda p, q: np.einsum("ij,ij->i", p, q)
-        det = dot(e, h)
+        det = _row_dot(e, h)
         ok = np.abs(det) > 1e-18
         s = point - a
         q = np.cross(s, e)
         den = np.where(ok, det, 1.0)
-        u = dot(s, h) / den
+        u = _row_dot(s, h) / den
         v = (q @ direction) / den
-        t = dot(f, q) / den
+        t = _row_dot(f, q) / den
         edge = np.minimum(np.minimum(u, v), 1 - u - v)
         hit = ok & (edge >= -EPS) & (t > 0)
         if not np.any(hit & (edge <= EPS)):
@@ -154,8 +157,7 @@ def _covered(points, triangles):
         a, b, c = (triangles[:, k] - point for k in range(3))
         x, y, z = (np.linalg.norm(v, axis=1) for v in (a, b, c))
         det = np.einsum("ij,ij->i", a, np.cross(b, c))
-        dot = lambda p, q: np.einsum("ij,ij->i", p, q)
-        den = x * y * z + dot(a, b) * z + dot(b, c) * x + dot(c, a) * y
+        den = x * y * z + _row_dot(a, b) * z + _row_dot(b, c) * x + _row_dot(c, a) * y
         shares.append(abs(np.arctan2(np.abs(det), den).sum()) / (2 * np.pi))
     return min(shares)
 

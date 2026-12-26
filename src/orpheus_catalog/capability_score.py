@@ -51,10 +51,7 @@ def _prepare_query(query: str) -> tuple[str, list[str], frozenset[str], bool]:
     return q, terms, qgrams, has_intent
 
 
-def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], frozenset[str], bool] | None = None) -> tuple[float, list[str]]:
-    q, terms, qgrams, has_intent = _prepare_query(query) if _prepared is None else _prepared
-    reasons: list[str] = []
-    score = 0.0
+def _item_fields(item: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
     aliases = [_normal(v) for v in item.get("aliases", [])]
     fields = {
         "id": _normal(item.get("id", "")),
@@ -68,6 +65,35 @@ def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], fr
         "assets": " ".join(_normal(v) for asset in item.get("asset_expectations", [])
                            for v in (asset.get("name", ""), asset.get("purpose", ""), asset.get("source", ""))),
     }
+    return aliases, fields
+
+
+def _best_ngram_alias(q: str, qgrams: frozenset[str], aliases: list[str]) -> tuple[float, str | None]:
+    best_cov = 0.0
+    best_alias = ""
+    max_shared_grams = 0
+    for alias in aliases:
+        grams = _ngrams_norm(alias)
+        if not grams:
+            continue
+        common = qgrams & grams
+        if not common or (common <= _ACTION_GRAMS and alias not in q and q not in alias):
+            continue
+        coverage = len(common) / len(grams)
+        if coverage < 0.45:
+            continue
+        max_shared_grams = max(max_shared_grams, len(common - _ACTION_GRAMS))
+        if coverage > best_cov or (coverage == best_cov and alias > best_alias):
+            best_cov, best_alias = coverage, alias
+    if not best_alias:
+        return 0.0, None
+    # 同じ組の各命令が継承する「低音」との一致だけで並ぶ場合は「低音の弱い所」のように
+    # 共通する文字の組が多い命令を優先する。加点は 1 未満に抑える。
+    return best_cov * 125 + min(max_shared_grams, 8) / 10, f"目的の別名に近い: {best_alias} ({best_cov:.2f})"
+
+
+def _score_fields(q: str, terms: list[str], fields: dict[str, str], reasons: list[str]) -> float:
+    score = 0.0
     if fields["id"] == q:
         score += 1000
         reasons.append("id が完全一致")
@@ -80,9 +106,15 @@ def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], fr
                 score += weight
                 reasons.append(f"{field} に問い合わせ全体が一致")
     for term in terms:
-        for field, weight in _TERM_FIELDS:
-            if term in fields[field]:
-                score += weight
+        score += sum(weight for field, weight in _TERM_FIELDS if term in fields[field])
+    return score
+
+
+def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], frozenset[str], bool] | None = None) -> tuple[float, list[str]]:
+    q, terms, qgrams, has_intent = _prepare_query(query) if _prepared is None else _prepared
+    reasons: list[str] = []
+    aliases, fields = _item_fields(item)
+    score = _score_fields(q, terms, fields, reasons)
     exact = [alias for alias in aliases if len(alias) >= 2 and (alias in q or q in alias)]
     if exact:
         score += min(140, 55 * len(exact))
@@ -94,26 +126,10 @@ def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], fr
         score += 150
         reasons.append("別名が完全一致")
     if qgrams and aliases:
-        best_cov = 0.0
-        best_alias = ""
-        max_shared_grams = 0
-        for alias in aliases:
-            grams = _ngrams_norm(alias)
-            if grams:
-                common = qgrams & grams
-                if not common or (common <= _ACTION_GRAMS and alias not in q and q not in alias):
-                    continue
-                coverage = len(common) / len(grams)
-                if coverage < 0.45:
-                    continue
-                max_shared_grams = max(max_shared_grams, len(common - _ACTION_GRAMS))
-                if coverage > best_cov or (coverage == best_cov and alias > best_alias):
-                    best_cov, best_alias = coverage, alias
-        if best_alias:
-            # 同じ組の各命令が継承する「低音」との一致だけで並ぶ場合は「低音の弱い所」のように
-            # 共通する文字の組が多い命令を優先する。加点は 1 未満に抑える。
-            score += best_cov * 125 + min(max_shared_grams, 8) / 10
-            reasons.append(f"目的の別名に近い: {best_alias} ({best_cov:.2f})")
+        bonus, reason = _best_ngram_alias(q, qgrams, aliases)
+        if reason is not None:
+            score += bonus
+            reasons.append(reason)
     semantic = score
     if semantic < 10:
         return 0, []

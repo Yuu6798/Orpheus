@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -36,7 +37,7 @@ except ImportError:   # Blender が台本として動かすとき
     from pose_sample import apply_pose_sample, prepare_pose_samples
     from vrm_apply_motion import use_scene_of
 
-DEFAULTS = {"body": None, "rings": [], "frames": None, "armature": None, "min_weight": 0.9}
+DEFAULTS: dict[str, Any] = {"body": None, "rings": [], "frames": None, "armature": None, "min_weight": 0.9}
 MIN_RING_VERTS = 6                                     # これより少ない輪は測らない（台本と同じ）
 
 
@@ -144,7 +145,7 @@ def main(argv=None):
             m = world_armature @ np.array(armature.pose.bones[ring["axis"]].matrix)
             axis = m[:3, 1] / np.linalg.norm(m[:3, 1])
             out[ring["name"]]["ratio"].append(spread(points[chosen], axis) / base)
-    report = {"schema_version": "model3d-arm-pinch/0.1", "blender": bpy.app.version_string, "scene": scene.name, "armature": armature.name,
+    report: dict[str, Any] = {"schema_version": "model3d-arm-pinch/0.1", "blender": bpy.app.version_string, "scene": scene.name, "armature": armature.name,
               "body": body.name, "modifiers_off": muted, "modifiers_synced": synced, "frames": frames, "rings": out}
     if poses:
         report["poses"] = [pose["name"] for pose in poses]

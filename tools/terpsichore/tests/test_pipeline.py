@@ -125,8 +125,10 @@ def test_invalid_controls_and_singular_camera(fitted, tmp_path):
     np.savez(tmp_path / "controls.npz", curl=np.full((120, 2), np.nan))
     with pytest.raises(ValueError, match="curl"):
         run(Job(fitted), tmp_path / "bad")
+    camera = Job(fitted).camera
+    assert camera is not None
     with pytest.raises(ValueError, match="projection"):
-        Job(fitted).camera.project(np.array([[0, -3, 1.0]]))
+        camera.project(np.array([[0, -3, 1.0]]))
 
 
 def test_duplicate_or_missing_markers_rejected(fitted, tmp_path):

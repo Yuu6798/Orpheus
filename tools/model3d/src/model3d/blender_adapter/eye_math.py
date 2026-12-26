@@ -63,7 +63,8 @@ def validate(geometry, sides=SIDES, vertex_count=None):
                 raise GeometryError(f"{where}.iris.{key}（瞳の楕円の半径 m）が要ります")
         rim = eye.get("rim") or {}
         xs, upper, lower = (rim.get(key) for key in ("x", "upper", "lower"))
-        if not all(isinstance(v, list) and len(v) >= 2 for v in (xs, upper, lower)) or not len(xs) == len(upper) == len(lower):
+        if (not isinstance(xs, list) or not isinstance(upper, list) or not isinstance(lower, list)
+                or len(xs) < 2 or not len(xs) == len(upper) == len(lower)):
             raise GeometryError(f"{where}.rim は x・upper・lower（同じ長さの数の並び）にしてください")
         if any(b <= a for a, b in zip(xs, xs[1:])):
             raise GeometryError(f"{where}.rim.x は小さい順にしてください")

@@ -166,14 +166,14 @@ def _horizontal_mask(line, load_font, height, min_height, stroke, usable, slide)
         font = load_font(points)
         # Measure before rasterising: never allocate an arbitrarily wide intermediate mask.
         if len(text) == 1 and _advance(text[0], font) > usable * 1.2:
-            text = split_caption(text[0], lambda s: _advance(s, font), usable,
+            text = split_caption(text[0], lambda s, font=font: _advance(s, font), usable,
                                  prefer_phrases=(line.style or "").startswith("portrait"))
         require(all(_advance(part, font) <= usable * 1.25 for part in text),
                 f"{line.id} の幅が画面に収まりません。改行するか歌詞を分けてください")
         require(len(text) * min_height <= height, f"{line.id} の行数を減らしてください")
         masks = [(_mask(part, font) if part.strip() else None) for part in text]
         if all(not part.strip() or (mask is not None and mask.height >= min_height)
-               for part, mask in zip(text, masks)):
+               for part, mask in zip(text, masks, strict=True)):
             break
     else:
         raise PipelineError(f"{line.id} を十分な大きさで描けません。書体と文字を確認してください")

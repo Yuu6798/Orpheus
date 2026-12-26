@@ -248,6 +248,26 @@ def unplaced(sections, result, labels, lines, fps):
     return lost
 
 
+def _classify_section(i, part, family, last, total, loud, count, sung, chorus, first_chorus, gap):
+    f = family[i]
+    silent = sung is not None and sung[i] < 0.1
+    if f == chorus:
+        return "Chorus", ["repeated", "loud"], 0.35 + min(0.35, gap)
+    if i == 0 and last > 0 and (silent if sung is not None else loud[i] < 0.5 and count[f] == 1):
+        return "Intro", ["first", "no_vocals" if silent else "quiet"], 0.7 if silent else 0.4
+    if i == last and last > 0 and (silent if sung is not None else loud[i] < 0.5 and count[f] == 1):
+        return "Outro", ["last", "no_vocals" if silent else "quiet"], 0.7 if silent else 0.4
+    if silent:
+        return "Interlude", ["no_vocals"], 0.5
+    if count[f] > 1 and chorus is not None:
+        return "Verse", ["repeated", "quieter_than_chorus"], 0.45
+    if first_chorus is not None and i < first_chorus:
+        return "Verse", ["before_first_chorus"], 0.3
+    if first_chorus is not None and count[f] == 1 and part["start"] > total * 0.5 and chorus in family[i + 1 :]:
+        return "Bridge", ["single", "between_choruses"], 0.4
+    return None, [], 0.0
+
+
 def name_sections(sections, bins, fps, lines=None, labels=()):
     """反復・音量・位置・歌の有無だけから名前の候補を付ける。決め手が無い区間は None。
 
@@ -282,24 +302,9 @@ def name_sections(sections, bins, fps, lines=None, labels=()):
     first_chorus = family.index(chorus) if chorus is not None else None
     result = []
     for i, part in enumerate(sections):
-        f, name, basis, sure = family[i], None, [], 0.0
-        silent = sung is not None and sung[i] < 0.1
-        if f == chorus:
-            name, basis, sure = "Chorus", ["repeated", "loud"], 0.35 + min(0.35, gap)
-        elif i == 0 and last > 0 and (silent if sung is not None else loud[i] < 0.5 and count[f] == 1):
-            name, basis, sure = "Intro", ["first", "no_vocals" if silent else "quiet"], 0.7 if silent else 0.4
-        elif i == last and last > 0 and (silent if sung is not None else loud[i] < 0.5 and count[f] == 1):
-            name, basis, sure = "Outro", ["last", "no_vocals" if silent else "quiet"], 0.7 if silent else 0.4
-        elif silent:
-            name, basis, sure = "Interlude", ["no_vocals"], 0.5
-        elif count[f] > 1 and chorus is not None:
-            name, basis, sure = "Verse", ["repeated", "quieter_than_chorus"], 0.45
-        elif first_chorus is not None and i < first_chorus:
-            name, basis, sure = "Verse", ["before_first_chorus"], 0.3
-        elif first_chorus is not None and count[f] == 1 and part["start"] > total * 0.5 and chorus in family[i + 1 :]:
-            name, basis, sure = "Bridge", ["single", "between_choruses"], 0.4
+        name, basis, sure = _classify_section(i, part, family, last, total, loud, count, sung, chorus, first_chorus, gap)
         estimate = {"name": name, "confidence": round(min(sure, 0.7 if sung is not None else 0.6), 2), "basis": basis}
-        row = {"index": i, "start": part["start"], "end": part["end"], "letter": letters[f], "level_db": round(levels[i], 2)}
+        row = {"index": i, "start": part["start"], "end": part["end"], "letter": letters[family[i]], "level_db": round(levels[i], 2)}
         if sung is not None:
             row["vocal_share"] = round(min(1.0, sung[i]), 4)
         chosen = human.get(i)

@@ -273,114 +273,171 @@ def _readiness(args: argparse.Namespace) -> dict[str, Any]:
     return promotion.report(catalog, target=args.id, check=args.check)
 
 
-def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
-    if args.command == "schema":
-        return _success(args.command, {"name": args.name, "schema": load_schema(args.name)})
-    if args.command == "docs":
-        return _success(args.command, _docs(args))
-    if args.command == "evaluations":
-        return _success(args.command, _evaluations(args))
-    if args.command == "formats":
-        return _success(args.command, _formats(args))
-    if args.command == "readiness":
-        return _success(args.command, _readiness(args))
-
-    if args.command == "doctor":
-        from .runtime import doctor
-        catalog = _build_static_catalog()
-        if args.target is not None:
-            get_item(catalog, args.target)
-        configured = {}
-        for value in args.tool:
-            name, separator, path = value.partition("=")
-            if not separator or name not in ("blender", "ffmpeg") or not path or name in configured:
-                raise CatalogError("ARGUMENT_ERROR", "--tool は blender=PATH または ffmpeg=PATH をそれぞれ 1 回だけ渡してください")
-            configured[name] = path
-        try:
-            result = doctor(catalog, target=args.target, timeout=args.timeout, tools=configured)
-        except ValueError as error:
-            raise CatalogError("ARGUMENT_ERROR", str(error)) from error
-        return _success(args.command, result)
-    if args.command == "show":
+def _ensure_runtime(catalog: dict[str, Any], items: list[dict[str, Any]]) -> None:
+    targets: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        for candidate in [item["id"], *(alt["id"] for alt in item.get("alternatives", []) if isinstance(alt, dict) and "id" in alt)]:
+            if candidate not in seen:
+                seen.add(candidate)
+                targets.append(candidate)
+    by_id = {entry["id"]: entry for key in ("capabilities", "workflows") for entry in catalog[key]}
+    pending = [target for target in targets if target in by_id and "runnable" not in (by_id[target].get("availability") or {})]
+    if pending:
         from .runtime import apply_runtime
-        catalog = _build_static_catalog()
-        item = get_item(catalog, args.id)
-        if "runnable" not in (item.get("availability") or {}):
-            apply_runtime(catalog, targets=[args.id])
-        if args.brief:
-            item = {key: value for key, value in item.items() if key != "evaluations"}
-        return _success(args.command, item)
+        apply_runtime(catalog, targets=pending)
+
+
+def _competing_frozen(catalog: dict[str, Any], matched: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    matched_ids = {item["id"] for item in matched}
+    competing: list[dict[str, Any]] = []
+    for item in (*catalog["capabilities"], *catalog["workflows"]):
+        if item.get("route_status") != "frozen":
+            continue
+        alt_ids = {alt["id"] for alt in item.get("alternatives", []) if isinstance(alt, dict) and "id" in alt}
+        if item["id"] in matched_ids or alt_ids & matched_ids:
+            competing.append(item)
+    return competing
+
+
+def _search_with_runtime(catalog: dict[str, Any], query: str, **kwargs: Any) -> dict[str, Any]:
+    prelim = search_catalog(catalog, query, **kwargs)
+    matched = [row["item"] for row in prelim["results"]]
+    if not matched:
+        return prelim
+    competing = _competing_frozen(catalog, matched)
+    _ensure_runtime(catalog, [*matched, *competing])
+    if not competing:
+        return prelim
+    result = search_catalog(catalog, query, **kwargs)
+    _ensure_runtime(catalog, [row["item"] for row in result["results"]])
+    return result
+
+
+def _doctor(args: argparse.Namespace) -> dict[str, Any]:
+    from .runtime import doctor
+    catalog = _build_static_catalog()
+    if args.target is not None:
+        get_item(catalog, args.target)
+    configured: dict[str, str] = {}
+    for value in args.tool:
+        name, separator, path = value.partition("=")
+        if not separator or name not in ("blender", "ffmpeg") or not path or name in configured:
+            raise CatalogError("ARGUMENT_ERROR", "--tool は blender=PATH または ffmpeg=PATH をそれぞれ 1 回だけ渡してください")
+        configured[name] = path
+    try:
+        return doctor(catalog, target=args.target, timeout=args.timeout, tools=configured)
+    except ValueError as error:
+        raise CatalogError("ARGUMENT_ERROR", str(error)) from error
+
+
+def _show(args: argparse.Namespace) -> dict[str, Any]:
+    catalog = _build_static_catalog()
+    item = get_item(catalog, args.id)
+    _ensure_runtime(catalog, [item])
+    if args.brief:
+        return {key: value for key, value in item.items() if key != "evaluations"}
+    return item
+
+
+def _capabilities(args: argparse.Namespace) -> dict[str, Any]:
     catalog = build_catalog()
-    if args.command == "capabilities":
-        items = filter_items(
+    items = filter_items(
+        catalog,
+        domain=args.domain,
+        kind=args.kind,
+        maturity=args.maturity,
+        available_only=args.available_only,
+        parameter_status=args.parameter_status,
+        machine_readable_only=args.machine_readable_only,
+    )
+    items = [item for item in items if item["kind"] != "workflow"]
+    return {
+        "schema_version": catalog["schema_version"],
+        "components": catalog["components"],
+        "coverage": catalog["coverage"],
+        "count": len(items),
+        "capabilities": items,
+    }
+
+
+def _search(args: argparse.Namespace) -> dict[str, Any]:
+    catalog = _build_static_catalog()
+    query = " ".join(args.query)
+    result = _search_with_runtime(
+        catalog,
+        query,
+        domain=args.domain,
+        kind=args.kind,
+        maturity=args.maturity,
+        available_only=args.available_only,
+        parameter_status=args.parameter_status,
+        machine_readable_only=args.machine_readable_only,
+        limit=args.limit,
+    )
+    return brief_result(result) if args.brief else result
+
+
+def _workflows(args: argparse.Namespace) -> dict[str, Any]:
+    catalog = _build_static_catalog()
+    if args.query:
+        result = _search_with_runtime(
             catalog,
+            args.query,
             domain=args.domain,
-            kind=args.kind,
-            maturity=args.maturity,
-            available_only=args.available_only,
-            parameter_status=args.parameter_status,
-            machine_readable_only=args.machine_readable_only,
-        )
-        items = [item for item in items if item["kind"] != "workflow"]
-        return _success(
-            args.command,
-            {
-                "schema_version": catalog["schema_version"],
-                "components": catalog["components"],
-                "coverage": catalog["coverage"],
-                "count": len(items),
-                "capabilities": items,
-            },
-        )
-    if args.command == "search":
-        query = " ".join(args.query)
-        result = search_catalog(
-            catalog,
-            query,
-            domain=args.domain,
-            kind=args.kind,
+            kind="workflow",
             maturity=args.maturity,
             available_only=args.available_only,
             parameter_status=args.parameter_status,
             machine_readable_only=args.machine_readable_only,
             limit=args.limit,
         )
-        return _success(args.command, brief_result(result) if args.brief else result)
-    if args.command == "workflows":
-        if args.query:
-            result = search_catalog(
-                catalog,
-                args.query,
-                domain=args.domain,
-                kind="workflow",
-                maturity=args.maturity,
-                available_only=args.available_only,
-                parameter_status=args.parameter_status,
-                machine_readable_only=args.machine_readable_only,
-                limit=args.limit,
-            )
-        else:
-            workflows = filter_items(
-                catalog,
-                domain=args.domain,
-                kind="workflow",
-                maturity=args.maturity,
-                available_only=args.available_only,
-                parameter_status=args.parameter_status,
-                machine_readable_only=args.machine_readable_only,
-            )
-            if args.limit < 1 or args.limit > 100:
-                raise CatalogError("BAD_LIMIT", "limit は 1〜100 にしてください", limit=args.limit)
-            workflows = workflows[: args.limit]
-            result = {"schema_version": catalog["schema_version"], "count": len(workflows), "workflows": workflows}
-        return _success(args.command, brief_result(result) if args.brief else result)
-    if args.command == "validate":
-        from .capability_validation import validate_catalog
-        result = validate_catalog(catalog)
-        if not result["valid"]:
-            raise CatalogError("INVALID_CATALOG", "能力カタログの内部検査に失敗しました", errors=result["errors"])
-        return _success(args.command, result)
-    raise CatalogError("UNKNOWN_COMMAND", f"知らないコマンドです: {args.command}")
+    else:
+        workflows = filter_items(
+            catalog,
+            domain=args.domain,
+            kind="workflow",
+            maturity=args.maturity,
+            available_only=args.available_only,
+            parameter_status=args.parameter_status,
+            machine_readable_only=args.machine_readable_only,
+        )
+        if args.limit < 1 or args.limit > 100:
+            raise CatalogError("BAD_LIMIT", "limit は 1〜100 にしてください", limit=args.limit)
+        workflows = workflows[: args.limit]
+        _ensure_runtime(catalog, workflows)
+        result = {"schema_version": catalog["schema_version"], "count": len(workflows), "workflows": workflows}
+    return brief_result(result) if args.brief else result
+
+
+def _validate(_args: argparse.Namespace) -> dict[str, Any]:
+    from .capability_validation import validate_catalog
+    result = validate_catalog(build_catalog())
+    if not result["valid"]:
+        raise CatalogError("INVALID_CATALOG", "能力カタログの内部検査に失敗しました", errors=result["errors"])
+    return result
+
+
+_DISPATCHERS = {
+    "schema": lambda args: {"name": args.name, "schema": load_schema(args.name)},
+    "docs": _docs,
+    "evaluations": _evaluations,
+    "formats": _formats,
+    "readiness": _readiness,
+    "doctor": _doctor,
+    "show": _show,
+    "capabilities": _capabilities,
+    "search": _search,
+    "workflows": _workflows,
+    "validate": _validate,
+}
+
+
+def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
+    handler = _DISPATCHERS.get(args.command)
+    if handler is None:
+        raise CatalogError("UNKNOWN_COMMAND", f"知らないコマンドです: {args.command}")
+    return _success(args.command, handler(args))
 
 
 def _write(payload: dict[str, Any], *, compact: bool, stream: Any) -> bool:

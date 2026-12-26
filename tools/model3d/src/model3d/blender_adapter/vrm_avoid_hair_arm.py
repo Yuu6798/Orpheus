@@ -299,7 +299,7 @@ def _sample_and_solve(bpy, scene, frames, sampled, bones, settings, hair, collid
         for i, (chain, definition) in enumerate(zip(bones, settings["chains"])):
             rest = original[row][i]
 
-            def measure(angle):
+            def measure(angle, chain=chain, rest=rest, definition=definition, i=i, collider_tree=collider_tree):
                 _assign(chain, _rotation(rest, definition, angle, euler_cls))
                 bpy.context.view_layer.update()
                 evaluated = bpy.context.evaluated_depsgraph_get()

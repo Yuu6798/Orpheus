@@ -89,7 +89,7 @@ def test_same_cli_files_serial_and_concurrent(tmp_path, monkeypatch, kind):
                           "stop": 1, "mora": [["hi", 0.05, 0.50], ["i", 0.5, 1.0]]}])
     outputs = []
     for limit in (1, 4):
-        monkeypatch.setattr(_sequence, "_canvas_limit", lambda _: limit)
+        monkeypatch.setattr(_sequence, "_canvas_limit", lambda _, limit=limit: limit)
         out = tmp_path / f"layer-{limit}"
         args = Namespace(timing=timing, frames=24, fps=24, out=out)
         if kind == "lyrics":

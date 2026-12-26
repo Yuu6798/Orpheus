@@ -24,7 +24,7 @@ for i in range(total):
     rows = []
     for y in range(height):
         mix = ((y / (height - 1)) + i / total) % 1
-        rows.append(bytes(round(a + (b - a) * mix) for a, b in zip(look["from"], look["to"])) * width)
+        rows.append(bytes(round(a + (b - a) * mix) for a, b in zip(look["from"], look["to"], strict=True)) * width)
     (out / "frames" / f"{i:04d}.png").write_bytes(png(width, height, rows))
     # この 1 行で、手元に進み具合が表示される
     Path(os.environ["JOB_PROGRESS"]).write_text(json.dumps({"done": i + 1, "total": total}), encoding="utf-8")

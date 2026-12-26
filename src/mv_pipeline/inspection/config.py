@@ -135,16 +135,7 @@ def _box_ok(box):
     return box[0] < box[2] and box[1] < box[3]
 
 
-def load(path):
-    path = Path(path)
-    raw = read_json_file(path, f"inspect の設定が見つかりません: {path}", f"inspect の設定が JSON として読めません（{path.name}）")
-    if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
-        raise input_error(f"inspect の設定の schema_version は {SCHEMA_VERSION!r} にしてください",
-                          kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR")
-    _validate(raw, path=path)
-    extras = tuple(raw.get("extras", ()))
-    if "parts" in raw and "parts" not in extras:
-        raise PipelineError('parts（部位の箱）は extras に "parts" を書いたときに使います')
+def _load_thresholds(raw, extras, path):
     thresholds = {**THRESHOLDS, **{k: v for extra in extras for k, v in EXTRA_THRESHOLDS[extra].items()}}
     unknown = sorted(set(raw.get("thresholds", {})) - set(thresholds))
     if unknown:
@@ -163,6 +154,70 @@ def load(path):
         raise PipelineError("しきい値 freeze_frames は 2 以上にしてください（同じ絵が 2 コマ = 1 コマ止まる）")
     if thresholds["jitter_reversals"] > 1:
         raise PipelineError("しきい値 jitter_reversals は 0 より大きく 1 以下にしてください")
+    return thresholds
+
+
+def _validate_foregrounds(config, raw):
+    for box_owner in [config.foreground] + [normalize_foreground(c.get("foreground")) for c in raw.get("clips", [])]:
+        if box_owner and "box" in box_owner and not _box_ok(box_owner["box"]):
+            raise PipelineError(f"foreground の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {box_owner['box']}")
+        if box_owner and box_owner["kind"] == "estimate" and (box_owner["method"] == "grabcut") != ("box" in box_owner):
+            raise PipelineError("foreground.estimate の box は、method が grabcut のときに必ず書き、motion では書きません")
+        if box_owner and box_owner["kind"] == "masks" and not config.resolve(box_owner["path"]).exists():
+            raise PipelineError(f"foreground.masks が見つかりません: {box_owner['path']}")
+    if config.foreground and config.foreground["kind"] == "masks" and len(raw.get("clips", [])) != 1:
+        raise PipelineError("foreground.masks は、動画が 2 本以上か dance_spec のときは clips[].foreground に書いてください（マスクは動画ごとに違うため）")
+
+
+def _load_references(config, raw):
+    for item in raw.get("reference", []):
+        if "box" in item and not _box_ok(item["box"]):
+            raise PipelineError(f"reference の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {item['box']}")
+        file = config.resolve(item["path"])
+        if not file.is_file():
+            raise PipelineError(f"設定画が見つかりません: {item['path']}")
+        entry = {"path": file, "rel": item["path"], "view": item.get("view"), "box": item.get("box"),
+                 "background": item.get("background", "auto"),
+                 "key": normalize_foreground({"key": item["key"]})["key"] if "key" in item else None,
+                 "split": item.get("split"), "mask": None}
+        if item.get("background") == "mask" or "mask" in item:
+            if "mask" not in item or "key" in item or item.get("background", "mask") != "mask":
+                raise PipelineError(f"設定画の mask は、人物が白のマスク画像のパスです（background は mask、key とは併用しない）: {item['path']}")
+            entry["mask"] = config.resolve(item["mask"])
+            if not entry["mask"].is_file():
+                raise PipelineError(f"設定画のマスクが見つかりません: {item['mask']}")
+        config.references.append(entry)
+
+
+def _load_clips(config, raw, read_cues, path):
+    seen = set()
+    for item in raw["clips"]:
+        file = config.resolve(item["path"])
+        if not file.is_file():
+            raise PipelineError(f"動画が見つかりません: {item['path']}")
+        clip_id = item.get("id") or file.stem
+        if clip_id in seen:
+            raise PipelineError(f"clips の id が重なっています: {clip_id}（id を書き分けてください）")
+        seen.add(clip_id)
+        frames = item.get("frames")
+        if frames is not None and not frames[0] < frames[1]:
+            raise PipelineError(f"clips[].frames は [開始, 終了) で開始 < 終了にしてください: {frames}")
+        config.clips.append({"id": clip_id, "path": file, "rel": item["path"], "frames": frames, "origin": item.get("origin"),
+                             "foreground": normalize_foreground(item.get("foreground")),
+                             "cues": read_cues(item["cues"], f"{path.name} ({clip_id})") if "cues" in item else config.cues})
+
+
+def load(path):
+    path = Path(path)
+    raw = read_json_file(path, f"inspect の設定が見つかりません: {path}", f"inspect の設定が JSON として読めません（{path.name}）")
+    if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
+        raise input_error(f"inspect の設定の schema_version は {SCHEMA_VERSION!r} にしてください",
+                          kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR")
+    _validate(raw, path=path)
+    extras = tuple(raw.get("extras", ()))
+    if "parts" in raw and "parts" not in extras:
+        raise PipelineError('parts（部位の箱）は extras に "parts" を書いたときに使います')
+    thresholds = _load_thresholds(raw, extras, path)
     from . import cues as cue_times
     from .part_specs import load_specs
 
@@ -181,30 +236,8 @@ def load(path):
                     origins=dict(raw.get("origins", {})), foreground=normalize_foreground(raw.get("foreground")),
                     vlm={**VLM_DEFAULTS, **({"max_side": STRIP_MAX_SIDE} if raw.get("vlm", {}).get("layout") == "strip" else {}), **{k: v for k, v in raw.get("vlm", {}).items() if not k.startswith("x_")}},
                     cues=read_cues(raw.get("cues"), path.name), extras=extras, parts=load_specs(raw.get("parts"), resolved.parent))
-    for box_owner in [config.foreground] + [normalize_foreground(c.get("foreground")) for c in raw.get("clips", [])]:
-        if box_owner and "box" in box_owner and not _box_ok(box_owner["box"]):
-            raise PipelineError(f"foreground の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {box_owner['box']}")
-        if box_owner and box_owner["kind"] == "estimate" and (box_owner["method"] == "grabcut") != ("box" in box_owner):
-            raise PipelineError("foreground.estimate の box は、method が grabcut のときに必ず書き、motion では書きません")
-        if box_owner and box_owner["kind"] == "masks" and not config.resolve(box_owner["path"]).exists():
-            raise PipelineError(f"foreground.masks が見つかりません: {box_owner['path']}")
-    if config.foreground and config.foreground["kind"] == "masks" and len(raw.get("clips", [])) != 1:
-        raise PipelineError("foreground.masks は、動画が 2 本以上か dance_spec のときは clips[].foreground に書いてください（マスクは動画ごとに違うため）")
-    for item in raw.get("reference", []):
-        if "box" in item and not _box_ok(item["box"]):
-            raise PipelineError(f"reference の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {item['box']}")
-        file = config.resolve(item["path"])
-        if not file.is_file():
-            raise PipelineError(f"設定画が見つかりません: {item['path']}")
-        config.references.append({"path": file, "rel": item["path"], "view": item.get("view"), "box": item.get("box"),
-                                  "background": item.get("background", "auto"), "key": normalize_foreground({"key": item["key"]})["key"]
-                                  if "key" in item else None, "split": item.get("split"), "mask": None})
-        if item.get("background") == "mask" or "mask" in item:
-            if "mask" not in item or "key" in item or item.get("background", "mask") != "mask":
-                raise PipelineError(f"設定画の mask は、人物が白のマスク画像のパスです（background は mask、key とは併用しない）: {item['path']}")
-            config.references[-1]["mask"] = config.resolve(item["mask"])
-            if not config.references[-1]["mask"].is_file():
-                raise PipelineError(f"設定画のマスクが見つかりません: {item['mask']}")
+    _validate_foregrounds(config, raw)
+    _load_references(config, raw)
     if "dance_spec" in raw:
         config.dance_spec = config.resolve(raw["dance_spec"])
         if not config.dance_spec.is_file():
@@ -212,19 +245,5 @@ def load(path):
         return config
     if config.origins:
         raise PipelineError("origins は dance_spec と使います（clips では clips[].origin に書いてください）")
-    seen = set()
-    for item in raw["clips"]:
-        file = config.resolve(item["path"])
-        if not file.is_file():
-            raise PipelineError(f"動画が見つかりません: {item['path']}")
-        clip_id = item.get("id") or file.stem
-        if clip_id in seen:
-            raise PipelineError(f"clips の id が重なっています: {clip_id}（id を書き分けてください）")
-        seen.add(clip_id)
-        frames = item.get("frames")
-        if frames is not None and not frames[0] < frames[1]:
-            raise PipelineError(f"clips[].frames は [開始, 終了) で開始 < 終了にしてください: {frames}")
-        config.clips.append({"id": clip_id, "path": file, "rel": item["path"], "frames": frames, "origin": item.get("origin"),
-                             "foreground": normalize_foreground(item.get("foreground")),
-                             "cues": read_cues(item["cues"], f"{path.name} ({clip_id})") if "cues" in item else config.cues})
+    _load_clips(config, raw, read_cues, path)
     return config

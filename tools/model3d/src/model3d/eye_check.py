@@ -11,6 +11,8 @@ docs/model3d.md の「頭の候補の目の作りを調べる」。リポジト�
 - 絵: 正面（色の絵か部品の色）、部品の色分け（番号つき）、断面（縦と横。肌は緑、扇は白、ほかの部品は部品の色）、上から見た断面（目の高さ。
   目の骨を渡せば軸を描く）。
 """
+from typing import Any
+
 import numpy as np
 
 from .face_shapes import Head
@@ -72,7 +74,7 @@ def front_raster(co, tris, window, scale, front_y, colors=None, tri_uv=None, ima
             continue
         block[win] = y[win]
         ids[r0:r1 + 1, c0:c1 + 1][win] = t
-        if image is not None:
+        if image is not None and tri_uv is not None:
             u = w0 * tri_uv[t, 0, 0] + w1 * tri_uv[t, 1, 0] + w2 * tri_uv[t, 2, 0]
             v = w0 * tri_uv[t, 0, 1] + w1 * tri_uv[t, 1, 1] + w2 * tri_uv[t, 2, 1]
             color[r0:r1 + 1, c0:c1 + 1][win] = texture_at(image, u, v)[win]
@@ -126,7 +128,7 @@ def survey(co, edges, tris, settings, uv=None, tri_loops=None, image=None):
         centre = c.mean(axis=0)
         if not (x0 < centre[0] < x1 and z0 < centre[2] < z1 and centre[1] < y_max) and k != 0:
             continue
-        row = {"island": int(k), "vertices": int(mask.sum()), "triangles": int((head.tri_island == k).sum()),
+        row: dict[str, Any] = {"island": int(k), "vertices": int(mask.sum()), "triangles": int((head.tri_island == k).sum()),
                "centre": [round(float(v), 4) for v in centre], "min": [round(float(v), 4) for v in c.min(axis=0)],
                "max": [round(float(v), 4) for v in c.max(axis=0)]}
         if tri_color is not None:
@@ -137,7 +139,7 @@ def survey(co, edges, tris, settings, uv=None, tri_loops=None, image=None):
             if len(kuv):
                 (u0, v0), (u1, v1) = kuv.min(axis=0), kuv.max(axis=0)
                 row["uv_min"], row["uv_max"] = [round(float(u0), 4), round(float(v0), 4)], [round(float(u1), 4), round(float(v1), 4)]
-                if image is not None:
+                if image is not None and tri_uv is not None:
                     row["px"] = [int((u1 - u0) * image.shape[1]), int((v1 - v0) * image.shape[0])]
         parts.append(row)
     find = settings["eyes"]["find"]

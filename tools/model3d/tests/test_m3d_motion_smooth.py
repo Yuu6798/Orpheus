@@ -87,7 +87,7 @@ def test_demo_reports_match_written_floats_and_original_contact_checks(tmp_path)
     for key in ("skate", "floor"):
         assert read_json(steps["before"]["artifacts"]["report"])[key] == read_json(steps["after"]["artifacts"]["report"])[key]
     for a, b in motion.SEGMENTS.values():
-        def lengths(z):
+        def lengths(z, a=a, b=b):
             return np.linalg.norm(z[:, a].astype(float) - z[:, b], axis=1)
         np.testing.assert_allclose(lengths(p), lengths(y), atol=2e-7, rtol=0)
     for group in (range(21, 42), range(42, 63), *motion.FEET):

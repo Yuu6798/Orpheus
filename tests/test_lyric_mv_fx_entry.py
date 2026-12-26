@@ -126,3 +126,33 @@ def test_route_alternatives_cannot_silently_point_to_missing_ids():
     get_item(catalog, "workflow.lyric_mv")["alternatives"] = [{"id": "workflow.missing", "scope": "same purpose"}]
     report = validate_catalog(catalog)
     assert any(row["code"] == "UNKNOWN_ROUTE_ALTERNATIVE" for row in report["errors"])
+
+
+def test_cli_search_limit_one_preserves_frozen_route_when_active_alternative_is_blocked(monkeypatch, capsys):
+    import json
+
+    from orpheus_catalog import capabilities_cli, runtime
+
+    def fake_apply_runtime(catalog, *, probe=None, targets=None):
+        by_id = {item["id"]: item for key in ("capabilities", "workflows") for item in catalog[key]}
+        for target in (by_id if targets is None else targets):
+            if target not in by_id:
+                continue
+            blocked = target == "workflow.lyric_mv_fx"
+            by_id[target]["availability"].update(
+                runnable=not blocked,
+                blocked_by=[{"id": "fx", "status": "fail", "reason": "blocked"}] if blocked else [],
+                runtime_check="discovery",
+            )
+        return {}
+
+    monkeypatch.setattr(runtime, "apply_runtime", fake_apply_runtime)
+    for argv in (
+        ["search", "リリックビデオ", "--kind", "workflow", "--limit", "1"],
+        ["workflows", "--query", "リリックビデオ", "--limit", "1"],
+    ):
+        assert capabilities_cli.main(argv) == 0
+        payload = json.loads(capsys.readouterr().out)
+        top = payload["result"]["results"][0]["item"]
+        assert top["id"] == "workflow.lyric_mv"
+        assert top["availability"]["runnable"] is True

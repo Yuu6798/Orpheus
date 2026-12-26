@@ -23,6 +23,7 @@ import json
 import math
 import os
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -32,7 +33,7 @@ else:  # Blender evaluates the adapter as a script.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import secondary_rig
 
-DEFAULTS = {"ratio": 0.75, "f_hz": 4.0, "damping": 0.45, "substeps": 8}
+DEFAULTS: dict[str, Any] = {"ratio": 0.75, "f_hz": 4.0, "damping": 0.45, "substeps": 8}
 
 
 def parse_args(argv):

@@ -99,6 +99,7 @@ def test_story_compiler_golden_runs_in_the_standalone_environment(tmp_path):
     np.savez(target / "bind.npz", **arm_bind())
     write(target / "profile.json", dict(wrist_alignment="camera", clavicle_limit_deg=9))
     job = Job(path)
+    assert job.camera is not None
     assert job.camera.parameters.tolist() == [300, 1, 89.5, 159.5, 2.8]
     take = tmp_path / "take"
     run(job, take)

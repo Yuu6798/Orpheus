@@ -375,22 +375,8 @@ def hits_along(tree, origin, direction, reach=1.2):
     return found
 
 
-def main(argv=None):
-    import bmesh  # Blender の中でだけ使える
-    import bpy
-    from mathutils import Vector
-    from mathutils.bvhtree import BVHTree
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        try:
-            settings = merged(json.load(stream))
-        except ValueError as error:
-            raise SystemExit(str(error)) from error
-
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+def _open_and_validate(bpy, blend, settings):
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE"
                  and (not settings.get("armature") or obj.name == settings["armature"])]
     if not armatures:
@@ -412,39 +398,10 @@ def main(argv=None):
         raise SystemExit(f"{armature.name} に動き（アクション）がありません")
     skirt, body = scene.objects[settings["skirt"]], scene.objects[settings["body"]]
     skirts = [skirt] + [scene.objects[name] for name in settings["more_skirts"]]     # 同じ筒に付いて行く裾（裏地・飾りの段など）
-    end = settings.get("end") or scene.frame_end
-    spring = getattr(getattr(armature.data, "vrm_addon_extension", None), "spring_bone1", None)
-    if spring is not None and hasattr(spring, "enable_animation"):
-        spring.enable_animation = False                 # 焼いている間に、VRM Add-on の揺れものの計算が骨を動かさないように
-    armature.data.pose_position = "REST"                # ここから先の測定と貼り付けは初期姿勢で行う
-    bpy.context.view_layer.update()
+    return armature, scene, skirt, body, skirts
 
-    hem_reports = [cut_hem(target, settings["hem_cut_z"]) for target in skirts] if settings["hem_cut_z"] > 0 else [None] * len(skirts)
-    empty = [target.name for target in skirts if not len(target.data.vertices)]
-    if empty:
-        raise SystemExit(f"裾のメッシュに頂点がありません（hem_cut_z で全部切り落とした）: {empty}")
 
-    # ---- 1. 裾の内側の面を測る ----
-    each_points = [world_points(target) for target in skirts]
-    skirt_points = np.vstack(each_points)                # 何枚かの裾は、いちばん内側の面をなぞる 1 つの筒にする
-    offsets = np.cumsum([0] + [len(points) for points in each_points])
-    skirt_tree = BVHTree.FromPolygons([Vector(p) for p in skirt_points],
-                                      [tuple(int(offset) + i for i in polygon.vertices) for offset, target in zip(offsets[:-1], skirts, strict=True)
-                                       for polygon in target.data.polygons])
-    z_top, z_bottom = skirt_points[:, 2].max(), skirt_points[:, 2].min()
-    upper = skirt_points[skirt_points[:, 2] > z_top - 0.12]
-    axis = np.array([upper[:, 0].mean(), upper[:, 1].mean()])
-    columns, rows = settings["columns"], settings["rows"]
-    angles, levels = grid_levels(z_top, z_bottom, columns, rows)
-    directions = [Vector((math.cos(angle), math.sin(angle), 0.0)) for angle in angles]
-    inner = np.full((rows, columns), np.nan)
-    for j, z in enumerate(levels):
-        for i, direction in enumerate(directions):
-            found = hits_along(skirt_tree, (axis[0], axis[1], z), direction)
-            if found:
-                inner[j, i] = found[0]
-
-    # ---- 2. 当たり判定の相手（脚の頂点グループの頂点を持つ大きな島だけ） ----
+def _build_collider(bpy, bmesh, body, settings, axis, levels, directions):
     names = {group.index: group.name for group in body.vertex_groups}
     top_groups = [names[max(vertex.groups, key=lambda item: item.weight).group] if len(vertex.groups) else ""
                   for vertex in body.data.vertices]
@@ -493,81 +450,61 @@ def main(argv=None):
                     obj.modifiers.remove(modifier)
                     removed_collisions.append(obj.name)
     collider_tree = tree_of(world_points(collider), collider.data)
-    legs = np.zeros((rows, columns))                  # 軸から見た、脚のいちばん外側までの距離（当たらなければ 0）
+    legs = np.zeros((len(levels), len(directions)))   # 軸から見た、脚のいちばん外側までの距離（当たらなければ 0）
     for j, z in enumerate(levels):
         for i, direction in enumerate(directions):
             found = hits_along(collider_tree, (axis[0], axis[1], z), direction, reach=0.6)
             if found:
                 legs[j, i] = found[-1]
+    return collider, keep_roots, faces_before, removed_collisions, legs
 
-    # ---- 筒の半径を決める ----
-    radius, valid = fill_columns(inner)
-    closed, removed = close_and_trim(radius, valid, settings["close_gap"], settings["min_strip"])
-    cut_cells, cut_report = set(), None
-    if settings["extend_slit"]:
-        slit = slit_cut(valid, angles, levels, settings["pin_rows_front"])
-        if slit is not None:
-            cut_cells, cut_angle, cut_top, cut_bottom = slit
-            cut_report = {"angle_deg": round(math.degrees(cut_angle), 1), "from_z": round(cut_top, 3), "to_z": round(cut_bottom, 3)}
-    extra_cells, extra = extra_cuts(settings["extra_cuts_deg"], levels, settings["pin_rows_front"], rows, columns, z_bottom)
-    cut_cells |= extra_cells
-    smoothed = smooth_radius(radius, valid, settings["inner_percentile"])
-    clearance_of_row = clearance_rows(rows, settings["pin_rows"], settings["clearance_top"], settings["clearance"])
-    radius = proxy_radius(smoothed, valid, legs, clearance_of_row)
 
-    # ---- 3. 細かい裾の頂点を、初期姿勢で脚の外へ出す ----
-    def push_out(skirt, points):
-        moved, push, need, vertex_radius = push_from_legs(points, axis, levels, legs, clearance_of_row)
-        inverse = np.array(skirt.matrix_world.inverted())
-        local = moved @ inverse[:3, :3].T + inverse[:3, 3]
-        skirt.data.vertices.foreach_set("co", local.reshape(-1))
-        skirt.data.update()
-        return {"count": int(push.sum()), "max_mm": round(float((need - vertex_radius)[push].max() * 1000), 1) if push.any() else 0.0}
+def _cut_detail(bmesh, skirt, axis, angle, high, low, Vector):
+    """細かい裾に、軸から angle の向きへ出る縦の面で切り込みを入れる（高さ low〜high の範囲。幅 0 の切れ目）。"""
+    world = np.array(skirt.matrix_world)
+    inverse_world = np.array(skirt.matrix_world.inverted())
+    bm = bmesh.new()
+    bm.from_mesh(skirt.data)
+    direction = np.array([math.cos(angle), math.sin(angle)])
 
-    pushed = [push_out(target, points) for target, points in zip(skirts, each_points, strict=True)]
+    def world_of(vertex):
+        return world[:3, :3] @ np.array(vertex.co) + world[:3, 3]
 
-    def cut_detail(skirt, angle, high, low):
-        """細かい裾に、軸から angle の向きへ出る縦の面で切り込みを入れる（高さ low〜high の範囲。幅 0 の切れ目）。"""
-        world = np.array(skirt.matrix_world)
-        inverse_world = np.array(skirt.matrix_world.inverted())
-        bm = bmesh.new()
-        bm.from_mesh(skirt.data)
-        direction = np.array([math.cos(angle), math.sin(angle)])
+    def near_cut(point, bottom, top):
+        offset = point[:2] - axis
+        along = float(offset @ direction)
+        across = abs(float(offset[0] * direction[1] - offset[1] * direction[0]))
+        return along > 0.03 and across < 0.05 and bottom <= point[2] <= top
 
-        def world_of(vertex):
-            return world[:3, :3] @ np.array(vertex.co) + world[:3, 3]
+    region = [face for face in bm.faces if any(near_cut(world_of(v), low - 0.03, high + 0.01) for v in face.verts)]
+    geometry = set(region)
+    for face in region:
+        geometry.update(face.edges)
+        geometry.update(face.verts)
+    plane_point = Vector(inverse_world[:3, :3] @ np.array([axis[0], axis[1], 0.0]) + inverse_world[:3, 3])
+    plane_normal = Vector(world[:3, :3].T @ np.array([-direction[1], direction[0], 0.0]))
+    result = bmesh.ops.bisect_plane(bm, geom=list(geometry), dist=1e-6, plane_co=plane_point, plane_no=plane_normal,
+                                    clear_inner=False, clear_outer=False)
+    cut_edges = [item for item in result["geom_cut"] if isinstance(item, bmesh.types.BMEdge)
+                 and all(near_cut(world_of(v), low - 0.03, high) for v in item.verts)]
+    bmesh.ops.split_edges(bm, edges=cut_edges)
+    bm.to_mesh(skirt.data)
+    bm.free()
+    skirt.data.update()
+    return len(cut_edges)
 
-        def near_cut(point, bottom, top):
-            offset = point[:2] - axis
-            along = float(offset @ direction)
-            across = abs(float(offset[0] * direction[1] - offset[1] * direction[0]))
-            return along > 0.03 and across < 0.05 and bottom <= point[2] <= top
 
-        region = [face for face in bm.faces if any(near_cut(world_of(v), low - 0.03, high + 0.01) for v in face.verts)]
-        geometry = set(region)
-        for face in region:
-            geometry.update(face.edges)
-            geometry.update(face.verts)
-        plane_point = Vector(inverse_world[:3, :3] @ np.array([axis[0], axis[1], 0.0]) + inverse_world[:3, 3])
-        plane_normal = Vector(world[:3, :3].T @ np.array([-direction[1], direction[0], 0.0]))
-        result = bmesh.ops.bisect_plane(bm, geom=list(geometry), dist=1e-6, plane_co=plane_point, plane_no=plane_normal,
-                                        clear_inner=False, clear_outer=False)
-        cut_edges = [item for item in result["geom_cut"] if isinstance(item, bmesh.types.BMEdge)
-                     and all(near_cut(world_of(v), low - 0.03, high) for v in item.verts)]
-        bmesh.ops.split_edges(bm, edges=cut_edges)
-        bm.to_mesh(skirt.data)
-        bm.free()
-        skirt.data.update()
-        return len(cut_edges)
+def _clamp_to_floor(obj, floor, offset):
+    """床より下へ行った頂点を、床の高さ（＋offset）へ戻す。床より上の頂点は動かさない。"""
+    modifier = obj.modifiers.new("keep_above_floor", "SHRINKWRAP")
+    modifier.target = floor
+    modifier.wrap_method = "NEAREST_SURFACEPOINT"
+    modifier.wrap_mode = "OUTSIDE"
+    modifier.offset = offset
+    return modifier
 
-    if cut_report:
-        slit_edges = [cut_detail(target, cut_angle, cut_top, cut_bottom) for target in skirts]
-        cut_report["edges_split"] = slit_edges[0]
-    extra_edges = [[cut_detail(target, angle, high, low) for target in skirts] for angle, high, low in extra]
-    extra_report = [{"angle_deg": round(math.degrees(angle), 1), "from_z": round(high, 3), "to_z": round(low, 3), "edges_split": edges[0]}
-                    for (angle, high, low), edges in zip(extra, extra_edges, strict=True)]
 
-    # ---- 4. 身代わりの筒 ----
+def _build_proxy_and_floor(bpy, bmesh, skirt, armature, axis, angles, radius, valid, levels, cut_cells, rows, settings):
     proxy_points, proxy_rows, proxy_columns, faces = proxy_mesh(axis, angles, radius, valid, levels, cut_cells)
     mesh = bpy.data.meshes.new(PROXY)
     mesh.from_pydata(proxy_points, [], faces)
@@ -602,56 +539,46 @@ def main(argv=None):
             floor.modifiers.new("Collision", "COLLISION")
             floor.collision.thickness_outer = 0.004
             floor.collision.cloth_friction = settings["floor_friction"]
-
-    def clamp_to_floor(obj, offset):
-        """床より下へ行った頂点を、床の高さ（＋offset）へ戻す。床より上の頂点は動かさない。"""
-        modifier = obj.modifiers.new("keep_above_floor", "SHRINKWRAP")
-        modifier.target = floor
-        modifier.wrap_method = "NEAREST_SURFACEPOINT"
-        modifier.wrap_mode = "OUTSIDE"
-        modifier.offset = offset
-        return modifier
-
     proxy_armature = proxy.modifiers.new("follow_hips", "ARMATURE")
     proxy_armature.object = armature
     cloth = proxy.modifiers.new("skirt_cloth", "CLOTH")
     cloth.show_viewport = cloth.show_render = False      # 貼り付けが済むまで止めておく
     if settings["floor"] == "clamp":
-        clamp_to_floor(proxy, settings["floor_offset"])
+        _clamp_to_floor(proxy, floor, settings["floor_offset"])
     if settings["smooth_iterations"] > 0:
         smooth = proxy.modifiers.new("smooth_wrinkles", "SMOOTH")
         smooth.iterations = settings["smooth_iterations"]
         smooth.factor = settings["smooth_factor"]
     bpy.context.view_layer.update()
+    return proxy, mesh, cloth, floor
 
-    # ---- 5. 細かい裾を筒に貼り付ける ----
-    def stick(skirt):
-        for modifier in list(skirt.modifiers):
-            if modifier.type in {"ARMATURE", "CLOTH", "SHRINKWRAP", "SURFACE_DEFORM"}:
-                skirt.modifiers.remove(modifier)
-        surface = skirt.modifiers.new("follow_proxy", "SURFACE_DEFORM")
-        surface.target = proxy
-        surface.falloff = settings["bind_falloff"]
-        bpy.context.view_layer.objects.active = skirt
-        with bpy.context.temp_override(object=skirt, active_object=skirt, selected_objects=[skirt]):
-            bpy.ops.object.surfacedeform_bind(modifier=surface.name)
-        bpy.context.view_layer.update()
-        bpy.context.evaluated_depsgraph_get().update()
-        if not surface.is_bound:
-            raise SystemExit(f"細かい裾 {skirt.name} を筒に貼り付けられませんでした（Surface Deform の bind に失敗）")
-        if floor is not None:
-            clamp_to_floor(skirt, settings["floor_offset"] * 0.5)
-        if settings["pushout_after"] > 0:
-            pushout = skirt.modifiers.new("pushout_body", "SHRINKWRAP")
-            pushout.target = collider
-            pushout.wrap_method = "NEAREST_SURFACEPOINT"
-            pushout.wrap_mode = "OUTSIDE"
-            pushout.offset = settings["pushout_after"]
-        return surface.is_bound
 
-    bound = [stick(target) for target in skirts]
+def _stick_skirt(bpy, skirt, proxy, collider, floor, settings):
+    for modifier in list(skirt.modifiers):
+        if modifier.type in {"ARMATURE", "CLOTH", "SHRINKWRAP", "SURFACE_DEFORM"}:
+            skirt.modifiers.remove(modifier)
+    surface = skirt.modifiers.new("follow_proxy", "SURFACE_DEFORM")
+    surface.target = proxy
+    surface.falloff = settings["bind_falloff"]
+    bpy.context.view_layer.objects.active = skirt
+    with bpy.context.temp_override(object=skirt, active_object=skirt, selected_objects=[skirt]):
+        bpy.ops.object.surfacedeform_bind(modifier=surface.name)
+    bpy.context.view_layer.update()
+    bpy.context.evaluated_depsgraph_get().update()
+    if not surface.is_bound:
+        raise SystemExit(f"細かい裾 {skirt.name} を筒に貼り付けられませんでした（Surface Deform の bind に失敗）")
+    if floor is not None:
+        _clamp_to_floor(skirt, floor, settings["floor_offset"] * 0.5)
+    if settings["pushout_after"] > 0:
+        pushout = skirt.modifiers.new("pushout_body", "SHRINKWRAP")
+        pushout.target = collider
+        pushout.wrap_method = "NEAREST_SURFACEPOINT"
+        pushout.wrap_mode = "OUTSIDE"
+        pushout.offset = settings["pushout_after"]
+    return surface.is_bound
 
-    # ---- 6. 助走をつけて、布を計算する ----
+
+def _configure_preroll_and_cloth(bpy, armature, scene, cloth, settings, end):
     first_frame = scene.frame_start
     action = armature.animation_data.action
     start = first_frame - settings["preroll"] - settings["hold"]
@@ -690,6 +617,97 @@ def main(argv=None):
     cloth.point_cache.frame_end = end
     armature.data.pose_position = "POSE"
     bpy.context.view_layer.update()
+    return first_frame, start, hold_from, len(curves)
+
+
+def main(argv=None):
+    import bmesh  # Blender の中でだけ使える
+    import bpy
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        try:
+            settings = merged(json.load(stream))
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+
+    armature, scene, skirt, body, skirts = _open_and_validate(bpy, a.blend, settings)
+    end = settings.get("end") or scene.frame_end
+    spring = getattr(getattr(armature.data, "vrm_addon_extension", None), "spring_bone1", None)
+    if spring is not None and hasattr(spring, "enable_animation"):
+        spring.enable_animation = False                 # 焼いている間に、VRM Add-on の揺れものの計算が骨を動かさないように
+    armature.data.pose_position = "REST"                # ここから先の測定と貼り付けは初期姿勢で行う
+    bpy.context.view_layer.update()
+
+    hem_reports = [cut_hem(target, settings["hem_cut_z"]) for target in skirts] if settings["hem_cut_z"] > 0 else [None] * len(skirts)
+    empty = [target.name for target in skirts if not len(target.data.vertices)]
+    if empty:
+        raise SystemExit(f"裾のメッシュに頂点がありません（hem_cut_z で全部切り落とした）: {empty}")
+
+    # ---- 1. 裾の内側の面を測る ----
+    each_points = [world_points(target) for target in skirts]
+    skirt_points = np.vstack(each_points)                # 何枚かの裾は、いちばん内側の面をなぞる 1 つの筒にする
+    offsets = np.cumsum([0] + [len(points) for points in each_points])
+    skirt_tree = BVHTree.FromPolygons([Vector(p) for p in skirt_points],
+                                      [tuple(int(offset) + i for i in polygon.vertices) for offset, target in zip(offsets[:-1], skirts, strict=True)
+                                       for polygon in target.data.polygons])
+    z_top, z_bottom = skirt_points[:, 2].max(), skirt_points[:, 2].min()
+    upper = skirt_points[skirt_points[:, 2] > z_top - 0.12]
+    axis = np.array([upper[:, 0].mean(), upper[:, 1].mean()])
+    columns, rows = settings["columns"], settings["rows"]
+    angles, levels = grid_levels(z_top, z_bottom, columns, rows)
+    directions = [Vector((math.cos(angle), math.sin(angle), 0.0)) for angle in angles]
+    inner = np.full((rows, columns), np.nan)
+    for j, z in enumerate(levels):
+        for i, direction in enumerate(directions):
+            found = hits_along(skirt_tree, (axis[0], axis[1], z), direction)
+            if found:
+                inner[j, i] = found[0]
+
+    # ---- 2. 当たり判定の相手（脚の頂点グループの頂点を持つ大きな島だけ） ----
+    collider, keep_roots, faces_before, removed_collisions, legs = _build_collider(bpy, bmesh, body, settings, axis, levels, directions)
+
+    # ---- 筒の半径を決める ----
+    radius, valid = fill_columns(inner)
+    closed, removed = close_and_trim(radius, valid, settings["close_gap"], settings["min_strip"])
+    cut_cells, cut_report = set(), None
+    if settings["extend_slit"]:
+        slit = slit_cut(valid, angles, levels, settings["pin_rows_front"])
+        if slit is not None:
+            cut_cells, cut_angle, cut_top, cut_bottom = slit
+            cut_report = {"angle_deg": round(math.degrees(cut_angle), 1), "from_z": round(cut_top, 3), "to_z": round(cut_bottom, 3)}
+    extra_cells, extra = extra_cuts(settings["extra_cuts_deg"], levels, settings["pin_rows_front"], rows, columns, z_bottom)
+    cut_cells |= extra_cells
+    smoothed = smooth_radius(radius, valid, settings["inner_percentile"])
+    clearance_of_row = clearance_rows(rows, settings["pin_rows"], settings["clearance_top"], settings["clearance"])
+    radius = proxy_radius(smoothed, valid, legs, clearance_of_row)
+
+    # ---- 3. 細かい裾の頂点を、初期姿勢で脚の外へ出す ----
+    def push_out(target, points):
+        moved, push, need, vertex_radius = push_from_legs(points, axis, levels, legs, clearance_of_row)
+        inverse = np.array(target.matrix_world.inverted())
+        local = moved @ inverse[:3, :3].T + inverse[:3, 3]
+        target.data.vertices.foreach_set("co", local.reshape(-1))
+        target.data.update()
+        return {"count": int(push.sum()), "max_mm": round(float((need - vertex_radius)[push].max() * 1000), 1) if push.any() else 0.0}
+
+    pushed = [push_out(target, points) for target, points in zip(skirts, each_points, strict=True)]
+    slit_edges = []
+    if cut_report:
+        slit_edges = [_cut_detail(bmesh, target, axis, cut_angle, cut_top, cut_bottom, Vector) for target in skirts]
+        cut_report["edges_split"] = slit_edges[0]
+    extra_edges = [[_cut_detail(bmesh, target, axis, angle, high, low, Vector) for target in skirts] for angle, high, low in extra]
+    extra_report = [{"angle_deg": round(math.degrees(angle), 1), "from_z": round(high, 3), "to_z": round(low, 3), "edges_split": edges[0]}
+                    for (angle, high, low), edges in zip(extra, extra_edges, strict=True)]
+
+    # ---- 4. 身代わりの筒・5. 貼り付け・6. 助走と布の計算 ----
+    proxy, mesh, cloth, floor = _build_proxy_and_floor(bpy, bmesh, skirt, armature, axis, angles, radius, valid, levels, cut_cells, rows, settings)
+    bound = [_stick_skirt(bpy, target, proxy, collider, floor, settings) for target in skirts]
+    first_frame, start, hold_from, preroll_curves = _configure_preroll_and_cloth(bpy, armature, scene, cloth, settings, end)
 
     report = {"schema_version": "model3d-skirt-proxy/0.1", "blender": bpy.app.version_string, "armature": armature.name,
               "axis_xy": [round(float(v), 4) for v in axis], "skirt_z": [round(float(z_bottom), 3), round(float(z_top), 3)],
@@ -699,7 +717,7 @@ def main(argv=None):
               "collider_faces_before_after": [faces_before, len(collider.data.polygons)],
               "removed_collisions": sorted(set(removed_collisions)), "skirt_verts_pushed_out_at_rest": pushed[0],
               "hem_cut": hem_reports[0], "slit_extended": cut_report, "extra_cuts": extra_report, "bound": bound[0],
-              "frames": [start, end], "preroll_keys": [start, hold_from], "preroll_curves": len(curves), "baked": False}
+              "frames": [start, end], "preroll_keys": [start, hold_from], "preroll_curves": preroll_curves, "baked": False}
     if len(skirts) > 1:                                  # 2 枚目からの裾（1 枚目の数は上の項目のまま）
         report["more_skirts"] = [
             {"mesh": target.name, "verts": len(target.data.vertices), "hem_cut": hem_reports[k], "pushed_out_at_rest": pushed[k],

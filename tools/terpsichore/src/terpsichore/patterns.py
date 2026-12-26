@@ -89,7 +89,7 @@ class Pattern:
             raise ValueError("pattern steps is a list")
         for step in steps:
             self._add(step)
-        for side, rows in self.steps.items():
+        for rows in self.steps.values():
             rows.sort()
         self._check_support()
         self.sway = self._sway(d.get("sway"))

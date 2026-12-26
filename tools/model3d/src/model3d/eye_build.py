@@ -20,6 +20,39 @@ def number(value, label, minimum=None):
     return value
 
 
+def _validate_eye(side, eye, resolution):
+    label = f"eyes.{side}"
+    if not isinstance(eye, dict) or eye.keys() - {"window", "remove", "pupil", "iris", "radius", "lid_vertices",
+                                                 "fit_iris_vertices", "plate_removed_margin", "pitch_limit"}:
+        raise GeometryError(f"{label} の設定を確かめてください")
+    x0, x1, z0, z1 = _vector(eye.get("window"), f"{label}.window", 4)
+    x, z = _vector(eye.get("pupil"), f"{label}.pupil", 2)
+    if not (x0 < x < x1 and z0 < z < z1):
+        raise GeometryError(f"{label}.pupil は window の内側にしてください")
+    if min(_vector(eye.get("iris"), f"{label}.iris", 2)) <= 0:
+        raise GeometryError(f"{label}.iris の半径を正の数にしてください")
+    number(eye.get("radius"), f"{label}.radius", 0)
+    remove = eye.get("remove")
+    if not isinstance(remove, dict) or set(remove) not in ({"component_size"}, {"vertices"}):
+        raise GeometryError(f"{label}.remove に component_size か vertices を指定してください")
+    if "component_size" in remove and (type(remove["component_size"]) is not int or remove["component_size"] < 3):
+        raise GeometryError(f"{label}.remove.component_size は 3 以上にしてください")
+    if "vertices" in remove and not _indices(remove["vertices"], f"{label}.remove.vertices"):
+        raise GeometryError(f"{label}.remove.vertices を指定してください")
+    for key in ("lid_vertices", "fit_iris_vertices"):
+        if key in eye:
+            _indices(eye[key], f"{label}.{key}")
+    if "fit_iris_vertices" in eye and len(eye["fit_iris_vertices"]) < 3:
+        raise GeometryError(f"{label}.fit_iris_vertices を 3 頂点以上にしてください")
+    if "pitch_limit" in eye and not (0 <= number(eye["pitch_limit"], f"{label}.pitch_limit") < 90):
+        raise GeometryError(f"{label}.pitch_limit は 0 以上 90 未満の度数にしてください")
+    if "plate_removed_margin" in eye and number(eye["plate_removed_margin"], f"{label}.plate_removed_margin") < 0:
+        raise GeometryError(f"{label}.plate_removed_margin は 0 以上にしてください")
+    widths = [(x1 - x0) / resolution, (z1 - z0) / resolution]
+    if min(widths) < 3 or math.prod(widths) > 4_000_000:
+        raise GeometryError(f"{label} の window と resolution で作る絵の大きさを確かめてください")
+
+
 def validate_settings(config):
     for key in ("object", "head_group", "material"):
         if not isinstance(config.get(key), str) or not config[key].strip():
@@ -49,42 +82,13 @@ def validate_settings(config):
     if not isinstance(rings, list) or not 1 <= len(rings) <= 128:
         raise GeometryError("iris_rings に輪の半径の割合を並べてください")
     rings = _vector(rings, "iris_rings", len(rings))
-    if rings[-1] != 1 or any(a >= b for a, b in zip([0.0, *rings[:-1]], rings)):
+    if rings[-1] != 1 or any(a >= b for a, b in zip([0.0, *rings[:-1]], rings, strict=True)):
         raise GeometryError("iris_rings は正の数の増える順で、最後を 1 にしてください")
     eyes = config.get("eyes")
     if not isinstance(eyes, dict) or set(eyes) != {"R", "L"}:
         raise GeometryError("eyes に R・L の設定を指定してください")
     for side, eye in eyes.items():
-        label = f"eyes.{side}"
-        if not isinstance(eye, dict) or eye.keys() - {"window", "remove", "pupil", "iris", "radius", "lid_vertices",
-                                                     "fit_iris_vertices", "plate_removed_margin", "pitch_limit"}:
-            raise GeometryError(f"{label} の設定を確かめてください")
-        x0, x1, z0, z1 = _vector(eye.get("window"), f"{label}.window", 4)
-        x, z = _vector(eye.get("pupil"), f"{label}.pupil", 2)
-        if not (x0 < x < x1 and z0 < z < z1):
-            raise GeometryError(f"{label}.pupil は window の内側にしてください")
-        if min(_vector(eye.get("iris"), f"{label}.iris", 2)) <= 0:
-            raise GeometryError(f"{label}.iris の半径を正の数にしてください")
-        number(eye.get("radius"), f"{label}.radius", 0)
-        remove = eye.get("remove")
-        if not isinstance(remove, dict) or set(remove) not in ({"component_size"}, {"vertices"}):
-            raise GeometryError(f"{label}.remove に component_size か vertices を指定してください")
-        if "component_size" in remove and (type(remove["component_size"]) is not int or remove["component_size"] < 3):
-            raise GeometryError(f"{label}.remove.component_size は 3 以上にしてください")
-        if "vertices" in remove and not _indices(remove["vertices"], f"{label}.remove.vertices"):
-            raise GeometryError(f"{label}.remove.vertices を指定してください")
-        for key in ("lid_vertices", "fit_iris_vertices"):
-            if key in eye:
-                _indices(eye[key], f"{label}.{key}")
-        if "fit_iris_vertices" in eye and len(eye["fit_iris_vertices"]) < 3:
-            raise GeometryError(f"{label}.fit_iris_vertices を 3 頂点以上にしてください")
-        if "pitch_limit" in eye and not (0 <= number(eye["pitch_limit"], f"{label}.pitch_limit") < 90):
-            raise GeometryError(f"{label}.pitch_limit は 0 以上 90 未満の度数にしてください")
-        if "plate_removed_margin" in eye and number(eye["plate_removed_margin"], f"{label}.plate_removed_margin") < 0:
-            raise GeometryError(f"{label}.plate_removed_margin は 0 以上にしてください")
-        widths = [(x1 - x0) / config["resolution"], (z1 - z0) / config["resolution"]]
-        if min(widths) < 3 or math.prod(widths) > 4_000_000:
-            raise GeometryError(f"{label} の window と resolution で作る絵の大きさを確かめてください")
+        _validate_eye(side, eye, config["resolution"])
     return config
 
 
@@ -122,7 +126,7 @@ def opening_data(opening, skin_depth, window, grid, search):
     x = x0 + (cols + 0.5) * grid
     rows = max(1, math.ceil(min(len(opening), search / grid)))
     low_points, high_points = [], []
-    for col, xc, t, b in zip(cols, x, top, bottom):
+    for col, xc, t, b in zip(cols, x, top, bottom, strict=True):
         if b <= t:
             continue
         for edge, direction, points in ((b, 1, low_points), (t, -1, high_points)):
@@ -223,7 +227,7 @@ def plate_grid(region, window, resolution, grid, centre, radius, normal, axes, l
     if math.prod(extent / grid + 3) > 4_000_000:
         raise GeometryError("板の網目が大きすぎます。grid・window を確かめてください")
     uu, vv = np.meshgrid(*(np.arange(lo - grid, hi + 2 * grid, grid)
-                          for lo, hi in zip(projected.min(axis=0), projected.max(axis=0))))
+                          for lo, hi in zip(projected.min(axis=0), projected.max(axis=0), strict=True)))
     offsets = radius * normal + np.column_stack((uu.ravel(), vv.ravel())) @ axes
     points = centre + radius * offsets / np.linalg.norm(offsets, axis=1)[:, None]
     cols = np.floor((points[:, 0] - x0) / resolution).astype(int).reshape(uu.shape)

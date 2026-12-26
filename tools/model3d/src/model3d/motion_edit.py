@@ -5,6 +5,7 @@
 （クリップの端では出入りを詰める）。座標は x 右・y 奥・z 上、m。
 """
 import math
+from typing import Any
 
 import numpy as np
 
@@ -13,7 +14,7 @@ from .stage_plan import smoothstep  # noqa: F401  # （区間の出入りの重�
 HEAD = (0, 1, 2, 3, 4)                                # 鼻・両目・両耳
 EARS = (3, 4)
 SIDES = ("left", "right")
-HANDS = {"right": {"shoulder": 6, "elbow": 8, "wrist": 41, "fingers": {"thumb": 21, "index": 25, "middle": 29, "ring": 33, "pinky": 37}},
+HANDS: dict[str, dict[str, Any]] = {"right": {"shoulder": 6, "elbow": 8, "wrist": 41, "fingers": {"thumb": 21, "index": 25, "middle": 29, "ring": 33, "pinky": 37}},
          "left": {"shoulder": 5, "elbow": 7, "wrist": 62, "fingers": {"thumb": 42, "index": 46, "middle": 50, "ring": 54, "pinky": 58}}}
 
 # 握りの形。手の座標: x 手の先（手首 → 中指の付け根）、y 人差し指の側、z 手のひら側。単位は手首〜中指の付け根の長さ。

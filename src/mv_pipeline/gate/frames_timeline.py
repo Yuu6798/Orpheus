@@ -246,13 +246,7 @@ def _norm(box, size):
     return [round(box[0] / width, 5), round(box[1] / height, 5), round(box[2] / width, 5), round(box[3] / height, 5)]
 
 
-def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *,
-          split_on_gaps=False, on_split_read=None):
-    """(timeline, measured)。frames_args は 'DIR' / 'DIR:行の id' の list。flashes は秒の list。
-
-    on_split_read は split_on_gaps の連番で読み取り済みのコマ数を返す。呼び出し元で中止できる。
-    """
-    props = load_props(props_path)
+def _validate_build_inputs(props, frames_args, hints_path, threshold, flashes, split_on_gaps):
     fps, size, total = float(props["fps"]), (int(props["width"]), int(props["height"])), int(props["duration_frames"])
     if split_on_gaps and (not isinstance(props["lines"], list) or any(
             not isinstance(line, dict) or not isinstance(line.get("id"), str) or not line["id"]
@@ -286,44 +280,30 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
     bound = [line_id for _, line_id in sequences if line_id is not None]
     if len(bound) != len(set(bound)):
         raise PipelineError(f"同じ行の id を 2 つの連番に付けています: {sorted({b for b in bound if bound.count(b) > 1})}")
-    hint_boxes = {}
-    sources, measured_lines, hints_used = [], {}, False
-    for folder, line_id in sequences:
-        if split_on_gaps:
-            regions = None
-        elif line_id is not None:
-            regions = {line_id: None}
-        elif len(lines) == 1:
-            only = next(iter(lines))
-            if isinstance(hints, dict) and only in hints:      # 1 行でも hints があればその箱の中だけを見る（字以外の不透明な要素を避ける）
-                hint_boxes = {only: _pixel_box(hints[only], size)}
-                regions = dict(hint_boxes)
-                hints_used = True
-            else:
-                regions = {only: None}
-        else:
-            if not isinstance(hints, dict):
-                raise PipelineError("1 つの連番に複数の行があるときは --hints（行ごとの箱）か --split-on-gaps（行間に空白のコマ）が要ります（または --frames DIR:行の id で行ごとに分ける）")
-            missing = [line_id for line_id in lines if line_id not in hints]
-            if missing:
-                raise PipelineError(f"hints に無い行があります: {', '.join(missing)}")
-            hint_boxes = {line_id: _pixel_box(hints[line_id], size) for line_id in lines}
-            regions = dict(hint_boxes)
-            hints_used = True
-        files = _frame_files(folder)
-        if len(files) != total:
-            raise PipelineError(f"連番のコマ数 {len(files)} が props の duration_frames {total} と違います: {folder}（途中だけ描いた連番は測れません）")
-        if split_on_gaps:
-            measured, digests = _measure_runs(files, size, int(threshold), lines, on_split_read)
-            if on_split_read is not None:
-                on_split_read(len(files))
-        else:
-            measured, digests = measure_sequence(files, size, int(threshold), regions)
-        sources.append({"frames": str(folder), "line": line_id, "count": len(files), "sha256": digests})
-        for name, item in measured.items():
-            if name in measured_lines:
-                raise PipelineError(f"行 {name} が 2 つの連番に割り当てられています")
-            measured_lines[name] = item
+    return fps, size, total, lines, flashes, sequences, hints
+
+
+def _resolve_regions(line_id, lines, hints, size, split_on_gaps):
+    if split_on_gaps:
+        return None, {}, False
+    if line_id is not None:
+        return {line_id: None}, {}, False
+    if len(lines) == 1:
+        only = next(iter(lines))
+        if isinstance(hints, dict) and only in hints:      # 1 行でも hints があればその箱の中だけを見る（字以外の不透明な要素を避ける）
+            boxes = {only: _pixel_box(hints[only], size)}
+            return dict(boxes), boxes, True
+        return {only: None}, {}, False
+    if not isinstance(hints, dict):
+        raise PipelineError("1 つの連番に複数の行があるときは --hints（行ごとの箱）か --split-on-gaps（行間に空白のコマ）が要ります（または --frames DIR:行の id で行ごとに分ける）")
+    missing = [lid for lid in lines if lid not in hints]
+    if missing:
+        raise PipelineError(f"hints に無い行があります: {', '.join(missing)}")
+    boxes = {lid: _pixel_box(hints[lid], size) for lid in lines}
+    return dict(boxes), boxes, True
+
+
+def _collect_line_rows(lines, measured_lines, hint_boxes, layer, fps, size):
     rows, timeline_lines, unseen = [], [], []
     for line_id, line in lines.items():
         item = measured_lines.get(line_id)
@@ -340,13 +320,45 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
             continue
         first, last = item["frames"][0], item["frames"][-1] + 1
         box = item["box_px"]
-        gaps = [b - a - 1 for a, b in zip(item["frames"], item["frames"][1:]) if b - a > 1]
+        gaps = [b - a - 1 for a, b in zip(item["frames"][:-1], item["frames"][1:], strict=True) if b - a > 1]
         diff = {"start": first - declared[0], "end": last - declared[1]}
         rows.append({"id": line_id, "text": line["text"], "declared": declared, "measured": [first, last], "box": _norm(box, size), "box_px": box,
                      "visible_frames": len(item["frames"]), "gap_frames": sum(gaps), "diff_frames": diff, "note": _note(diff, gaps)})
         timeline_lines.append({"layer": layer, "text": line["text"], "start": first / fps, "end": last / fps,
                                "fade_in_s": 0.0, "fade_out_s": 0.0, "box": _norm(box, size), "box_px": box, "overflow": False,
                                "sung": bool(line.get("sung", True)), "exclusive": True, "lyric_id": line_id, "measured": True})
+    return rows, timeline_lines, unseen
+
+
+def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *,
+          split_on_gaps=False, on_split_read=None):
+    """(timeline, measured)。frames_args は 'DIR' / 'DIR:行の id' の list。flashes は秒の list。
+
+    on_split_read は split_on_gaps の連番で読み取り済みのコマ数を返す。呼び出し元で中止できる。
+    """
+    props = load_props(props_path)
+    fps, size, total, lines, flashes, sequences, hints = _validate_build_inputs(props, frames_args, hints_path, threshold, flashes, split_on_gaps)
+    hint_boxes, sources, measured_lines, hints_used = {}, [], {}, False
+    for folder, line_id in sequences:
+        regions, boxes, used = _resolve_regions(line_id, lines, hints, size, split_on_gaps)
+        if boxes:
+            hint_boxes = boxes
+        hints_used = hints_used or used
+        files = _frame_files(folder)
+        if len(files) != total:
+            raise PipelineError(f"連番のコマ数 {len(files)} が props の duration_frames {total} と違います: {folder}（途中だけ描いた連番は測れません）")
+        if split_on_gaps:
+            measured, digests = _measure_runs(files, size, int(threshold), lines, on_split_read)
+            if on_split_read is not None:
+                on_split_read(len(files))
+        else:
+            measured, digests = measure_sequence(files, size, int(threshold), regions)
+        sources.append({"frames": str(folder), "line": line_id, "count": len(files), "sha256": digests})
+        for name, item in measured.items():
+            if name in measured_lines:
+                raise PipelineError(f"行 {name} が 2 つの連番に割り当てられています")
+            measured_lines[name] = item
+    rows, timeline_lines, unseen = _collect_line_rows(lines, measured_lines, hint_boxes, layer, fps, size)
     beats = props.get("beats") or {}
     timeline = {
         "schema_version": "dance-timeline/0.1", "size": list(size), "fps": fps, "duration_s": total / fps,

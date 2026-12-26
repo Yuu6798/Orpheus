@@ -47,10 +47,10 @@ class Body:
         yield "UpperChest", "Chest", Z * (self.trunk - 0.218), Z * 0.052
         yield "Neck", "Chest", Z * (self.trunk - 0.218), Z * 0.058
         yield "Head", "Neck", Z * 0.058, Z * 0.212
-        for side, sign in zip(SIDES, (-1, 1)):
+        for side, sign in zip(SIDES, (-1, 1), strict=True):
             axis = X * sign
 
-            def key(name):
+            def key(name, side=side):
                 return name + "." + side
 
             yield key("Clavicle"), "UpperChest", axis * self.sternum, axis * self.collar

@@ -17,6 +17,7 @@
 効く間は、始まりから life × 1.6 秒。粒の明るさは (1 − 年齢 ÷ その粒の寿命)^0.7。
 """
 import math
+from typing import Any
 
 import numpy as np
 
@@ -28,7 +29,7 @@ except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import fx_events
 
-FORM = {"own_life": (0.5, 1.6), "fade": 0.7, "tail_width": 0.6, "tail_value": 0.4}
+FORM: dict[str, Any] = {"own_life": (0.5, 1.6), "fade": 0.7, "tail_width": 0.6, "tail_value": 0.4}
 
 
 def life(event):
@@ -60,7 +61,7 @@ def draw(table, event, f, camera, quads, gain=1.0):
         if age > own:
             continue
 
-        def where(tau):
+        def where(tau, direction=direction, speed=speed):
             travel = (1.0 - math.exp(-drag * tau)) / drag if drag > 0.0 else tau        # 抵抗が無ければ、まっすぐ進む
             p = origin + direction * speed * travel + np.array([0.0, 0.0, -0.5 * gravity * tau * tau])
             if floor is not None:

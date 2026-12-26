@@ -21,7 +21,7 @@ def _eligible(panel, assets, world, entities):
         refs = closure(assets, [key, *panel.get("refs", [])])
         seen = []
 
-        def mark(status, code, **_):
+        def mark(status, code, seen=seen, **_):
             seen.append(status)
 
         audit.character_checks(mark, world, entities, panel, primary, [assets[k] for k in refs], [])
@@ -58,14 +58,8 @@ def _target(proposal, rows, window, fixed_move):
     return demands, {}
 
 
-def _scene(panel, rows, assets, available, proposals, window, smooth, limits=None):
-    limits = limits or {}
+def _collect_scene_goals(panel, rows, proposals, window, camera, limits):
     requested = defaultdict(set)
-    locked = set()
-    camera, _ = brief.direction(panel)
-    keep_still = camera == "hold" or intent.fixed_camera(panel["intent"])
-    if keep_still:
-        camera = "hold"
     groups = []
     for row in proposals:
         demands, notes = _target(row, rows, window, camera)
@@ -81,15 +75,25 @@ def _scene(panel, rows, assets, available, proposals, window, smooth, limits=Non
             groups.append((row, demands))
             for i, field, val in demands:
                 requested[i, field].add(val)
-    goals = {}
+    goals, locked = {}, set()
     for row, demands in groups:
         if any(len(requested[i, field]) > 1 for i, field, _ in demands):
             row["defer"] = "同じカットへの指示が競合"
             locked.update(i for i, _, _ in demands)
-        else:
-            for i, field, val in demands:
-                if field == "asset":
-                    goals[i] = val
+            continue
+        for i, field, val in demands:
+            if field == "asset":
+                goals[i] = val
+    return groups, goals, locked
+
+
+def _scene(panel, rows, assets, available, proposals, window, smooth, limits=None):
+    limits = limits or {}
+    camera, _ = brief.direction(panel)
+    keep_still = camera == "hold" or intent.fixed_camera(panel["intent"])
+    if keep_still:
+        camera = "hold"
+    groups, goals, locked = _collect_scene_goals(panel, rows, proposals, window, camera, limits)
 
     def can_use(i, key):
         shot = rows[i]
@@ -120,7 +124,7 @@ def _scene(panel, rows, assets, available, proposals, window, smooth, limits=Non
             if field == "move" and shot[field] != value:
                 shot.update(move=value, direction_basis="intent", camera_reason="lyric_or_edge", intent_lock=True)
     if result is not None:
-        for i, (old, value) in enumerate(zip(before, result)):
+        for i, (old, value) in enumerate(zip(before, result, strict=True)):
             if old != value:
                 rows[i]["asset"] = value
                 if i in goals:

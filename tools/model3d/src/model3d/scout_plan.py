@@ -15,12 +15,13 @@
   狙う点を向き、傾けない（右 = 前 × (0, 0, 1)、上 = 右 × 前）。レンズ lens（mm。camera.sensor_height の縦の受光）、主点は画面の中央。
 """
 import math
+from typing import Any
 
 import numpy as np
 
 from .io import ToolError
 
-DEFAULTS = {"angles": [-90.0, -55.0, -25.0, 0.0, 25.0, 55.0, 90.0], "el": -4.0, "dist": 3.1, "lens": 35.0, "aim": "hips",
+DEFAULTS: dict[str, Any] = {"angles": [-90.0, -55.0, -25.0, 0.0, 25.0, 55.0, 90.0], "el": -4.0, "dist": 3.1, "lens": 35.0, "aim": "hips",
             "aim_floor": 0.75, "dz": 0.22, "dance": {"frame0": 1.0, "fps": 30.0},
             "camera": {"resolution": [1080, 1920], "sensor_height": 36.0}}
 

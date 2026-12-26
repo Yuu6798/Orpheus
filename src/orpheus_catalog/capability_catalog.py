@@ -6,7 +6,6 @@
 """
 from __future__ import annotations
 
-import copy
 from collections import Counter
 from typing import Any
 
@@ -273,7 +272,7 @@ def _model3d_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
                                      external_process_note=metadata.get("external_process_note") or override.get("external_process_note"))
         declared_tools = metadata.get("tool_requirements") or override.get("tool_requirements")
         if declared_tools is not None:
-            requirements["tool_requirements"] = copy.deepcopy(declared_tools)
+            requirements["tool_requirements"] = resources.clone_json(declared_tools)
         capabilities.append({
             "id": f"model3d.{name}", "kind": "operation", "domain": "model3d",
             "maturity": metadata.get("maturity", "experimental"),
@@ -340,7 +339,7 @@ def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
     capabilities.sort(key=lambda item: item["id"])
     workflows: list[dict[str, Any]] = []
     for raw in WORKFLOWS:
-        item = copy.deepcopy(dict(raw))
+        item = resources.clone_json(dict(raw))
         item["availability"] = _workflow_availability(item, by_id)
         if not resources.SOURCE_TREE:
             item["starters"] = _installed_starters(item) if item["availability"]["available"] else []

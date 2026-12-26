@@ -1,4 +1,5 @@
 """同梱デモの工程に渡す parameters の案内。ファイルや工程間の条件は実行時に調べる。"""
+from typing import Any
 
 
 def _local(properties, *, required=(), description="", **constraints):
@@ -98,7 +99,7 @@ _BACKEND = {
     },
 }
 
-INITIAL_MODEL = {
+INITIAL_MODEL: dict[str, Any] = {
     **_local({
         "backend": {"oneOf": [_FILENAME, _BACKEND],
                     "description": "生成器の設定。レシピ基準の JSON ファイルか、設定オブジェクトを渡す。"},

@@ -406,7 +406,7 @@ def _shot_records(timeline):
     from . import assets as fxassets
     from . import spec_layers
     records = []
-    for shot, sp in zip(timeline.data["shots"], timeline.specs):
+    for shot, sp in zip(timeline.data["shots"], timeline.specs, strict=True):
         if sp is None:
             records.append({"video": shot["video"]["path"], "sha256": sha256(timeline.resolve(shot["video"]["path"]))})
             continue
@@ -417,13 +417,99 @@ def _shot_records(timeline):
     return records
 
 
+def _render_timeline_session(session, timeline, shots, payload, out, size, start, length, n_frames, fps, scale,
+                             audio_path, mixed, effects, output, hooks, jobs, reuse_shots, has_faces, libraries, quiet, say, began):
+    from .. import fx
+    from . import mixdown, outputs, runs, segments, sequence_segments
+
+    data = timeline.data
+    total = data["duration_s"]
+    run = session.run
+    shutil.copyfile(timeline.path, run.dir / "fx_timeline.json")
+    run.manifest.update(
+        timeline={"file": "fx_timeline.json", "sha256": timeline.sha256,
+                  "normalized_sha256": hashlib.sha256(fxspec.canonical_json(data).encode("utf-8")).hexdigest()},
+        shots=shots, engine=runs.engine_record(fx, "fx"), libraries=libraries,
+        interval={"start": start, "duration": length, "fps": fps, "frames": n_frames},
+        output={"size": list(size), "scale": float(scale), "crf": data["output"]["crf"]},
+        look="applied" if data["look"] else "absent", faces=None, hooks=None if effects is None else effects.record,
+        variants={}, grid=None, warnings=[], **({"features": data["features"]} if "features" in data else {}))
+    run.save()
+    run.log(f"timeline start key={run.manifest['key']} shots={len(data['shots'])} start={start:g} duration={length:g} frames={n_frames} "
+            f"size={size[0]}x{size[1]}" + (f" hooks={effects.record['path']}" if effects else ""))
+    deep = output is not None and output.deep
+    drawer = None
+    if jobs not in (None, 1) or reuse_shots:
+        common = {k: payload[k] for k in ("engine", "size", "scale", "libraries")}
+        chunks, keys = sequence_segments.plan(timeline, shots, start, n_frames, {**common, "deep": deep, "hooks": payload.get("hooks")})
+        opener = ("mv_pipeline.fx.sequence_segments", "open_source",
+                  {"path": str(timeline.path), "digests": sequence_segments.digests_of(timeline), "scale": scale,
+                   "hooks": None if hooks is None else str(hooks), "start": start, "faces": has_faces, "deep": deep})
+        drawer = segments.Segments(opener, chunks, keys, size, out, f"timeline:{timeline.path.name}", jobs=jobs, reuse=reuse_shots, deep=deep,
+                                   say=lambda message: say(f"[fx timeline] {message}"))
+    ctx = Context(timeline, scale, effects) if drawer is None else None
+    audio = None if audio_path is None else {"path": audio_path, "start": data["audio"]["offset_s"] + start, "duration": n_frames / fps}
+    if mixed is not None:
+        record = mixdown.render(mixed, timeline.resolve, run.dir / "mix.wav", total)
+        audio = {"path": run.dir / "mix.wav", "start": start, "duration": n_frames / fps}
+        run.manifest["mix"] = {**{k: v for k, v in record.items() if k != "path"}, "file": "mix.wav"}
+        say(f"[fx timeline] mix {record['measured']['lufs']} LUFS / {record['measured']['true_peak_db']} dBTP")
+    meter = _meter(None if quiet else say, n_frames)
+    faces = [] if has_faces else None
+
+    def frames(current_ctx):
+        for i in range(n_frames):
+            t = fxtimeline.frame_time(i, fps, start)
+            yield current_ctx.frame(t, deep=deep)
+            if faces is not None:          # mv gate check の faces（[{start, end, box, role, estimated}]、box は画面の正規化座標）
+                faces.extend(sequence_segments.face_rows(current_ctx, t, fps))
+            meter(i + 1)
+
+    try:
+        stream = frames(ctx) if drawer is None else segments.metered(drawer.frames(), meter)
+        item, _ = outputs.write(run, "timeline", stream, size, fps, data["output"]["crf"], n_frames, audio, output)
+    finally:
+        if ctx is not None:
+            ctx.close()
+    _finalize_timeline_run(session, run, timeline, item, ctx, drawer, faces, size, start, length, n_frames, say, began)
+
+
+def _finalize_timeline_run(session, run, timeline, item, ctx, drawer, faces, size, start, length, n_frames, say, began):
+    checks = item["checks"]
+    warnings = [] if ctx is None else list(ctx.warnings)
+    if drawer is not None:
+        warnings = [*timeline.warnings, *drawer.warnings]
+        run.manifest["segments"] = drawer.report
+        if faces is not None:
+            faces = [row for rows in drawer.extra for row in rows]
+    warnings += [f"mix: {w}" for w in run.manifest.get("mix", {}).get("warnings", [])]
+    record = timeline_record(timeline, size, start, length, n_frames)
+    if faces is not None:
+        (run.dir / "faces.json").write_text(json.dumps(faces, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        run.manifest["faces"] = "faces.json"
+    (run.dir / "timeline.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    run.manifest["warnings"] = warnings
+    for warning in warnings:
+        run.log(f"warning: {warning}")
+    run.manifest["variants"]["timeline"] = {**item, "timeline_json": "timeline.json"}
+    run.save()
+    run.log(f"timeline: {checks['frames']} frames technical_pass={checks['pass']} {checks['failures']}")
+    say(f"[fx timeline] {checks['frames']} フレーム（{item['render_seconds']:.1f} 秒）technical_pass={checks['pass']}")
+    if not checks["pass"]:
+        message = f"技術検査に失敗しました（{json.dumps(checks['failures'], ensure_ascii=False)[:800]}）。詳細: {run.dir / 'manifest.json'}"
+        run.finish(False, message)
+        raise PipelineError(message)
+    session.succeed()
+    run.log(f"timeline done in {time.monotonic() - began:.1f}s")
+
+
 def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False, progress=None, quiet=False, hooks=None, *,
                jobs=1, reuse_shots=False, encoding=None):
     """timeline.mp4 と timeline.json を run として出す（fx の run と同じ記録・再利用・構造検査）。hooks は演出の hooks のパス
     （fx/hooks.py。明示したときだけ実行する。sha256 が key と manifest に入る）。
     jobs・reuse_shots は segments.py（どちらも画素は変わらない）、encoding は書き出しの形式（encode_formats。書いたものだけ output より優先）。"""
-    from .. import encode_formats, fx
-    from . import mixdown, outputs, render, runs, segments, sequence_segments
+    from .. import encode_formats
+    from . import mixdown, render, runs
     from .codeprint import drawing
     from .hooks import Hooks
 
@@ -461,7 +547,7 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
         raise PipelineError("fx timeline: features の検証後に元音源が変わりました")
     key = runs.content_key_for("timeline", payload)
     out = (Path(out) if out else timeline.base_dir / "fx_runs").resolve()
-    has_faces = any((sp.data["faces"] if sp is not None else shot["faces"]) for shot, sp in zip(data["shots"], timeline.specs))
+    has_faces = any((sp.data["faces"] if sp is not None else shot["faces"]) for shot, sp in zip(data["shots"], timeline.specs, strict=True))
 
     def has_record(run_dir, manifest):
         """再利用は、timeline.json（と、顔の枠を書いた run なら faces.json）が残っているときだけ。"""
@@ -470,80 +556,10 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
     with runs.Session(out, key, "timeline", "render.log", say=say, tag="[fx timeline]", force=force, accept_reuse=has_record) as session:
         if session.reused:
             return _summary(session.reused_dir, session.reused, reused=True)
+        _render_timeline_session(
+            session, timeline, shots, payload, out, size, start, length, n_frames, fps, scale,
+            audio_path, mixed, effects, output, hooks, jobs, reuse_shots, has_faces, libraries, quiet, say, began)
         run = session.run
-        shutil.copyfile(timeline.path, run.dir / "fx_timeline.json")
-        run.manifest.update(
-            timeline={"file": "fx_timeline.json", "sha256": timeline.sha256,
-                      "normalized_sha256": hashlib.sha256(fxspec.canonical_json(data).encode("utf-8")).hexdigest()},
-            shots=shots, engine=runs.engine_record(fx, "fx"), libraries=libraries,
-            interval={"start": start, "duration": length, "fps": fps, "frames": n_frames},
-            output={"size": list(size), "scale": float(scale), "crf": data["output"]["crf"]},
-            look="applied" if data["look"] else "absent", faces=None, hooks=None if effects is None else effects.record,
-            variants={}, grid=None, warnings=[], **({"features": data["features"]} if "features" in data else {}))
-        run.save()
-        run.log(f"timeline start key={key} shots={len(data['shots'])} start={start:g} duration={length:g} frames={n_frames} "
-                f"size={size[0]}x{size[1]}" + (f" hooks={effects.record['path']}" if effects else ""))
-        deep = output is not None and output.deep
-        drawer = None
-        if jobs not in (None, 1) or reuse_shots:
-            common = {k: payload[k] for k in ("engine", "size", "scale", "libraries")}
-            chunks, keys = sequence_segments.plan(timeline, shots, start, n_frames, {**common, "deep": deep, "hooks": payload.get("hooks")})
-            opener = ("mv_pipeline.fx.sequence_segments", "open_source",
-                      {"path": str(timeline.path), "digests": sequence_segments.digests_of(timeline), "scale": scale,
-                       "hooks": None if hooks is None else str(hooks), "start": start, "faces": has_faces, "deep": deep})
-            drawer = segments.Segments(opener, chunks, keys, size, out, f"timeline:{timeline.path.name}", jobs=jobs, reuse=reuse_shots, deep=deep,
-                                       say=lambda message: say(f"[fx timeline] {message}"))
-        ctx = Context(timeline, scale, effects) if drawer is None else None
-        audio = None if audio_path is None else {"path": audio_path, "start": data["audio"]["offset_s"] + start, "duration": n_frames / fps}
-        if mixed is not None:
-            record = mixdown.render(mixed, timeline.resolve, run.dir / "mix.wav", total)
-            audio = {"path": run.dir / "mix.wav", "start": start, "duration": n_frames / fps}
-            run.manifest["mix"] = {**{k: v for k, v in record.items() if k != "path"}, "file": "mix.wav"}
-            say(f"[fx timeline] mix {record['measured']['lufs']} LUFS / {record['measured']['true_peak_db']} dBTP")
-        meter = _meter(None if quiet else say, n_frames)
-
-        faces = [] if has_faces else None
-
-        def frames(ctx):
-            for i in range(n_frames):
-                t = fxtimeline.frame_time(i, fps, start)
-                yield ctx.frame(t, deep=deep)
-                if faces is not None:          # mv gate check の faces（[{start, end, box, role, estimated}]、box は画面の正規化座標）
-                    faces.extend(sequence_segments.face_rows(ctx, t, fps))
-                meter(i + 1)
-
-        try:
-            stream = frames(ctx) if drawer is None else segments.metered(drawer.frames(), meter)
-            item, _ = outputs.write(run, "timeline", stream, size, fps, data["output"]["crf"], n_frames, audio, output)
-        finally:
-            if ctx is not None:
-                ctx.close()
-        checks = item["checks"]
-        warnings = [] if ctx is None else list(ctx.warnings)
-        if drawer is not None:
-            warnings = [*timeline.warnings, *drawer.warnings]
-            run.manifest["segments"] = drawer.report
-            if faces is not None:
-                faces = [row for rows in drawer.extra for row in rows]
-        warnings += [f"mix: {w}" for w in run.manifest.get("mix", {}).get("warnings", [])]
-        record = timeline_record(timeline, size, start, length, n_frames)
-        if faces is not None:
-            (run.dir / "faces.json").write_text(json.dumps(faces, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-            run.manifest["faces"] = "faces.json"
-        (run.dir / "timeline.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        run.manifest["warnings"] = warnings
-        for warning in warnings:
-            run.log(f"warning: {warning}")
-        run.manifest["variants"]["timeline"] = {**item, "timeline_json": "timeline.json"}
-        run.save()
-        run.log(f"timeline: {checks['frames']} frames technical_pass={checks['pass']} {checks['failures']}")
-        say(f"[fx timeline] {checks['frames']} フレーム（{item['render_seconds']:.1f} 秒）technical_pass={checks['pass']}")
-        if not checks["pass"]:
-            message = f"技術検査に失敗しました（{json.dumps(checks['failures'], ensure_ascii=False)[:800]}）。詳細: {run.dir / 'manifest.json'}"
-            run.finish(False, message)
-            raise PipelineError(message)
-        session.succeed()
-        run.log(f"timeline done in {time.monotonic() - began:.1f}s")
     summary = _summary(run.dir, run.manifest, reused=False)
     summary["seconds"] = round(time.monotonic() - began, 1)
     return summary

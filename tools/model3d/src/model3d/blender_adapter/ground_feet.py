@@ -115,6 +115,66 @@ def rendered(ob, view_layers):
     return any(walk(vl.layer_collection) for vl in view_layers if vl.use)
 
 
+def _select_foot_picks(bpy, sc, arm, names, a):
+    picks = {}
+    if a.foot_object:
+        for name in a.foot_object:
+            o = bpy.data.objects.get(name)
+            if o is None or o.type != "MESH":
+                raise SystemExit(f"足のメッシュがありません: {name}")
+            picks[name] = None
+        return picks, "foot_objects"
+    feet, bones = {names + n for n in FEET}, set(arm.data.bones.keys())
+    for o in rig_names.meshes_of(bpy.data.objects, arm, a.armature):
+        if not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（当たりの写し、コレクションで隠した衣装など）は選ばない
+            continue
+        if o.parent == arm and o.parent_type == "BONE" and o.parent_bone in feet:
+            picks[o.name] = None
+            continue
+        groups = {g.index: g.name for g in o.vertex_groups if g.name in bones}   # 骨の名前の重みだけを見る
+        foot_groups = {i for i, n in groups.items() if n in feet}
+        if not foot_groups:
+            continue
+        chosen_vertices = []
+        for v in o.data.vertices:
+            best, which = 0.0, -1
+            for g in v.groups:
+                if g.group in groups and g.weight > best:
+                    best, which = g.weight, g.group
+            if which in foot_groups:
+                chosen_vertices.append(v.index)
+        if chosen_vertices:
+            picks[o.name] = np.array(chosen_vertices)
+    if not picks:
+        raise SystemExit("足の骨（" + "・".join(FEET) + "）の重みがいちばん大きい頂点がありません。"
+                         "--foot-object で足のメッシュを選んでください")
+    return picks, "bone_weights"
+
+
+def _pause_extra_modifiers(bpy, sc, picks, first_frame):
+    original_view = {(o.name, m.name): m.show_viewport for o in bpy.data.objects if o.type == "MESH" for m in o.modifiers}
+    for o in bpy.data.objects:                       # 測らないメッシュは変形を止めて速くする（保存の前に戻す）
+        if o.type == "MESH" and o.name not in picks:
+            for m in o.modifiers:
+                m.show_viewport = False
+    sc.frame_set(first_frame)
+    dg = bpy.context.evaluated_depsgraph_get()
+    modifiers_off = []
+    for name, index in picks.items():                # 番号で選んだ頂点は、頂点の数を変えるモディファイアを止めて測る
+        o = bpy.data.objects[name]
+        if index is None:
+            continue
+        ev = o.evaluated_get(dg)
+        count = len(ev.to_mesh().vertices)
+        ev.to_mesh_clear()
+        if count != len(o.data.vertices):
+            for m in o.modifiers:
+                if m.type != "ARMATURE" and m.show_viewport:
+                    m.show_viewport = False
+                    modifiers_off.append([name, m.name])
+    return original_view, modifiers_off
+
+
 def main(argv=None):
     import bpy  # Blender の中でだけ使える
     from mathutils import Vector
@@ -142,60 +202,8 @@ def main(argv=None):
                                     a.first_points_frame)
     stance = stance_all[mapping].max(1) > CONTACT
 
-    # 足の点を選ぶ（名前 → 頂点の番号。None は全頂点）
-    picks, modifiers_off = {}, []
-    if a.foot_object:
-        for name in a.foot_object:
-            o = bpy.data.objects.get(name)
-            if o is None or o.type != "MESH":
-                raise SystemExit(f"足のメッシュがありません: {name}")
-            picks[name] = None
-        chosen = "foot_objects"
-    else:
-        feet, bones = {names + n for n in FEET}, set(arm.data.bones.keys())
-        for o in rig_names.meshes_of(bpy.data.objects, arm, a.armature):
-            if not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（当たりの写し、コレクションで隠した衣装など）は選ばない
-                continue
-            if o.parent == arm and o.parent_type == "BONE" and o.parent_bone in feet:
-                picks[o.name] = None
-                continue
-            groups = {g.index: g.name for g in o.vertex_groups if g.name in bones}   # 骨の名前の重みだけを見る
-            foot_groups = {i for i, n in groups.items() if n in feet}
-            if not foot_groups:
-                continue
-            chosen_vertices = []
-            for v in o.data.vertices:
-                best, which = 0.0, -1
-                for g in v.groups:
-                    if g.group in groups and g.weight > best:
-                        best, which = g.weight, g.group
-                if which in foot_groups:
-                    chosen_vertices.append(v.index)
-            if chosen_vertices:
-                picks[o.name] = np.array(chosen_vertices)
-        if not picks:
-            raise SystemExit("足の骨（" + "・".join(FEET) + "）の重みがいちばん大きい頂点がありません。"
-                             "--foot-object で足のメッシュを選んでください")
-        chosen = "bone_weights"
-    original_view = {(o.name, m.name): m.show_viewport for o in bpy.data.objects if o.type == "MESH" for m in o.modifiers}
-    for o in bpy.data.objects:                       # 測らないメッシュは変形を止めて速くする（保存の前に戻す）
-        if o.type == "MESH" and o.name not in picks:
-            for m in o.modifiers:
-                m.show_viewport = False
-    sc.frame_set(blend_frames[0])
-    dg = bpy.context.evaluated_depsgraph_get()
-    for name, index in picks.items():                # 番号で選んだ頂点は、頂点の数を変えるモディファイアを止めて測る
-        o = bpy.data.objects[name]
-        if index is None:
-            continue
-        ev = o.evaluated_get(dg)
-        count = len(ev.to_mesh().vertices)
-        ev.to_mesh_clear()
-        if count != len(o.data.vertices):
-            for m in o.modifiers:
-                if m.type != "ARMATURE" and m.show_viewport:
-                    m.show_viewport = False
-                    modifiers_off.append([name, m.name])
+    picks, chosen = _select_foot_picks(bpy, sc, arm, names, a)
+    original_view, modifiers_off = _pause_extra_modifiers(bpy, sc, picks, blend_frames[0])
 
     def lowest_now():
         dg = bpy.context.evaluated_depsgraph_get()

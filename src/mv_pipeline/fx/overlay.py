@@ -439,6 +439,42 @@ def _transparent(active, shape):
     return (np.concatenate([color / 255.0, alpha], -1) * np.float32(65535.0) + np.float32(0.5)).astype(np.uint16)
 
 
+def _compose_simple_frame(sources, under, index):
+    image = under
+    for source in sources:
+        assert source is not None  # plain() excludes still images.
+        rgba = next(source)
+        if rgba is None:
+            continue
+        if rgba.shape[:2] != under.shape[:2]:
+            raise PipelineError(f"コマ {index} の寸法が違います: {rgba.shape[1]}x{rgba.shape[0]}（期待 {under.shape[1]}x{under.shape[0]}）")
+        image = composite(image, rgba)
+    # 全レイヤーが透明でも、次のコマと土台の配列を共有しない。
+    return image.copy() if image is under else image
+
+
+def _compose_styled_frame(layers, sources, prepared, under, index, fps, scale, clear):
+    active = []
+    for i, (layer, source) in enumerate(zip(layers, sources, strict=True)):
+        rgba = None if source is None else next(source)
+        if rgba is not None and rgba.shape[:2] != under.shape[:2]:
+            raise PipelineError(f"コマ {index} の寸法が違います: {rgba.shape[1]}x{rgba.shape[0]}（期待 {under.shape[1]}x{under.shape[0]}）")
+        opacity = opacity_at(layer, index, fps)
+        if opacity <= 0:
+            continue
+        item = prepared[i] if source is None else (None if rgba is None else prepare_layer(rgba, layer["options"], scale))
+        if item is not None:
+            active.append((item, opacity))
+    if clear:
+        return _transparent(active, under.shape)
+    if not active:
+        return under
+    image = under.astype(np.float32)
+    for item, opacity in active:
+        image = apply_prepared(image, item, opacity, inplace=True)
+    return np.clip(image + 0.5, 0, 255).astype(np.uint8)
+
+
 def frames(base, layers, n_frames, progress=None, first=0):
     """合成したコマを first コマ目から順に返す（n_frames は全体のコマ数）。仕上げ・不透明度・premultiplied・画像のレイヤーが無ければ 0.1 と同じ式で、
     あれば表示用の値の float で全部のレイヤーを重ねてから 1 回だけ四捨五入する。
@@ -461,42 +497,9 @@ def frames(base, layers, n_frames, progress=None, first=0):
     try:
         for index, under in enumerate(under_frames, first):
             if simple:
-                image = under
-                for source in sources:
-                    assert source is not None  # plain() excludes still images.
-                    rgba = next(source)
-                    if rgba is None:
-                        continue
-                    if rgba.shape[:2] != under.shape[:2]:
-                        raise PipelineError(f"コマ {index} の寸法が違います: {rgba.shape[1]}x{rgba.shape[0]}（期待 {under.shape[1]}x{under.shape[0]}）")
-                    image = composite(image, rgba)
-                # 全レイヤーが透明でも、次のコマと土台の配列を共有しない。
-                yield image.copy() if image is under else image
+                yield _compose_simple_frame(sources, under, index)
             else:
-                active = []
-                for i, (layer, source) in enumerate(zip(layers, sources)):
-                    rgba = None if source is None else next(source)
-                    if rgba is not None and rgba.shape[:2] != under.shape[:2]:
-                        raise PipelineError(f"コマ {index} の寸法が違います: {rgba.shape[1]}x{rgba.shape[0]}（期待 {under.shape[1]}x{under.shape[0]}）")
-                    opacity = opacity_at(layer, index, fps)
-                    if opacity <= 0:
-                        continue
-                    if source is None:
-                        if prepared[i] is not None:
-                            active.append((prepared[i], opacity))
-                    elif rgba is not None:
-                        item = prepare_layer(rgba, layer["options"], scale)
-                        if item is not None:
-                            active.append((item, opacity))
-                if clear:
-                    yield _transparent(active, under.shape)
-                elif not active:
-                    yield under
-                else:
-                    image = under.astype(np.float32)
-                    for item, opacity in active:
-                        image = apply_prepared(image, item, opacity, inplace=True)
-                    yield np.clip(image + 0.5, 0, 255).astype(np.uint8)
+                yield _compose_styled_frame(layers, sources, prepared, under, index, fps, scale, clear)
             if progress:
                 progress(index + 1)
     finally:   # 途中で止まっても、各レイヤーの ffmpeg を閉じる

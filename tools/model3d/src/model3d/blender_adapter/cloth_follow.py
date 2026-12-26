@@ -82,17 +82,7 @@ def selected_vertices(obj, include_groups, exclude_groups):
     return selected
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Vector, kdtree
-    from mathutils.bvhtree import BVHTree
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        s = {**DEFAULTS, **json.load(stream)}
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+def _load_follow_scene(bpy, s):
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE" and (not s["armature"] or obj.name == s["armature"])]
     if not armatures:
         raise SystemExit(f"アーマチュアがありません{'（' + s['armature'] + '）' if s['armature'] else ''}")
@@ -108,15 +98,10 @@ def main(argv=None):
         raise SystemExit(problem)
     if s["axis_bone"] not in armature.data.bones:
         raise SystemExit(f"{armature.name} に縦の軸の骨 {s['axis_bone']} がありません（axis_bone）")
-    include_groups, exclude_groups = s.get("include_groups", []), s.get("exclude_groups", [])
-    masked = bool(include_groups or exclude_groups)
-    selected = selected_vertices(follower, include_groups, exclude_groups)
-    saved = armature.data.pose_position
-    armature.data.pose_position = "REST"
-    bpy.context.view_layer.update()
-    bones = {b.name for b in armature.data.bones}
-    axis = armature.matrix_world @ armature.data.bones[s["axis_bone"]].head_local
+    return armature, scene, follower, leader
 
+
+def _build_outer_kdtree(leader, axis, layer_gap, Vector, BVHTree, kdtree):
     # 下の布の、いちばん外の面の頂点
     lco = [leader.matrix_world @ v.co for v in leader.data.vertices]
     leader.data.calc_loop_triangles()
@@ -128,7 +113,7 @@ def main(argv=None):
         if d.length < 1e-4:
             continue
         d.normalize()
-        hit = tree.ray_cast(p + d * 0.0003, d, s["layer_gap"])
+        hit = tree.ray_cast(p + d * 0.0003, d, layer_gap)
         if hit[0] is None:
             outer.append(i)
     if not outer:
@@ -137,7 +122,10 @@ def main(argv=None):
     for i in outer:
         kd.insert(lco[i], i)
     kd.balance()
+    return kd, len(outer)
 
+
+def _plan_and_apply_follow_weights(follower, leader, selected, kd, bones, s, masked):
     leader_groups = {g.index: g.name for g in leader.vertex_groups if g.name in bones}
     plan, far, over_limit, most_dropped = [], 0.0, 0, 0.0
     for v in selected:
@@ -180,11 +168,38 @@ def main(argv=None):
             follower.vertex_groups[name].add([i], value, "REPLACE")
             if value > 0.01:
                 after[name] = after.get(name, 0) + 1
+    return plan, far, over_limit, most_dropped, before, after
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Vector, kdtree
+    from mathutils.bvhtree import BVHTree
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        s = {**DEFAULTS, **json.load(stream)}
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    armature, scene, follower, leader = _load_follow_scene(bpy, s)
+    include_groups, exclude_groups = s.get("include_groups", []), s.get("exclude_groups", [])
+    masked = bool(include_groups or exclude_groups)
+    selected = selected_vertices(follower, include_groups, exclude_groups)
+    saved = armature.data.pose_position
+    armature.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    bones = {b.name for b in armature.data.bones}
+    axis = armature.matrix_world @ armature.data.bones[s["axis_bone"]].head_local
+    kd, outer_count = _build_outer_kdtree(leader, axis, s["layer_gap"], Vector, BVHTree, kdtree)
+    plan, far, over_limit, most_dropped, before, after = _plan_and_apply_follow_weights(
+        follower, leader, selected, kd, bones, s, masked
+    )
     armature.data.pose_position = saved
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out_blend), copy=True, compress=True)
     report = {"schema_version": "model3d-cloth-follow/0.1", "blender": bpy.app.version_string, "scene": scene.name, "armature": armature.name,
               "follower": follower.name, "leader": leader.name, "follower_verts": len(follower.data.vertices), "reweighted": len(plan),
-              "leader_outer_verts": len(outer), "farthest_neighbour_mm": round(far * 1000, 1), "verts_cut_to_max_influences": over_limit,
+              "leader_outer_verts": outer_count, "farthest_neighbour_mm": round(far * 1000, 1), "verts_cut_to_max_influences": over_limit,
               "largest_weight_share_cut": round(most_dropped, 3), "bones_before": dict(sorted(before.items(), key=lambda kv: -kv[1])),
               "bones_after": dict(sorted(after.items(), key=lambda kv: -kv[1])), "settings": s}
     if masked:

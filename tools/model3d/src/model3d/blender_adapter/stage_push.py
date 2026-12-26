@@ -2,6 +2,8 @@
 
 stage_render から分けた（計算と挙動は同じ）。名前は stage_render からも読める。
 """
+from typing import Any
+
 import numpy as np
 
 PUSH_RAYS = ((1, 0.13, 0.07), (-0.11, 1, 0.05), (0.06, -0.09, 1), (-1, -0.08, -0.12), (0.1, -1, -0.07))   # 中か外かを調べる光線
@@ -405,6 +407,7 @@ class PushTarget:
 
     def write(self, rest):
         """組の頂点の、骨で動かす前の差 rest をシェイプキーに書き、効かせる。"""
+        assert self.key is not None
         kco = self.basis.copy()
         kco[self.idx] += rest
         self.key.data.foreach_set("co", kco.ravel())
@@ -555,7 +558,7 @@ def make_pushes(bpy, specs, unit):
                 raise SystemExit(f"push[{n}] の当たりのメッシュがありません: {name}")
             colliders.append(ob)
         synced = [s for c in colliders for s in sync_to_render(c)]   # 測る形を描く形にそろえる
-        chosen = {}                                      # 名前 → [物体, 名指しか]。同じ押し出しの中の重なりは 1 つにまとめる
+        chosen: dict[str, tuple[Any, bool]] = {}         # 名前 → (物体, 名指しか)。同じ押し出しの中の重なりは 1 つにまとめる
         for name in spec["meshes"]:
             ob = bpy.data.objects.get(name)
             if ob is None or ob.type != "MESH":
@@ -565,9 +568,9 @@ def make_pushes(bpy, specs, unit):
                 objects += [(o, False) for o in bpy.data.objects if o.type == "MESH" and o.get("model3d_outline") == name]
             for o, named in objects:
                 if o.name in chosen:
-                    chosen[o.name][1] = chosen[o.name][1] or named
+                    chosen[o.name] = (o, chosen[o.name][1] or named)
                 else:
-                    chosen[o.name] = [o, named]
+                    chosen[o.name] = (o, named)
         targets, skipped, separated = [], [], []
         for o, named in chosen.values():
             synced += sync_to_render(o)

@@ -198,21 +198,7 @@ def at_fresh(line, fresh, s):
             "glow_gain": value("glow_gain"), "core_width": max(1, int(round(value("core_width") * s)))}
 
 
-@register("render.panels", inputs=("frames", "frames_b", "frames_c"), outputs=("frames", "report"), cacheable=False,
-          capability={**execution.LOCAL, **parameters(finish_parameters.PANELS)},
-          summary="コマ割り: 描いたコマ（frames の model3d-frames/0.1 か、frames_dir と range の T）の決めた区間（panels）で、"
-                  "同じ T の別のカメラのコマ（frames_b・frames_c の一覧か、frames_b_dir・frames_c_dir のフォルダ）と上下に割って、別のフォルダへ書く。"
-                  "段（bands）ごとに、どのカメラのコマを上下にどれだけずらして入れるか。境（borders）は折れ線（左右の端の高さ・折れの数・"
-                  "折れの量・種。同じ種なら同じ折れ線）。境の線（line）は色のにじみと芯で、割れた最初のコマで太く明るく、settle コマで落ち着く。"
-                  "大きさは基準の高さ（reference_height。既定 1 で、画面の高さの比）での数。別のカメラのコマが無い T は、割らずに主のコマを"
-                  "そのまま写して報告に書く。区間の外のコマもそのまま写す。透けた画素のあるコマは止める。frames は書いたコマの一覧"
-                  "（model3d-frames/0.1。render.assemble・mv dance finish の入力になる）。コマのフォルダは隠れた入力なので再利用しない（毎回実行）")
-def render_panels(inputs, parameters, outputs, context):
-    import numpy as np
-    from PIL import Image
-
-    from .. import panels as P
-    operation = "render.panels"
+def _prepare_panels_request(inputs, parameters, outputs, context, operation):
     unknown = set(parameters) - PANEL_PARAMETERS
     if unknown:
         raise ToolError(f"{operation} の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(PANEL_PARAMETERS)}）")
@@ -255,6 +241,26 @@ def render_panels(inputs, parameters, outputs, context):
     missing = [T for T, _f, file, _h in frames if not file.is_file()]
     if missing:
         raise ToolError(f"{operation}: 主のコマがありません（{len(missing)} コマ。最初の T: {missing[:10]}）: {source_dir}")
+    return source_dir, frames, fps, reference, settings, line, others, other_dirs, out_dir
+
+
+@register("render.panels", inputs=("frames", "frames_b", "frames_c"), outputs=("frames", "report"), cacheable=False,
+          capability={**execution.LOCAL, **parameters(finish_parameters.PANELS)},
+          summary="コマ割り: 描いたコマ（frames の model3d-frames/0.1 か、frames_dir と range の T）の決めた区間（panels）で、"
+                  "同じ T の別のカメラのコマ（frames_b・frames_c の一覧か、frames_b_dir・frames_c_dir のフォルダ）と上下に割って、別のフォルダへ書く。"
+                  "段（bands）ごとに、どのカメラのコマを上下にどれだけずらして入れるか。境（borders）は折れ線（左右の端の高さ・折れの数・"
+                  "折れの量・種。同じ種なら同じ折れ線）。境の線（line）は色のにじみと芯で、割れた最初のコマで太く明るく、settle コマで落ち着く。"
+                  "大きさは基準の高さ（reference_height。既定 1 で、画面の高さの比）での数。別のカメラのコマが無い T は、割らずに主のコマを"
+                  "そのまま写して報告に書く。区間の外のコマもそのまま写す。透けた画素のあるコマは止める。frames は書いたコマの一覧"
+                  "（model3d-frames/0.1。render.assemble・mv dance finish の入力になる）。コマのフォルダは隠れた入力なので再利用しない（毎回実行）")
+def render_panels(inputs, parameters, outputs, context):
+    import numpy as np
+    from PIL import Image
+
+    from .. import panels as P
+    operation = "render.panels"
+    source_dir, frames, fps, reference, settings, line, others, other_dirs, out_dir = _prepare_panels_request(
+        inputs, parameters, outputs, context, operation)
     with Image.open(frames[0][2]) as image:
         W, H = image.size
     s = H / reference
@@ -314,7 +320,7 @@ def render_panels(inputs, parameters, outputs, context):
                          for name, d in other_dirs.items()},
               "out_dir": str(Path(out_dir).resolve()), "resolution": [W, H], "fps": fps, "reference_height": reference, "scale": s,
               "panels": [{"range": p["range"], "bands": [{"source": b["source"], "shift_px": b["shift"] * s} for b in p["bands"]],
-                          "borders": [{**b, "points": [list(q) for q in points]} for b, points in zip(p["borders"], p["lines"])],
+                          "borders": [{**b, "points": [list(q) for q in points]} for b, points in zip(p["borders"], p["lines"], strict=True)],
                           "split": split[i], "skipped": [row["T"] for row in skipped if row["panel"] == i]}
                          for i, p in enumerate(settings)],
               "line": ({k: (list(v) if isinstance(v, tuple) else v) for k, v in line.items()} if line is not None else None),

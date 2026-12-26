@@ -80,6 +80,133 @@ def _section(parameters, key, allowed):
     return section
 
 
+def _camera_settings(parameters):
+    camera = _section(parameters, "camera", CAMERA_KEYS)
+    if not camera:
+        return None
+    out = {}
+    if "sensor_height" in camera:
+        out["sensor_height"] = float(number(camera, "sensor_height", minimum=0, exclusive=True))
+    if "clip" in camera:
+        clip = camera["clip"]
+        if (not isinstance(clip, list) or len(clip) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in clip)
+                or not 0 < clip[0] < clip[1]):
+            raise ToolError(f"camera.clip は [近い, 遠い]（0 < 近い < 遠い。m）にしてください: {clip!r}")
+        out["clip"] = [float(v) for v in clip]
+    return out
+
+
+def _motion_blur_settings(parameters):
+    blur = _section(parameters, "motion_blur", BLUR_KEYS)
+    if not blur:
+        return None
+    out = {}
+    if "shutter" in blur:
+        out["shutter"] = float(number(blur, "shutter", minimum=0))
+    if "steps" in blur:
+        out["steps"] = number(blur, "steps", minimum=1, integer=True)
+    if "off" in blur:
+        out["off"] = _frames(blur["off"], "motion_blur.off")
+    return out
+
+
+def _shadow_settings(parameters):
+    shadow = _section(parameters, "shadow", SHADOW_KEYS)
+    if not shadow:
+        return None
+    from ..blender_adapter.show_render import SHADOW_POOL_SIZES
+    out = {}
+    if "pool_size" in shadow:
+        if shadow["pool_size"] not in SHADOW_POOL_SIZES or isinstance(shadow["pool_size"], bool):
+            raise ToolError(f"shadow.pool_size は影の領域の大きさ（MB）{list(SHADOW_POOL_SIZES)} のどれかにしてください: "
+                            f"{shadow['pool_size']!r}")
+        out["pool_size"] = int(shadow["pool_size"])
+    if "resolution_scale" in shadow:
+        scale = float(number(shadow, "resolution_scale", minimum=0, exclusive=True))
+        if scale > 1:
+            raise ToolError(f"shadow.resolution_scale は 0 より大きく 1 以下にしてください: {scale!r}")
+        out["resolution_scale"] = scale
+    if "overflow" in shadow:
+        if shadow["overflow"] not in OVERFLOW:
+            raise ToolError(f"shadow.overflow は {OVERFLOW} のどれかにしてください（fail: あふれたら失敗、warn: 報告に書くだけ）: "
+                            f"{shadow['overflow']!r}")
+        out["overflow"] = shadow["overflow"]
+    return out
+
+
+def _volumetric_settings(parameters):
+    volumetric = _section(parameters, "volumetric", VOLUMETRIC_KEYS)
+    if not volumetric:
+        return None
+    from ..blender_adapter.show_render import VOLUMETRIC_TILES
+    out = {}
+    if "tile_size" in volumetric:
+        if isinstance(volumetric["tile_size"], bool) or volumetric["tile_size"] not in VOLUMETRIC_TILES:
+            raise ToolError(f"volumetric.tile_size は霧の升の大きさ（画素）{list(VOLUMETRIC_TILES)} のどれかにしてください: "
+                            f"{volumetric['tile_size']!r}")
+        out["tile_size"] = int(volumetric["tile_size"])
+    for key, high in (("samples", 256), ("shadow_samples", 128)):
+        if key in volumetric:
+            value = number(volumetric, key, minimum=1, integer=True)
+            if value > high:
+                raise ToolError(f"volumetric.{key} は 1〜{high} にしてください: {value!r}")
+            out[key] = value
+    for key in ("start", "end"):
+        if key in volumetric:
+            out[key] = float(number(volumetric, key, minimum=0, exclusive=True))
+    if "start" in out and "end" in out and out["start"] >= out["end"]:
+        raise ToolError(f"volumetric.start は end より小さくしてください: {out['start']!r} ≥ {out['end']!r}")
+    if "shadows" in volumetric:
+        out["shadows"] = _flag(volumetric["shadows"], "volumetric.shadows")
+    return out
+
+
+def _lights_settings(lights):
+    if not isinstance(lights, dict):
+        raise ToolError(f"lights は {{光の物体の名前: {{energy, base, color}}}} にしてください: {lights!r}")
+    out = {}
+    for name, spec in lights.items():
+        if not isinstance(spec, dict) or not ({"energy", "color"} & set(spec)):
+            raise ToolError(f"lights.{name} は {{energy: 値の名前, base: W, color: 値の名前}}（energy か color は要る）にしてください")
+        unknown = set(spec) - LIGHT_KEYS
+        if unknown:
+            raise ToolError(f"lights.{name} の知らない鍵: {sorted(unknown)}（使えるのは {sorted(LIGHT_KEYS)}）")
+        entry = {}
+        for key in ("energy", "color"):
+            if key in spec:
+                if not isinstance(spec[key], str) or not spec[key]:
+                    raise ToolError(f"lights.{name}.{key} は光のトラックの値の名前にしてください: {spec[key]!r}")
+                entry[key] = spec[key]
+        if "base" in spec:
+            entry["base"] = float(number(spec, "base", minimum=0))
+        out[name] = entry
+    return out
+
+
+def _bloom_settings(parameters):
+    bloom = _section(parameters, "bloom", BLOOM_KEYS)
+    out = {}
+    if "quality" in bloom:
+        if bloom["quality"] not in QUALITY:
+            raise ToolError(f"bloom.quality は {QUALITY} のどれかにしてください: {bloom['quality']!r}")
+        out["quality"] = bloom["quality"]
+    if "clamp" in bloom:
+        out["clamp"] = _flag(bloom["clamp"], "bloom.clamp")
+    for key in ("threshold",):
+        if key in bloom:
+            out[key] = float(number(bloom, key))
+    for key in ("maximum", "strength"):
+        if key in bloom:
+            out[key] = float(number(bloom, key, minimum=0))
+    for key in ("smoothness", "size"):
+        if key in bloom:
+            value = float(number(bloom, key, minimum=0))
+            if value > 1:
+                raise ToolError(f"bloom.{key} は 0〜1 にしてください: {value!r}")
+            out[key] = value
+    return out
+
+
 def _show_settings(parameters, recipe_dir=None):
     """render.show の設定を確かめる。省いたものは書かない（Blender の側の既定で埋める）。"""
     s = output_settings.read(parameters)
@@ -97,94 +224,23 @@ def _show_settings(parameters, recipe_dir=None):
         if not isinstance(parameters["view_transform"], str) or not parameters["view_transform"]:
             raise ToolError(f"view_transform は色の変換の名前にしてください: {parameters['view_transform']!r}")
         s["view_transform"] = parameters["view_transform"]
-    camera = _section(parameters, "camera", CAMERA_KEYS)
-    if camera:
-        s["camera"] = {}
-        if "sensor_height" in camera:
-            s["camera"]["sensor_height"] = float(number(camera, "sensor_height", minimum=0, exclusive=True))
-        if "clip" in camera:
-            clip = camera["clip"]
-            if (not isinstance(clip, list) or len(clip) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in clip)
-                    or not 0 < clip[0] < clip[1]):
-                raise ToolError(f"camera.clip は [近い, 遠い]（0 < 近い < 遠い。m）にしてください: {clip!r}")
-            s["camera"]["clip"] = [float(v) for v in clip]
-    blur = _section(parameters, "motion_blur", BLUR_KEYS)
-    if blur:
-        s["motion_blur"] = {}
-        if "shutter" in blur:
-            s["motion_blur"]["shutter"] = float(number(blur, "shutter", minimum=0))
-        if "steps" in blur:
-            s["motion_blur"]["steps"] = number(blur, "steps", minimum=1, integer=True)
-        if "off" in blur:
-            s["motion_blur"]["off"] = _frames(blur["off"], "motion_blur.off")
-    shadow = _section(parameters, "shadow", SHADOW_KEYS)
-    if shadow:
-        from ..blender_adapter.show_render import SHADOW_POOL_SIZES
-        s["shadow"] = {}
-        if "pool_size" in shadow:
-            if shadow["pool_size"] not in SHADOW_POOL_SIZES or isinstance(shadow["pool_size"], bool):
-                raise ToolError(f"shadow.pool_size は影の領域の大きさ（MB）{list(SHADOW_POOL_SIZES)} のどれかにしてください: "
-                                f"{shadow['pool_size']!r}")
-            s["shadow"]["pool_size"] = int(shadow["pool_size"])
-        if "resolution_scale" in shadow:
-            scale = float(number(shadow, "resolution_scale", minimum=0, exclusive=True))
-            if scale > 1:
-                raise ToolError(f"shadow.resolution_scale は 0 より大きく 1 以下にしてください: {scale!r}")
-            s["shadow"]["resolution_scale"] = scale
-        if "overflow" in shadow:
-            if shadow["overflow"] not in OVERFLOW:
-                raise ToolError(f"shadow.overflow は {OVERFLOW} のどれかにしてください（fail: あふれたら失敗、warn: 報告に書くだけ）: "
-                                f"{shadow['overflow']!r}")
-            s["shadow"]["overflow"] = shadow["overflow"]
+    for key, reader in (("camera", _camera_settings), ("motion_blur", _motion_blur_settings),
+                        ("shadow", _shadow_settings)):
+        value = reader(parameters)
+        if value is not None:
+            s[key] = value
     if parameters.get("exposure") is not None:
         exposure = float(number(parameters, "exposure"))
         if not -32 <= exposure <= 32:                    # Blender の露出の範囲
             raise ToolError(f"exposure は -32〜32（段。0 で変えない）にしてください: {exposure!r}")
         s["exposure"] = exposure
-    volumetric = _section(parameters, "volumetric", VOLUMETRIC_KEYS)
-    if volumetric:
-        from ..blender_adapter.show_render import VOLUMETRIC_TILES
-        s["volumetric"] = {}
-        if "tile_size" in volumetric:
-            if isinstance(volumetric["tile_size"], bool) or volumetric["tile_size"] not in VOLUMETRIC_TILES:
-                raise ToolError(f"volumetric.tile_size は霧の升の大きさ（画素）{list(VOLUMETRIC_TILES)} のどれかにしてください: "
-                                f"{volumetric['tile_size']!r}")
-            s["volumetric"]["tile_size"] = int(volumetric["tile_size"])
-        for key, high in (("samples", 256), ("shadow_samples", 128)):
-            if key in volumetric:
-                value = number(volumetric, key, minimum=1, integer=True)
-                if value > high:
-                    raise ToolError(f"volumetric.{key} は 1〜{high} にしてください: {value!r}")
-                s["volumetric"][key] = value
-        for key in ("start", "end"):
-            if key in volumetric:
-                s["volumetric"][key] = float(number(volumetric, key, minimum=0, exclusive=True))
-        if "start" in s["volumetric"] and "end" in s["volumetric"] and s["volumetric"]["start"] >= s["volumetric"]["end"]:
-            raise ToolError(f"volumetric.start は end より小さくしてください: {s['volumetric']['start']!r} ≥ {s['volumetric']['end']!r}")
-        if "shadows" in volumetric:
-            s["volumetric"]["shadows"] = _flag(volumetric["shadows"], "volumetric.shadows")
+    volumetric = _volumetric_settings(parameters)
+    if volumetric is not None:
+        s["volumetric"] = volumetric
     if "cuts" in parameters:
         s["cuts"] = _frames(parameters["cuts"], "cuts", minimum=2)
     if "lights" in parameters:
-        lights = parameters["lights"]
-        if not isinstance(lights, dict):
-            raise ToolError(f"lights は {{光の物体の名前: {{energy, base, color}}}} にしてください: {lights!r}")
-        s["lights"] = {}
-        for name, spec in lights.items():
-            if not isinstance(spec, dict) or not ({"energy", "color"} & set(spec)):
-                raise ToolError(f"lights.{name} は {{energy: 値の名前, base: W, color: 値の名前}}（energy か color は要る）にしてください")
-            unknown = set(spec) - LIGHT_KEYS
-            if unknown:
-                raise ToolError(f"lights.{name} の知らない鍵: {sorted(unknown)}（使えるのは {sorted(LIGHT_KEYS)}）")
-            entry = {}
-            for key in ("energy", "color"):
-                if key in spec:
-                    if not isinstance(spec[key], str) or not spec[key]:
-                        raise ToolError(f"lights.{name}.{key} は光のトラックの値の名前にしてください: {spec[key]!r}")
-                    entry[key] = spec[key]
-            if "base" in spec:
-                entry["base"] = float(number(spec, "base", minimum=0))
-            s["lights"][name] = entry
+        s["lights"] = _lights_settings(parameters["lights"])
     if parameters.get("ambient") is not None:
         if not isinstance(parameters["ambient"], str) or not parameters["ambient"]:
             raise ToolError(f"ambient は光のトラックの値の名前にしてください: {parameters['ambient']!r}")
@@ -196,26 +252,7 @@ def _show_settings(parameters, recipe_dir=None):
             raise ToolError(f"world は空の色 [R, G, B]（線形、0 以上）にしてください: {world!r}")
         s["world"] = [float(v) for v in world]
     if parameters.get("bloom") is not None:
-        bloom = _section(parameters, "bloom", BLOOM_KEYS)
-        s["bloom"] = {}
-        if "quality" in bloom:
-            if bloom["quality"] not in QUALITY:
-                raise ToolError(f"bloom.quality は {QUALITY} のどれかにしてください: {bloom['quality']!r}")
-            s["bloom"]["quality"] = bloom["quality"]
-        if "clamp" in bloom:
-            s["bloom"]["clamp"] = _flag(bloom["clamp"], "bloom.clamp")
-        for key in ("threshold",):
-            if key in bloom:
-                s["bloom"][key] = float(number(bloom, key))
-        for key in ("maximum", "strength"):
-            if key in bloom:
-                s["bloom"][key] = float(number(bloom, key, minimum=0))
-        for key in ("smoothness", "size"):
-            if key in bloom:
-                value = float(number(bloom, key, minimum=0))
-                if value > 1:
-                    raise ToolError(f"bloom.{key} は 0〜1 にしてください: {value!r}")
-                s["bloom"][key] = value
+        s["bloom"] = _bloom_settings(parameters)
     if parameters.get("expressions") is not None:
         s["expressions"] = _expressions(parameters["expressions"], recipe_dir)
     if parameters.get("only") is not None:
@@ -394,6 +431,47 @@ def show_manifest(report, frames_dir):
                                          "fps": report["fps"], "resolution": report["resolution"], "frames": frames, "missing": missing})
 
 
+def _prepare_show_resume(inputs, parameters, settings, cameras, context, blender):
+    if not parameters.get("frames_dir"):
+        return Path(context.step_dir) / "frames", None, []
+    from .. import render_inputs
+    from ..blender_adapter.show_render import frame_name
+
+    frames_dir = resolve_path(context.recipe_dir, parameters["frames_dir"])
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    only = set(settings.get("only") or [])
+    files = [frame_name(fr["T"]) for fr in cameras["frames"] if not only or fr["T"] in only]
+    key = _show_key(inputs, settings, blender)
+    # 確かめと同じ待ち合わせの中で、描く前に控える（途中で止まっても、描いたコマには控えがある）
+    # 前の描画で影の領域があふれたコマは、同じ入力でも、とばすとあふれたコマのまま残る（あふれの知らせは描いた回の記録にしか出ない）
+    marks = _overflow_marks(frames_dir)
+    tainted = sorted(name for name in files if name in marks and (frames_dir / name).is_file())
+    if tainted and (settings.get("shadow") or {}).get("overflow", "fail") == "fail":
+        shown = ", ".join(tainted[:5]) + (" …" if len(tainted) > 5 else "")
+        raise ToolError(f"render.show: コマのフォルダ {frames_dir} の {len(tainted)} 個のコマ（{shown}）は、前の描画で影の領域があふれた"
+                        "とき（Shadow buffer full）に描いたコマです。続きから描くと、そのコマはあふれた影のまま残ります。そのコマを消して"
+                        "描き直すか（影の細かさなど入力を変えるなら、別のフォルダへ）、知らせるだけで通すなら shadow.overflow を \"warn\" "
+                        f"にします（控えは {frames_dir / OVERFLOW_NAME}）")
+    # 1 つのフォルダには 1 つの描画だけ（whole）: 別の入力で描いた区切りが、描かないコマとして混ざらない
+    _, kept = render_inputs.check(frames_dir, key, files, "render.show", claim=True, whole=True)
+    return frames_dir, {"key": render_inputs.key_id(key), "kept": kept, "reused_overflow": len(tainted)}, files
+
+
+def _record_partial_overflow(frames_dir, files, before, log):
+    from ..blender_adapter.show_render import shadow_overflow
+    try:
+        partial = shadow_overflow(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
+        if not partial["lines"]:
+            return
+        def mark(marks):
+            for name in files:
+                if name not in before and (frames_dir / name).is_file():
+                    marks[name] = {"lines": partial["lines"], "worst": partial["worst"]}
+        _update_overflow_marks(frames_dir, mark)
+    except (OSError, ToolError):
+        pass
+
+
 @register("render.show", inputs=("blend", "cameras", "lights", "hooks", "hook_config"), outputs=("frames", "report"), cacheable=False,
           capability={**execution.BLENDER_SHOW, **parameters(lighting_parameters.SHOW)},
           summary="演出版を、Blender 5.x の EEVEE（engine で Cycles）で 1 回でコマごとに PNG に描く（3 作目の VRM のダンスの演出版の描き方）。output で 16 bit の PNG と、パス・AOV・Cryptomatte 入りの多層の EXR も書く。カメラ"
@@ -444,30 +522,7 @@ def show_render(inputs, parameters, outputs, context):
     step = Path(context.step_dir)
     settings_path = step / "show_settings.json"
     atomic_json(settings_path, settings)
-    resume = None
-    if parameters.get("frames_dir"):                     # 区切って描いて集める・続きから描く（とばすのは、控えが同じコマだけ）
-        from .. import render_inputs
-        frames_dir = resolve_path(context.recipe_dir, parameters["frames_dir"])
-        frames_dir.mkdir(parents=True, exist_ok=True)
-        from ..blender_adapter.show_render import frame_name
-        only = set(settings.get("only") or [])
-        files = [frame_name(fr["T"]) for fr in cameras["frames"] if not only or fr["T"] in only]
-        key = _show_key(inputs, settings, blender)
-        # 確かめと同じ待ち合わせの中で、描く前に控える（途中で止まっても、描いたコマには控えがある）
-        # 前の描画で影の領域があふれたコマは、同じ入力でも、とばすとあふれたコマのまま残る（あふれの知らせは描いた回の記録にしか出ない）
-        marks = _overflow_marks(frames_dir)
-        tainted = sorted(name for name in files if name in marks and (frames_dir / name).is_file())
-        if tainted and (settings.get("shadow") or {}).get("overflow", "fail") == "fail":
-            shown = ", ".join(tainted[:5]) + (" …" if len(tainted) > 5 else "")
-            raise ToolError(f"render.show: コマのフォルダ {frames_dir} の {len(tainted)} 個のコマ（{shown}）は、前の描画で影の領域があふれた"
-                            "とき（Shadow buffer full）に描いたコマです。続きから描くと、そのコマはあふれた影のまま残ります。そのコマを消して"
-                            "描き直すか（影の細かさなど入力を変えるなら、別のフォルダへ）、知らせるだけで通すなら shadow.overflow を \"warn\" "
-                            f"にします（控えは {frames_dir / OVERFLOW_NAME}）")
-        # 1 つのフォルダには 1 つの描画だけ（whole）: 別の入力で描いた区切りが、描かないコマとして混ざらない
-        _, kept = render_inputs.check(frames_dir, key, files, "render.show", claim=True, whole=True)
-        resume = {"key": render_inputs.key_id(key), "kept": kept, "reused_overflow": len(tainted)}
-    else:
-        frames_dir = step / "frames"                     # 実行ごとに新しいフォルダ（前の描画のコマは残らない）
+    frames_dir, resume, files = _prepare_show_resume(inputs, parameters, settings, cameras, context, blender)
     args = ["--blend", inputs["blend"], "--settings", str(settings_path), "--cameras", inputs["cameras"], "--frames-dir", str(frames_dir),
             "--report", outputs["report"]]
     if inputs.get("lights") is not None:
@@ -486,16 +541,7 @@ def show_render(inputs, parameters, outputs, context):
         record = launcher.run_blender(blender, SHOW_SCRIPT, None, args, log=log, timeout=_timeout(parameters))
     except BaseException:
         if resume is not None:                           # 途中で止まった描画: 書けた記録にあふれがあれば、今回描けたコマを控える
-            try:
-                partial = shadow_overflow(log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "")
-                if partial["lines"]:
-                    def mark(marks):
-                        for name in files:
-                            if name not in before and (frames_dir / name).is_file():
-                                marks[name] = {"lines": partial["lines"], "worst": partial["worst"]}
-                    _update_overflow_marks(frames_dir, mark)
-            except (OSError, ToolError):
-                pass
+            _record_partial_overflow(frames_dir, files, before, log)
         raise
     report = read_json(outputs["report"])
     # 影の領域のあふれ: Blender は記録に書くだけで、描くのは続ける（あふれたコマは、描くたびに影が変わる）

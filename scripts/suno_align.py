@@ -105,7 +105,7 @@ def choose(lines, count, offset_s, duration_s):
         return lines, None
     within = [k for k, line in enumerate(lines) if inside(line, offset_s, duration_s)]
     starts = [line["start_s"] for line in lines if line["start_s"] is not None]
-    ordered = all(a <= b for a, b in zip(starts, starts[1:]))
+    ordered = all(a <= b for a, b in zip(starts[:-1], starts[1:], strict=True))
     if within and len(within) == count and ordered and within == list(range(within[0], within[-1] + 1)):
         if all(lines[k]["start_s"] is not None for k in (within[0] - 1, within[-1] + 1) if 0 <= k < len(lines)):
             return [lines[k] for k in within], None
@@ -169,7 +169,7 @@ def match(lyrics, words, offset_s, duration_s, *, strict=False):
     strict なら、1 行でも違えば行の対応を決められないとして全部 unknown。"""
     rows = [{"id": r["id"], "text": r["text"], "start_s": None, "end_s": None, "timing_source": "unknown"} for r in lyrics]
     chosen, reason = choose(sung_lines(words), len(lyrics), offset_s, duration_s)
-    same = chosen is not None and all(same_text(line["text"], r) for r, line in zip(lyrics, chosen))
+    same = chosen is not None and all(same_text(line["text"], r) for r, line in zip(lyrics, chosen, strict=True))
     if not same and not strict:
         return fuzzy(lyrics, words, offset_s, duration_s)
     if chosen is not None and not same:
@@ -212,9 +212,9 @@ def word_lines(rows, chosen, words, offset_s, *, word_ends=False):
         elif None in starts:
             item["reason"] = "秒のない語があるので、語に分けていない"
         else:
-            item["words"] = [{"text": piece, "t": shift(t)} for (_, piece), t in zip(line["parts"], starts)]
+            item["words"] = [{"text": piece, "t": shift(t)} for (_, piece), t in zip(line["parts"], starts, strict=True)]
             if word_ends:
-                for word, (k, _) in zip(item["words"], line["parts"]):
+                for word, (k, _) in zip(item["words"], line["parts"], strict=True):
                     word["end"] = shift(seconds(words[k].get("end_s")))
             item["interpolated_words"] = [i for i, (k, _) in enumerate(line["parts"])
                                           if words[k].get("success") is not True or i in line.get("loose", ())]

@@ -22,6 +22,7 @@ numpy だけを使う（render.show のフックが Blender の中で `import fx
 消える間は、太さが減り（1 − 0.55 k）、明るさが (1 − k)^1.5 で落ちながら、コマごとにちらつく。
 """
 import math
+from typing import Any
 
 import numpy as np
 
@@ -36,7 +37,7 @@ except ImportError:   # Blender が台本として動かすとき
 
 UP = np.array([0.0, 0.0, 1.0])
 X = np.array([1.0, 0.0, 0.0])
-FORM = {   # 形の作りの定数（台本と同じ）
+FORM: dict[str, Any] = {   # 形の作りの定数（台本と同じ）
     "push": (0.35, 1.0),          # 中点をずらす量（区間の長さ × jag × この範囲）
     "min_segment": 0.025,         # これより短い区間は折らない（m）
     "detail": 0.55,               # 細かい折れの jag の倍率
@@ -93,6 +94,7 @@ def strands(a, b, seed, tick, jag, levels, forks, width, fork_length=None, branc
     span = float(np.linalg.norm(b - a))
     roots = []
     for k in range(forks):
+        assert fork_length is not None
         i = shape.randrange(1, max(2, len(main) - 1))
         along = fx_strips.unit(main[min(i + 1, len(main) - 1)] - main[i - 1])
         side = fx_strips.unit(np.cross(along, UP if abs(along[2]) < 0.9 else X))

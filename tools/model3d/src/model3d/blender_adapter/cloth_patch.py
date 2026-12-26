@@ -89,18 +89,8 @@ def lining_point(centre, samples, colour_of, rule):
     return samples[int(np.argmin(np.linalg.norm(samples - centre, axis=1)))], "sample"
 
 
-def main(argv=None):
-    import bmesh  # Blender の中でだけ使える
-    import bpy
-    from mathutils import Vector
-    from mathutils.bvhtree import BVHTree
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        s = {**DEFAULTS, **json.load(stream)}
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+def _open_and_validate(bpy, blend, s):
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE" and (not s["armature"] or obj.name == s["armature"])]
     if not armatures:
         raise SystemExit(f"アーマチュアがありません{'（' + s['armature'] + '）' if s['armature'] else ''}")
@@ -124,95 +114,74 @@ def main(argv=None):
     missing = [name for name in s["cover_objects"] if bpy.data.objects.get(name) is None or bpy.data.objects[name].type != "MESH"]
     if missing:
         raise SystemExit(f"cover_objects のメッシュがありません: {missing}")
-    saved = armature.data.pose_position
-    armature.data.pose_position = "REST"
-    bpy.context.view_layer.update()
-    mesh = cloth.data
-    mw = cloth.matrix_world
-    axis = armature.matrix_world @ armature.data.bones[s["axis_bone"]].head_local
+    return armature, scene, cloth
 
+
+def _find_cloth_image(cloth, image_name):
     image = None
     for slot in cloth.material_slots:
         if slot.material and slot.material.use_nodes:
             for node in slot.material.node_tree.nodes:
-                if node.type == "TEX_IMAGE" and node.image and (s["image"] is None or node.image.name == s["image"]):
+                if node.type == "TEX_IMAGE" and node.image and (image_name is None or node.image.name == image_name):
                     if image is None or node.image.size[0] * node.image.size[1] > image.size[0] * image.size[1]:
                         image = node.image
     if image is None or image.size[0] * image.size[1] == 0:
-        raise SystemExit(f"{cloth.name} の材質に、色の絵（画像テクスチャ）がありません" + (f"（image {s['image']}）" if s["image"] else ""))
+        raise SystemExit(f"{cloth.name} の材質に、色の絵（画像テクスチャ）がありません" + (f"（image {image_name}）" if image_name else ""))
     iw, ih = image.size
     pixels = np.empty(iw * ih * 4, dtype=np.float32)
     image.pixels.foreach_get(pixels)
-    pixels = pixels.reshape(ih, iw, 4)[:, :, :3]
+    return image, iw, ih, pixels.reshape(ih, iw, 4)[:, :, :3]
 
-    def texel(uv):
-        x = np.clip((uv[..., 0] % 1.0) * iw, 0, iw - 1).astype(int)
-        y = np.clip((uv[..., 1] % 1.0) * ih, 0, ih - 1).astype(int)
-        return pixels[y, x]
 
-    patch_group = cloth.vertex_groups.new(name=s["group"])
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bm.verts.ensure_lookup_table()
-    bm.faces.ensure_lookup_table()
-    uv_layer = bm.loops.layers.uv.active
-    if uv_layer is None:
-        raise SystemExit(f"{cloth.name} に uv がありません")
-    deform = bm.verts.layers.deform.verify()
-    world = [mw @ v.co for v in bm.verts]
-    tree = BVHTree.FromPolygons(world, [tuple(v.index for v in f.verts) for f in bm.faces])
+def _build_cover_tree(bpy, cloth, cover_objects, BVHTree):
     other_points, other_faces = [], []                   # 布を外から隠している、揺れない物（体など）
     for o in bpy.data.objects:
-        if o.type == "MESH" and o is not cloth and o.name in s["cover_objects"]:
+        if o.type == "MESH" and o is not cloth and o.name in cover_objects:
             base = len(other_points)
             other_points += [o.matrix_world @ v.co for v in o.data.vertices]
             other_faces += [tuple(base + i for i in poly.vertices) for poly in o.data.polygons]
-    others = BVHTree.FromPolygons(other_points, other_faces) if other_faces else None
+    return BVHTree.FromPolygons(other_points, other_faces) if other_faces else None
+
+
+def _build_inside_views(world, axis, view_spread, Vector):
+    z_low, z_high = min(p.z for p in world), max(p.z for p in world)
+    inside_views = [Vector((axis.x, axis.y, z_low + 0.005 + k * (z_high - z_low - 0.03) / 5)) for k in range(6)]
+    for share in (0.08, 0.4, 0.7):
+        z = z_low + (z_high - z_low) * share
+        near = [Vector((p.x - axis.x, p.y - axis.y)).length for p in world if abs(p.z - z) < 0.015]
+        r = (min(near) if near else 0.0) * view_spread
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            inside_views.append(Vector((axis.x + dx * r, axis.y + dy * r, z)))
+    return inside_views
+
+
+def _seen_from_inside(f, mw, axis, inside_views, tree, Vector):
+    """面の中の何点かが、見る位置のどれかから、ほかの面に隠れずに見えるか。見えた位置を返す（見えなければ None）。"""
+    verts = [mw @ v.co for v in f.verts]
+    centre = sum(verts, Vector((0.0, 0.0, 0.0))) / len(verts)
+    samples = [centre] + [centre.lerp(v, 0.6) for v in verts]
+    for eye in [Vector((axis.x, axis.y, centre.z))] + inside_views:
+        for point in samples:
+            ray = point - eye
+            distance = ray.length
+            if distance < 1e-4:
+                continue
+            hit = tree.ray_cast(eye, ray / distance)
+            if hit[0] is None or hit[3] >= distance - 0.0005 or hit[2] == f.index:
+                return eye
+    return None
+
+
+def _select_patch_faces(bm, cloth, image, uv_layer, mw, normal_matrix, axis, inside_views, tree, texel, s, Vector):
     rng = np.random.default_rng(SEED)
-    if abs(mw.to_3x3().determinant()) < 1e-12:
-        raise SystemExit(f"{cloth.name} の物体の変換に、拡大が 0 の軸があります")
-    # 面の向き（法線）を世界へ移す行列: 軸ごとに違う拡大やずれがあれば逆転置（面に直角のまま）。回転とそろった拡大だけなら、
-    # 向きは同じなのでその行列のまま（台本と同じ計算）
-    similar = is_similarity(np.array(mw.to_3x3()))
-    normal_matrix = mw.to_3x3() if similar else mw.to_3x3().inverted().transposed()
     chosen, clean = [], []
     counts = {"innermost": 0, "outward_dark": 0, "inward_dark": 0, "other_material": 0}
     image_slots = {i for i, slot in enumerate(cloth.material_slots)       # 読む絵を使う材質（ほかの材質の面は、色を読まない）
                    if slot.material and slot.material.use_nodes
                    and any(node.type == "TEX_IMAGE" and node.image == image for node in slot.material.node_tree.nodes)}
-    z_low, z_high = min(p.z for p in world), max(p.z for p in world)
-
-    def inner_radius(z):
-        near = [Vector((p.x - axis.x, p.y - axis.y)).length for p in world if abs(p.z - z) < 0.015]
-        return min(near) if near else 0.0
-
-    # 見る位置は、布の内側だけ（布より下からは見ない）
-    inside_views = [Vector((axis.x, axis.y, z_low + 0.005 + k * (z_high - z_low - 0.03) / 5)) for k in range(6)]
-    for share in (0.08, 0.4, 0.7):
-        z = z_low + (z_high - z_low) * share
-        r = inner_radius(z) * s["view_spread"]
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            inside_views.append(Vector((axis.x + dx * r, axis.y + dy * r, z)))
-
-    def seen_from_inside(f):
-        """面の中の何点かが、見る位置のどれかから、ほかの面に隠れずに見えるか。見えた位置を返す（見えなければ None）。"""
-        verts = [mw @ v.co for v in f.verts]
-        centre = sum(verts, Vector((0.0, 0.0, 0.0))) / len(verts)
-        samples = [centre] + [centre.lerp(v, 0.6) for v in verts]
-        for eye in [Vector((axis.x, axis.y, centre.z))] + inside_views:
-            for point in samples:
-                ray = point - eye
-                distance = ray.length
-                if distance < 1e-4:
-                    continue
-                hit = tree.ray_cast(eye, ray / distance)
-                if hit[0] is None or hit[3] >= distance - 0.0005 or hit[2] == f.index:
-                    return eye
-        return None
-
     for f in bm.faces:
         centre = mw @ f.calc_center_median()
-        eye = seen_from_inside(f)
+        eye = _seen_from_inside(f, mw, axis, inside_views, tree, Vector)
         if eye is None:
             continue
         d = (centre - eye).normalized()                  # 見る位置から面へ向かう向き（面から見て外）
@@ -235,53 +204,38 @@ def main(argv=None):
             counts["inward_dark" if inward else "outward_dark"] += 1
         elif inward and dark == 0.0:                     # 読んだ点が全部裏地の色（点は、裏地の色と確かめた点として残す）
             clean.append((f.calc_area(), uvs.mean(axis=0), np.concatenate(points)))
-    if not clean:
-        raise SystemExit("内側から見える面に、裏地の色だけの内向きの面がありません（lining_color を確かめてください）")
-    _, centre, samples = max(clean, key=lambda r: r[0])
-    lining_uv, lining_uv_from = lining_point(centre, samples, texel, s["lining_color"])
-    lining_colour = [round(float(v), 3) for v in texel(np.array(lining_uv))]
+    return chosen, clean, counts
 
-    to_local = mw.inverted().to_3x3()
-    direction = {}
-    for f, inward in chosen:
-        n = normal_matrix @ f.normal
-        if not similar:                                  # 逆転置は面の向きで長さが変わるので、長さ 1 にして面を同じ重みで混ぜる
-            n.normalize()                                # （そろった拡大では長さが全部同じなので、台本と同じ計算のまま）
-        n = n if inward else -n                          # 内側を向く向き
-        for v in f.verts:
-            direction[v] = direction.get(v, Vector((0.0, 0.0, 0.0))) + n
-    position = {}
-    for v, n in direction.items():
-        n = n.normalized() if n.length > 1e-9 else Vector((0.0, 0.0, 0.0))
-        position[v] = v.co + to_local @ (n * s["offset"])
 
-    def shows_outside(f):
-        """当て布の面が、自分の側の外（水平〜斜め上）から、元の布の面にも隠す物にも隠れずに見えるか。"""
-        corners = [mw @ position[v] for v in f.verts]
-        centre = sum(corners, Vector((0.0, 0.0, 0.0))) / len(corners)
-        for point in [centre] + [centre.lerp(c, 0.6) for c in corners] + [centre.lerp(c, 0.97) for c in corners]:
-            radial = Vector((point.x - axis.x, point.y - axis.y, 0.0))
-            if radial.length < 1e-4:
-                continue
-            radial.normalize()
-            for turn in (-50.0, -25.0, 0.0, 25.0, 50.0):
-                c, s_ = math.cos(math.radians(turn)), math.sin(math.radians(turn))
-                flat = Vector((radial.x * c - radial.y * s_, radial.x * s_ + radial.y * c, 0.0))
-                for rise in (0.0, 25.0, 50.0):
-                    ray = (flat * math.cos(math.radians(rise)) + Vector((0.0, 0.0, math.sin(math.radians(rise))))).normalized()
-                    start = point + ray * 1e-4
-                    if tree.ray_cast(start, ray, s["cover_reach"])[0] is None and (others is None or others.ray_cast(start, ray, s["cover_reach"])[0] is None):
-                        return True
-        return False
+def _shows_outside(f, position, mw, axis, tree, others, cover_reach, Vector):
+    """当て布の面が、自分の側の外（水平〜斜め上）から、元の布の面にも隠す物にも隠れずに見えるか。"""
+    corners = [mw @ position[v] for v in f.verts]
+    centre = sum(corners, Vector((0.0, 0.0, 0.0))) / len(corners)
+    for point in [centre] + [centre.lerp(c, 0.6) for c in corners] + [centre.lerp(c, 0.97) for c in corners]:
+        radial = Vector((point.x - axis.x, point.y - axis.y, 0.0))
+        if radial.length < 1e-4:
+            continue
+        radial.normalize()
+        for turn in (-50.0, -25.0, 0.0, 25.0, 50.0):
+            c, s_ = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+            flat = Vector((radial.x * c - radial.y * s_, radial.x * s_ + radial.y * c, 0.0))
+            for rise in (0.0, 25.0, 50.0):
+                ray = (flat * math.cos(math.radians(rise)) + Vector((0.0, 0.0, math.sin(math.radians(rise))))).normalized()
+                start = point + ray * 1e-4
+                if tree.ray_cast(start, ray, cover_reach)[0] is None and (others is None or others.ray_cast(start, ray, cover_reach)[0] is None):
+                    return True
+    return False
 
+
+def _add_patch_faces(bm, chosen, position, uv_layer, deform, patch_group, lining_uv, mw, axis, tree, others, s, Vector):
     dropped, kept = 0, []
     for f, inward in chosen:
-        if s["keep_outside_visible"] or not shows_outside(f):
+        if s["keep_outside_visible"] or not _shows_outside(f, position, mw, axis, tree, others, s["cover_reach"], Vector):
             kept.append((f, inward))
         else:
             dropped += 1
     new_vert = {}
-    for f, inward in kept:
+    for f, _inward in kept:
         for v in f.verts:
             if v not in new_vert:
                 nv = bm.verts.new(position[v])
@@ -304,6 +258,74 @@ def main(argv=None):
         for loop in nf.loops:
             loop[uv_layer].uv = lining_uv
         made += 1
+    return dropped, len(new_vert), made
+
+
+def main(argv=None):
+    import bmesh  # Blender の中でだけ使える
+    import bpy
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        s = {**DEFAULTS, **json.load(stream)}
+    armature, scene, cloth = _open_and_validate(bpy, a.blend, s)
+    saved = armature.data.pose_position
+    armature.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    mesh = cloth.data
+    mw = cloth.matrix_world
+    axis = armature.matrix_world @ armature.data.bones[s["axis_bone"]].head_local
+
+    image, iw, ih, pixels = _find_cloth_image(cloth, s["image"])
+
+    def texel(uv):
+        x = np.clip((uv[..., 0] % 1.0) * iw, 0, iw - 1).astype(int)
+        y = np.clip((uv[..., 1] % 1.0) * ih, 0, ih - 1).astype(int)
+        return pixels[y, x]
+
+    patch_group = cloth.vertex_groups.new(name=s["group"])
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    uv_layer = bm.loops.layers.uv.active
+    if uv_layer is None:
+        raise SystemExit(f"{cloth.name} に uv がありません")
+    deform = bm.verts.layers.deform.verify()
+    world = [mw @ v.co for v in bm.verts]
+    tree = BVHTree.FromPolygons(world, [tuple(v.index for v in f.verts) for f in bm.faces])
+    others = _build_cover_tree(bpy, cloth, s["cover_objects"], BVHTree)
+    if abs(mw.to_3x3().determinant()) < 1e-12:
+        raise SystemExit(f"{cloth.name} の物体の変換に、拡大が 0 の軸があります")
+    # 面の向き（法線）を世界へ移す行列: 軸ごとに違う拡大やずれがあれば逆転置（面に直角のまま）。回転とそろった拡大だけなら、
+    # 向きは同じなのでその行列のまま（台本と同じ計算）
+    similar = is_similarity(np.array(mw.to_3x3()))
+    normal_matrix = mw.to_3x3() if similar else mw.to_3x3().inverted().transposed()
+    inside_views = _build_inside_views(world, axis, s["view_spread"], Vector)
+    chosen, clean, counts = _select_patch_faces(bm, cloth, image, uv_layer, mw, normal_matrix, axis, inside_views, tree, texel, s, Vector)
+    if not clean:
+        raise SystemExit("内側から見える面に、裏地の色だけの内向きの面がありません（lining_color を確かめてください）")
+    _, centre, samples = max(clean, key=lambda r: r[0])
+    lining_uv, lining_uv_from = lining_point(centre, samples, texel, s["lining_color"])
+    lining_colour = [round(float(v), 3) for v in texel(np.array(lining_uv))]
+
+    to_local = mw.inverted().to_3x3()
+    direction = {}
+    for f, inward in chosen:
+        n = normal_matrix @ f.normal
+        if not similar:                                  # 逆転置は面の向きで長さが変わるので、長さ 1 にして面を同じ重みで混ぜる
+            n.normalize()                                # （そろった拡大では長さが全部同じなので、台本と同じ計算のまま）
+        n = n if inward else -n                          # 内側を向く向き
+        for v in f.verts:
+            direction[v] = direction.get(v, Vector((0.0, 0.0, 0.0))) + n
+    position = {v: v.co + to_local @ ((n.normalized() if n.length > 1e-9 else Vector((0.0, 0.0, 0.0))) * s["offset"])
+                for v, n in direction.items()}
+    dropped, verts_added, made = _add_patch_faces(bm, chosen, position, uv_layer, deform, patch_group, lining_uv, mw, axis, tree, others, s, Vector)
+
     before = (len(mesh.vertices), len(mesh.polygons))
     bm.normal_update()
     bm.to_mesh(mesh)
@@ -314,7 +336,7 @@ def main(argv=None):
     report = {"schema_version": "model3d-cloth-patch/0.1", "blender": bpy.app.version_string, "scene": scene.name, "object": cloth.name,
               "image": image.name, "faces_seen_first_from_inside": counts["innermost"], "faces_other_material": counts["other_material"], "patched_back_of_outer_cloth": counts["outward_dark"],
               "patched_dark_lining": counts["inward_dark"], "dropped_because_seen_from_outside": dropped, "faces_added": made,
-              "verts_added": len(new_vert), "verts_faces_before": list(before), "verts_faces_after": [len(mesh.vertices), len(mesh.polygons)],
+              "verts_added": verts_added, "verts_faces_before": list(before), "verts_faces_after": [len(mesh.vertices), len(mesh.polygons)],
               "lining_uv": [round(float(v), 4) for v in lining_uv], "lining_uv_from": lining_uv_from, "lining_colour": lining_colour,
               "settings": s}
     os.makedirs(os.path.dirname(os.path.abspath(a.report)), exist_ok=True)
