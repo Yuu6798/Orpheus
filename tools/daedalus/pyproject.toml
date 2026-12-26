@@ -16,7 +16,7 @@ dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
 daedalus = "daedalus.cli:main"
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.7"]
+dev = ["pytest==9.2.0", "ruff==0.17.8"]
 
 [tool.uv]
 required-version = ">=0.13.5"

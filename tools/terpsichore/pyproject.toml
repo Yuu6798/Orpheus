@@ -16,7 +16,7 @@ dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
 terpsichore = "terpsichore.cli:main"
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.7"]
+dev = ["pytest==9.2.0", "ruff==0.17.8"]
 video = [
   "rtmlib==0.0.16",
   "onnxruntime==1.32.0",
