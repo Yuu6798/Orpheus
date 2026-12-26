@@ -9122,29 +9122,34 @@
       "kind": "records_review",
       "question": "レイヤー分解図だけを渡して daedalus head と build を 1 回ずつ回した一作目の頭は、設定画にどこまで近づくか",
       "targets": ["workflow.daedalus"],
-      "design": "髪型と飾りの違う非公開のキャラクター 3 体を、同じコードで読み、値の手直しをせずに組んで、設定画と同じ枠で重ねた。形と色の答えが分かる架空の頭 1 つでは、読んだ表を答えと照らした。3 体のうち 1 体は、同じ設定画と切り抜きを渡された AI が 3 回直した前の汎用版とも、顎の幅を同じ測り方で比べた。",
+      "design": "髪型と飾りの違う非公開のキャラクター 3 体を、同じコードで読み、値の手直しをせずに組んで、設定画と同じ枠で重ねた。形と色の答えが分かる架空の頭 1 つでは、読んだ表を答えと照らした。その頭の髪型・色・飾りを描き変えた 7 種も同じコードで読み、見つかった読み違いを直してから組み直した。3 体のうち 1 体は、同じ設定画と切り抜きを渡された AI が 3 回直した前の汎用版とも、顎の幅を同じ測り方で比べた。",
       "results": [
         {"metric": "front_overlap_min", "label": "設定画と組んだ頭の、正面の重なり（3 体のいちばん低い値）", "unit": "ratio", "stat": "min", "value": 0.909},
-        {"metric": "side_overlap_min", "label": "同じく、横の重なり（3 体のいちばん低い値）", "unit": "ratio", "stat": "min", "value": 0.925},
-        {"metric": "locks_read_min", "label": "読み取った髪の束（いちばん少ない 1 体）", "unit": "count", "stat": "min", "value": 66},
+        {"metric": "side_overlap_min", "label": "同じく、横の重なり（3 体のいちばん低い値）", "unit": "ratio", "stat": "min", "value": 0.927},
+        {"metric": "locks_read_min", "label": "読み取った髪の束（いちばん少ない 1 体）", "unit": "count", "stat": "min", "value": 56},
         {"metric": "locks_read_max", "label": "読み取った髪の束（いちばん多い 1 体）", "unit": "count", "stat": "max", "value": 123},
         {"metric": "jaw_half_width_drawing", "label": "顔の半幅 ÷ 目から顎までの長さ（目から 8 割下がった所。設定画）", "unit": "ratio", "stat": "single", "value": 0.337},
         {"metric": "jaw_half_width_previous", "label": "同じ所（前の汎用版）", "unit": "ratio", "stat": "single", "value": 0.491},
         {"metric": "jaw_half_width_now", "label": "同じ所（今回の一作目）", "unit": "ratio", "stat": "single", "value": 0.364},
-        {"metric": "known_eye_error", "label": "答えの分かる頭での、瞳の中心の差（顔の高さを 400 としたとき）", "unit": "pixels", "stat": "max", "value": 1.3},
+        {"metric": "known_eye_error", "label": "答えの分かる頭での、瞳の中心の差（顔の高さを 400 としたとき）", "unit": "pixels", "stat": "max", "value": 1.4},
         {"metric": "known_profile_error", "label": "答えの分かる頭での、横顔の線の差（顔の高さを 400 としたとき）", "unit": "pixels", "stat": "median", "value": 2.0},
-        {"metric": "read_seconds_max", "label": "読む時間（計った 2 体の長いほう）", "unit": "seconds", "stat": "max", "value": 62},
-        {"metric": "build_seconds_max", "label": "組む時間（計った 2 体の長いほう）", "unit": "seconds", "stat": "max", "value": 87}
+        {"metric": "redrawn_built_at_first", "label": "髪型・色・飾りを描き変えた架空の 7 種のうち、最初に組めた数", "unit": "count", "stat": "single", "value": 5},
+        {"metric": "redrawn_built_after_fixes", "label": "同じく、結果を見てコードを直したあとに組めた数", "unit": "count", "stat": "single", "value": 7},
+        {"metric": "redrawn_front_overlap_min", "label": "直したあとの架空の頭の、正面の重なり（二つ結びを除く 6 種のいちばん低い値）", "unit": "ratio", "stat": "min", "value": 0.914},
+        {"metric": "redrawn_side_overlap_min", "label": "同じく、横の重なり（6 種のいちばん低い値）", "unit": "ratio", "stat": "min", "value": 0.939},
+        {"metric": "twin_tails_front_overlap", "label": "二つ結びの正面の重なり（釣り鐘の形になる）", "unit": "ratio", "stat": "single", "value": 0.776},
+        {"metric": "read_seconds_max", "label": "読む時間（3 体のいちばん長いもの）", "unit": "seconds", "stat": "max", "value": 109},
+        {"metric": "build_seconds_max", "label": "組む時間（3 体のいちばん長いもの）", "unit": "seconds", "stat": "max", "value": 116}
       ],
-      "headline": "3 体の頭を手直しなしで組み、設定画との重なりは正面 0.91 以上・横 0.92 以上。前の汎用版で設定画より 46 % 広かった顎は、8 % 広い所まで縮んだ。",
+      "headline": "3 体の頭を手直しなしで組み、設定画との重なりは正面 0.909 以上・横 0.927 以上。前の汎用版で設定画より 46 % 広かった顎は、8 % 広い所まで縮んだ。",
       "limitations": [
-        "3 体とも、道具を作る間にも見ていた絵で、初めて読む絵ではない。1 台の PC だけで回した",
+        "3 体とも、道具を作る間にも見ていた絵で、初めて読む絵ではない。架空の 7 種の重なりも、結果を見て直したあとの数。1 台の PC だけで回した",
         "重なりは外形だけの数で、作っていない肩の分も含む。束の向きや顔立ちの良し悪しは表さない",
         "前の汎用版は AI が判断しながら作った物、今回はコマンドだけで作った物で、作り方が違う。あり・なしの対の試験ではない",
         "レイヤー分解図を画像モデルに頼む手間と費用は、時間に入れていない"
       ],
       "not_measured": [
-        "初めて読む絵での結果",
+        "初めて読む実キャラクターの絵での結果",
         "初見の AI や人が、この一作目から完成まで持っていく時間とトークン",
         "人の目での採否"
       ],

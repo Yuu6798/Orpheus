@@ -6,6 +6,7 @@ import ntpath
 import platform
 import sys
 import tempfile
+import time
 import tomllib
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -136,6 +137,18 @@ def environment():
     )
 
 
+def publish(work, target, patience=10.0, step=0.25):
+    """Give a finished folder its name. Windows refuses that while a virus scanner still reads a new file in it."""
+    until = time.monotonic() + patience
+    while True:
+        try:
+            return work.rename(target)
+        except PermissionError:
+            if time.monotonic() > until:
+                raise
+            time.sleep(step)
+
+
 @contextmanager
 def destination(target):
     """Publish a complete new directory only after all calculations succeed."""
@@ -153,7 +166,7 @@ def destination(target):
         yield work
         if target.is_dir():
             target.rmdir()
-        work.rename(target)
+        publish(work, target)
 
 
 @dataclass(frozen=True)

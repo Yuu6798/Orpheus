@@ -185,7 +185,8 @@ def head(kit, target):
             picture.save(out / "check" / f"{name}.png")
         report = dict(
             locks={
-                key: dict(count=len(c.strips), covered=round(c.covered, 4), spill=round(c.spill, 4))
+                key: dict(count=len(c.strips))
+                | {k: round(getattr(c, k), 4) for k in ("covered", "spill", "filled")}
                 for key, c in combs.items()
             },
             horns=len(o["horns"]),

@@ -329,7 +329,13 @@ class Comb:
             elif up.any() and d[up].min() < self.around:
                 top = int(np.flatnonzero(up)[np.argmin(d[up])])
             cuts = sorted(set(i for i in cuts if i not in near) | ({top} if top is not None else set()))
-        if len(cuts) < 2:
+            for (_, i), (j, _) in zip(rims, rims[1:] + rims[:1], strict=True):
+                k = (i + np.arange((j - i) % n + 1)) % n  # between two places where it leaves the picture it parts
+                if len(rims) > 1 and not np.isin(cuts, k).any():
+                    cuts.append(int(k[np.argmin(np.linalg.norm(p[k] - self.root, axis=1))]))
+            while found := self._returns(p, sorted(cuts)):
+                cuts += found
+        if len(cuts) < 2 and top is None:  # nothing shows where one lock ends and the next begins
             return
         cuts = sorted(set(cuts) | set(self._bays(p, cuts, on)))
         again = True
@@ -361,6 +367,18 @@ class Comb:
             cuts.remove(drop)
         self.ends += found
 
+    def _returns(self, p, cuts, half=0.5):
+        """Where the outline comes back more than half of the way to the root between two far ends: there the hair
+        parts, however blunt the place is."""
+        out, far = [], np.linalg.norm(p - self.root, axis=1)
+        for a, b in zip(cuts, cuts[1:] + cuts[:1], strict=True):
+            k = (a + np.arange((b - a - 1) % len(p) + 2)) % len(p)
+            high = np.minimum(np.maximum.accumulate(far[k]), np.maximum.accumulate(far[k][::-1])[::-1])
+            i = int(np.argmin(far[k] / np.maximum(high, 1e-6)))
+            if far[k[i]] < half * high[i]:
+                out.append(int(k[i]))
+        return out
+
     def _bays(self, p, cuts, on, near=30):
         """Wide round notches, as the one above an ear: hair does not turn round a hole, two locks begin there."""
         wide, sg, _ = bends(p, spans=(40, 55, 70, 90))
@@ -374,7 +392,7 @@ class Comb:
     def _free(self, p, ang, sg, a, b, top, rims):
         """The free end between two notches: where its tip lies, and whether it is a lock end at all."""
         n = len(p)
-        k = (a + np.arange((b - a) % n + 1)) % n
+        k = (a + np.arange((b - a - 1) % n + 2)) % n  # with one notch alone it is the whole loop
         q, e = p[k], p[b] - p[a]
         out = off(q, p[a], p[b])
         if top in (a, b):  # beside the crown the outline itself is one edge: measure from the other end
@@ -516,6 +534,10 @@ class Comb:
             a, b = (
                 smooth(even(v, np.linalg.norm(np.diff(v, axis=0), axis=1).sum() / (n - 1))[:n], 0.8) for v in (a, b)
             )
+            if self.root is not None:  # a piece whose free end lies at the root was read from below
+                first, last = (np.linalg.norm(0.5 * (a[k] + b[k]) - self.root) for k in (0, -1))
+                if last < min(self.around, first):
+                    a, b = b[::-1], a[::-1]
             cut = e["tip"][0] != e["tip"][1]
             self.strips.append(Strip(a, b, cut=cut, goes=e["goes"], flip=flip, note="/".join(e["why"])))
         self.ends = [e for e in self.ends if e["real"]]
@@ -813,8 +835,9 @@ def spring(h, band=None, centre=0.0, upper=0.45, step=8):
     """Where the hair springs from: the point that the drawn lines around it run towards. In working pixels.
 
     Every line near a candidate votes with the angle by which it misses it; far lines have bent and count less. The
-    place has to lie on the hair. centre: how much is lost on the way from the middle to the edge, for a drawing with
-    so few lines that several places would do.
+    place has to lie on the hair, and the hair has to fall from it alike on both sides: on a long arc every place has
+    lines that run towards it, but there they rise on one side. centre: how much is lost on the way from the middle to
+    the edge, for a drawing with so few lines that several places would do.
     """
     ys, xs = np.nonzero(h.inside)
     top, wide, tall = ys.min(), np.ptp(xs), min(np.ptp(ys), 1.3 * np.ptp(xs))
@@ -842,9 +865,16 @@ def spring(h, band=None, centre=0.0, upper=0.45, step=8):
             a = np.floor((np.arctan2(dy[near], dx[near]) + np.pi) / (np.pi / 8)).astype(int) % 16
             share = np.bincount(a, q, 16)
             spread = np.minimum(share / share.sum(), 1 / 8).sum()
+            west = dx[near] < 0
+            side = q[west].sum() / q.sum()
+            falls = [((dy[near] / d[near] * q)[m].sum() / max(q[m].sum(), 1e-9)) for m in (west, ~west)]
+            tilt = max(abs(falls[0] - falls[1]) - 0.1, 0) * min(1, 4 * side, 4 - 4 * side) if centre else 0.0
             best.append(
                 (
-                    (np.minimum(miss, 0.6) * q).sum() / q.sum() - 0.45 * spread + 2 * centre * abs(x - mid) / wide,
+                    (np.minimum(miss, 0.6) * q).sum() / q.sum()
+                    - 0.45 * spread
+                    + 0.3 * tilt
+                    + 2 * centre * abs(x - mid) / wide,
                     x,
                     y,
                 )
@@ -871,6 +901,7 @@ class Combed:
     deep: np.ndarray
     covered: float = 0.0
     spill: float = 0.0
+    filled: float = 0.0
 
     def out(self, p):
         return np.asarray(p, float) / self.scale + self.origin
@@ -895,6 +926,8 @@ def comb(picture, root=None, *, rows=None, centre=0.0):
         root = spring(h, band, centre)
     c = Comb(h, h.out(root))
     inside, covered = h.inside, c.covered()
+    size = np.array([s.width.mean() * s.length for s in c.strips])
+    blind = np.array([s.note.startswith("fill") for s in c.strips], bool)
     return Combed(
         c.strips,
         root,
@@ -906,4 +939,5 @@ def comb(picture, root=None, *, rows=None, centre=0.0):
         h.deep.astype("f2"),
         float((covered & inside).sum() / inside.sum()),
         float((covered & ~inside).sum() / inside.sum()),
+        float(size[blind].sum() / max(size.sum(), 1e-6)),
     )

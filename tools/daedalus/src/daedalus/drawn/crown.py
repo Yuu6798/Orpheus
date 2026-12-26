@@ -63,25 +63,39 @@ def cap(shell, lift, masks, clear, open_from, loose, start, beside=None, n=130, 
     sink = lift - 8.0 * smoothstep(end - 70, end, y[:, None])  # towards its end it goes under the locks
     r = np.maximum(shell._at(shell.R, i, np.broadcast_to(np.abs(th) / shell.th[1], (n, m))) + sink, 0.5)
     mid = np.interp(y, shell.rows, shell.mid)
-    p = np.stack(
-        [
-            r * np.sin(th),
-            mid[:, None] - r * np.cos(th),
-            np.broadcast_to(y[:, None], (n, m)) - 1.6 * lift * np.exp(-(((y[:, None] - shell.top) / 40) ** 2)),
-        ],
-        -1,
-    )
+    # Around the start of the hair the locks lie deeper. Behind it nothing but this layer closes the outline
+    dent = -1.6 * lift * np.exp(-(((y[:, None] - shell.top) / 40) ** 2)) * smoothstep(-0.5, 0.2, np.cos(th))
+    p = np.stack([r * np.sin(th), mid[:, None] - r * np.cos(th), y[:, None] + dent], -1)
     nn = shell.normal(p.reshape(-1, 3)).reshape(p.shape)
     x0, y0, s = masks["x0"], masks["y0"], masks["step"]
 
-    def drawn(key, a, b):
-        t = binary_erosion(np.array([[ch == "1" for ch in row] for row in masks[key]]), iterations=3)
-        t = gaussian_filter(t.astype(float), 1.0)
-        return map_coordinates(t, [(b - y0) / s, (a - x0) / s], order=1, mode="constant")
+    def inner(key):
+        """The inside of the drawn hair. Above it there is nothing, so that its upper edge counts as inside."""
+        t = np.array([[ch == "1" for ch in row] for row in masks[key]])
+        t |= t.any(0) & ~np.logical_or.accumulate(t, 0)
+        return gaussian_filter(binary_erosion(t, iterations=3, border_value=1).astype(float), 1.0)
 
-    front = smoothstep(0.05, 0.35, np.cos(th))[None] * (1 - drawn("front", p[..., 0], p[..., 2]))
-    side = smoothstep(0.10, 0.45, np.abs(np.sin(th)))[None] * (1 - drawn("side", p[..., 1], p[..., 2]))
-    v = 1 - np.maximum(front, side)
+    inside = {key: inner(key) for key in ("front", "side")}
+
+    def drawn(key, a, b):
+        return map_coordinates(inside[key], [(b - y0) / s, (a - x0) / s], order=1, mode="constant")
+
+    def bare(p):
+        """Where the drawings show no hair at these points."""
+        at = th if p.shape[1] == m else 0.5 * (th[1:] + th[:-1])
+        front = smoothstep(0.05, 0.35, np.cos(at))[None] * (1 - drawn("front", p[..., 0], p[..., 2]))
+        side = smoothstep(0.10, 0.45, np.abs(np.sin(at)))[None] * (1 - drawn("side", p[..., 1], p[..., 2]))
+        return np.maximum(front, side)
+
+    # Where it ends up: in front of the skin, where it looks forward, and deeper where the hair starts
+    q = p.copy()
+    q[..., 1] += (clear(p[..., 1], p[..., 0], p[..., 2], 2.5) - p[..., 1]) * smoothstep(0.3, 0.7, -nn[..., 1])
+    d = start + [0, 3, 6] - q
+    q = q + d * (0.8 * (1 - smoothstep(10, 70, np.linalg.norm(d, axis=-1))))[..., None]
+    gone = np.maximum(bare(p), bare(q))
+    between = bare(0.5 * (q[:, 1:] + q[:, :-1]))  # beside the head two neighbours can lie far apart
+    gone[:, 1:], gone[:, :-1] = np.maximum(gone[:, 1:], between), np.maximum(gone[:, :-1], between)
+    v = 1 - gone
     # Under the ears the locks themselves are all there is
     v = np.minimum(v, 1 - smoothstep(end, end + 30, y[:, None]))
     # and where the fringe hangs free before the face there is skin behind it
@@ -89,14 +103,10 @@ def cap(shell, lift, masks, clear, open_from, loose, start, beside=None, n=130, 
         v, 1 - (smoothstep(loose - 34, loose - 10, y)[:, None] * smoothstep(0.55, 0.80, np.cos(th))[None])
     )
     v[y < shell.top + 24] = 1.0
-    k = nn[..., 1] < 0
-    p[..., 1] = np.where(k, clear(p[..., 1], p[..., 0], p[..., 2], 2.5), p[..., 1])
-    d = start + [0, 3, 6] - p  # where the hair starts it lies deeper as well
-    p = p + d * (0.8 * (1 - smoothstep(10, 70, np.linalg.norm(d, axis=-1))))[..., None]
     uv = np.stack(np.broadcast_arrays((th / np.pi * 0.5 + 0.5)[None], (g / g[-1])[:, None]), -1)
-    q = cut(np.concatenate([p, uv], -1), v)
-    corners = q.points[:, 3:][np.maximum(q.faces, 0)]
-    return Piece(q.points[:, :3], q.faces, corners, 0.0)
+    out = cut(np.concatenate([q, uv], -1), v)
+    corners = out.points[:, 3:][np.maximum(out.faces, 0)]
+    return Piece(out.points[:, :3], out.faces, corners, 0.0)
 
 
 def coloured(h, p, nn):
@@ -262,6 +272,7 @@ def combed(h, shell):
     usual = gaussian_filter1d(np.mean([s.mean(1) for s in src], 0), 1.5, axis=0, mode="nearest")
     own = 0.7 * (1 - h.get("calm", 0.3))
     out = []
+    open_ = smoothstep(-20, 30, rows - shell.top)  # side by side from the crown on, or paper shows between them
     for k in range(n):
         c0 = (k / (n - 1) - 0.5) * np.pi
         wobble = 0.030 * np.sin(rows / rg.uniform(70, 120) + rg.uniform(0, 6)) + 0.012 * np.sin(
@@ -274,8 +285,7 @@ def combed(h, shell):
         side = [
             np.stack(
                 [
-                    w
-                    * np.sin(np.clip(c0 + (wobble + s * half) * smoothstep(0, 60, rows - shell.top), -1.55, 1.55)),
+                    w * np.sin(np.clip(c0 + (wobble + s * half) * open_, -1.55, 1.55)),
                     rows,
                 ],
                 -1,

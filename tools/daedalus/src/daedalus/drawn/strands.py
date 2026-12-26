@@ -31,6 +31,21 @@ def rimmed(lock, least=0.30):
     return least + (1 - least) * (a * (0.5 - 0.5 * AROUND) + b * (0.5 + 0.5 * AROUND))
 
 
+def pointed(b, least=12.0):
+    """How much of its width every row of a lock keeps, so that it runs out to a tip where it is still broad in the round
+    when it ends: a drawing that shows it edge-on has its tip, and does not see how broad it is there."""
+    outer = b[:, : len(OUT)]
+    wide = np.linalg.norm(np.diff(outer, axis=1), axis=-1).sum(1)
+    centre = outer[:, len(OUT) // 2]
+    step = np.linalg.norm(np.diff(centre, axis=0), axis=1)
+    left = np.r_[np.cumsum(step[::-1])[::-1], 0.0]
+    most = wide[left < 30].max()
+    if most < least:
+        return np.ones(len(b))
+    want = most * np.sqrt(np.clip(left / (0.9 * most), 0, 1))
+    return np.where(left < 0.9 * most, np.clip(want / np.maximum(wide, 1e-3), 0.015, 1), 1.0)
+
+
 class Hung(Lock):
     """A lock that knows the volume it lies on. push(points, lock) keeps it in bounds, good is the share of it that no
     other drawing shows better."""
@@ -45,8 +60,13 @@ class ViewLock(Hung):
 
     axis is the coordinate that the drawing does not show, place(points, move) gives it, and view points to the
     viewer: where the surface turns away from the drawing the painted side is kept towards it, or the edges turn
-    inside out.
+    inside out. under is the length of its beginning that belongs under the others, see `rooted`. Above the row `solid`
+    it reaches down to the layer underneath: where it is the outline of the head, and a neighbour lies deeper, the paper
+    would show between the two.
     """
+
+    under = 0.0
+    solid = -np.inf
 
     def __init__(
         self, name, left, right, *, axis, place, view, move=0.0, ebb=0.0, free=0.0, source=None, **options
@@ -113,10 +133,14 @@ class ViewLock(Hung):
             f = (0.5 + 0.5 * AROUND)[None, :, None]
             b = b + (shell.dome(b[:, :1] * (1 - f) + b[:, len(OUT) - 1 : len(OUT)] * f) - b) * over
         b = self.gather(b)
+        tip, c = pointed(b), b[:, len(OUT) // 2][:, None]
+        b, self.size = c + (b - c) * tip[:, None, None], self.size * tip
         # No root end is ever seen: a lock comes out from under the others, or from the start of all hair
         first = np.inf if self.source is None else np.linalg.norm(b[0, len(OUT) // 2] - self.source[0])
         self.lift = (
-            self.level - 4.0 * t - (self.level + 9.0) * smoothstep(45, 70, first) * smoothstep(24, 4, self.s)
+            self.level
+            - 4.0 * t
+            - (self.level + 9.0) * smoothstep(45, 70, first) * smoothstep(24, 4, self.s - self.under)
         )
         n = shell.normal(b.reshape(-1, 3)).reshape(b.shape)
         # Where the surface turns away from its drawing a drawn line would be stretched to a broad stripe: how wide a
@@ -130,7 +154,8 @@ class ViewLock(Hung):
         n = unit(n + self.view * (0.8 * smoothstep(0.60, 0.95, side)))
         n = unit(n + (self.view - n) * self.free[:, None, None])
         keep = self.bulge, self.thick
-        self.bulge, self.thick = self.bulge * self.size, self.thick * self.size
+        deep = (self.lift + 6.0) * (1 - self.free) * smoothstep(35, -35, b[:, len(OUT) // 2, 2] - self.solid)
+        self.bulge, self.thick = self.bulge * self.size, np.maximum(self.thick, deep) * self.size
         p = self.thicken(b, n)
         self.bulge, self.thick = keep
         self.P, self.N = (p if push is None else push(p, self)), n
@@ -348,3 +373,51 @@ def piece_of(q, a, b, tl=None, tr=None):
         e = np.stack([np.interp(rows, np.arange(len(e)), v) for v in e.T], 1)
         out["edge"] = e + (0.6 - e) * smoothstep(0.95, 0.75, np.stack([tl, tr], 1))
     return out, at
+
+
+def rooted(q, at, hair=None, reach=1.1, most=45.0):
+    """A lock that begins in the middle of the hair, continued backwards to a tip: there it comes out from under the
+    others, and where none of them covers it no straight cut shows. q and at as `piece_of` returns them. hair(across,
+    row) tells how much a place of its drawing is hair: it goes no further than that, or it would lie on the face.
+    Returns both anew, and the length of what was added."""
+    left, right = A(q["left"], float), A(q["right"], float)
+    c, half, n = 0.5 * (left + right), 0.5 * (right - left), len(left)
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
+    more = float(min(reach * 2 * np.linalg.norm(half[0]), most, 0.5 * s[-1]))
+    way = unit(c[0] - np.array([np.interp(14.0, s, v) for v in c.T]))
+    if hair is not None:
+        p = c[0] + way * np.linspace(0, more, 12)[:, None]
+        more *= float(np.cumprod(hair(p[:, 0], p[:, 1]) > 0.5).mean())
+    if more < 5:
+        return q, at, 0.0
+    t = np.linspace(-more, s[-1], n)
+    k = np.interp(t, s, np.arange(n))  # the old sample at every new one
+
+    def take(v, k):
+        v = A(v, float)
+        at = np.broadcast_arrays(k[:, None], np.arange(v.shape[1])[None])
+        return map_coordinates(v, at, order=1, mode="nearest")
+
+    def rows(v):
+        """The same for a table with a number of rows of its own."""
+        return np.interp(np.linspace(0, n - 1, len(v)), np.arange(n), k) / (n - 1) * (len(v) - 1)
+
+    def line(v):
+        v = A(v, float)
+        along = np.interp(v[:, 0] * (n - 1), np.arange(n), s)
+        return np.column_stack([(along + more) / (s[-1] + more), v[:, 1:]])
+
+    before = np.maximum(-t, 0)[:, None]
+    middle = take(c, k) + way * before
+    side = take(half, k) * np.sqrt(np.clip(1 - before / more, 0, 1))
+    tones = A(q["tones"], float)
+    out = dict(
+        q,
+        left=middle - side,
+        right=middle + side,
+        tones=take(tones.reshape(len(tones), -1), rows(tones)).reshape(tones.shape),
+        lines=[line(v) for v in q["lines"]],
+    )
+    if "edge" in q:
+        out["edge"] = take(q["edge"], rows(q["edge"]))
+    return out, np.interp(k, np.arange(n), at), more

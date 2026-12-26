@@ -200,15 +200,22 @@ def laid(r, view, surface, *, lift=2.0, limit=2.5, step=0.9, keep=None, flip=1, 
     return Piece(v, f, on_box(q, r["box"])[f])
 
 
-def behind(r, w, c, d, *, angle=24.0, lift=1.6, limit=2.5, shift=0.0, step=1.0):
+def behind(r, w, c, d, *, angle=24.0, lift=1.6, limit=2.5, shift=0.0, step=1.0, end=None):
     """The far side of a thing that goes all the way round. The side drawing ends there; it goes on as in a mirror.
 
     w, c, d: half its width, its middle and half its depth as functions of the row. angle: how far the piece reaches to
-    both sides of the middle of the back, in degrees.
+    both sides of the middle of the back, in degrees. end: the stretch of the drawing, from and to, whose rows count: a
+    thing that lies aslant is higher there than in front. None comes back where it does not reach that far.
     """
     a, x0, y0 = field_of(r, step)
     y0 = y0 + shift
-    k = np.flatnonzero((a > 0.5).sum(1) > 3)
+    seen = a > 0.5
+    if end is not None:
+        x = x0 + step * np.arange(a.shape[1])
+        seen = seen[:, (x > end[0]) & (x < end[1])]
+    k = np.flatnonzero(seen.sum(1) > (3 if end is None else 0.6 * seen.shape[1]))
+    if len(k) < 3:
+        return None
     row = np.linspace(y0 + k[0] * step, y0 + k[-1] * step, max(6, int(len(k) * step / 3)))
     t = np.radians(np.linspace(-angle, angle, 17))
     edge = np.minimum(row - row[0], row[-1] - row)
@@ -528,8 +535,11 @@ def gear(o, hair_front, hair_side, neck, px=5.0):
                 )
                 if piece is not None:
                     yield name + "." + s, piece, pic
-            if own:
-                yield name + ".B", behind(p, w, c, d), pic
+            row = A([0.5 * (p["box"][1] + p["box"][3])])
+            at, deep = (float(np.ravel(v(row))[0]) for v in (c, d))
+            piece = behind(p, w, c, d, end=None if own else (at + 0.82 * deep, at + 0.95 * deep))
+            if piece is not None:
+                yield name + ".B", piece, pic
         elif q["view"] == "front":
             piece = laid(p, "front", hair_front, keep=lambda a, r: shown(hair_front, a, r))
             if piece is not None:

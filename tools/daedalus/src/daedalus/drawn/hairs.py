@@ -214,7 +214,7 @@ def fill(rows, v, w=3):
 def body(kit, r, front, side):
     """What both outlines say about the volume of the hair, row by row, on the table.
 
-    half: how wide it is from the front (all of it, the bangs alone, the hair behind them alone). From the side:
+    half: how wide it is from the front (all of it, the bangs alone). From the side:
     front, its foremost edge; strand0 and strand1, the lock that hangs before the ear; mass, where the hair behind
     the ear begins; back.
     """
@@ -225,7 +225,7 @@ def body(kit, r, front, side):
     at = A(s["at"])
     f_skin, m_skin = (np.interp(rows, s["rows"], at[:, i]) for i in (1, 2))
     half = {}
-    for key, a in (("all", np.maximum(*al)), ("back", al[0]), ("bangs", al[1])):
+    for key, a in (("all", np.maximum(*al)), ("bangs", al[1])):
         lo, hi, _ = spans(front, a, rows, -420, 420)
         k = np.isfinite(lo)
         v = np.full(len(rows), np.nan)
@@ -267,10 +267,11 @@ def body(kit, r, front, side):
     for key, q in half.items():
         q[k[-1] - 1 :] = np.nan
         res["half_" + key] = fill(rows, q)
-    first = {key: float(rows[np.flatnonzero(np.isfinite(q))[-1]]) for key, q in half.items()}
-    res["ends"] = first
-    has = np.isfinite(out["strand0"])
-    res["strand"] = [float(rows[has][0]), float(rows[has][-1])] if has.sum() > 6 else None
+    # Far above the eyes all hair lies on the head: a gap there is one between two locks, and nothing hangs yet
+    first = r["eyes"][r["use"]]["iris"]["centre"][1] - 85.0
+    has = rows[np.isfinite(out["strand0"])]
+    hangs = len(has) > 6 and has[-1] > first + 24
+    res["strand"] = [float(max(has[0], first)), float(has[-1])] if hangs else None
     for key, q in out.items():
         q[k[-1] - 1 :] = np.nan
         res[key] = fill(rows, q)

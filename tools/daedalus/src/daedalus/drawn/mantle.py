@@ -250,6 +250,19 @@ def mantles(b, head, eye, fold=None):
         )
         return outside(q * (1 + dent[:, None] * k), r, th, 9)
 
+    def behind(q, r, th):
+        """The front view shows the widest place of the hair. Where the fringe is narrower, that lies behind it: there
+        the hair stands out until it is as wide as drawn."""
+        half, sine = of("half_all", r), np.maximum(np.sin(th), 1e-3)
+        want = half + 7 * smoothstep(0, 14, half - of("half_bangs", r)) * smoothstep(60, 130, r) - 7
+        a = np.arctan2(of("half_bangs", r), axis_far(r) - np.interp(r, *fold))[:, None] if fold else np.pi / 2
+        a = np.clip(a, np.radians(70), np.radians(110))
+        b = np.clip(a + np.radians(28), np.radians(100), np.radians(130))
+        k = smoothstep(a, b, th[None]) * smoothstep(b + np.radians(45), b + np.radians(5), th[None])
+        lift = np.where(k > 0.05, (want[:, None] / (q * sine) - 1) / np.maximum(k, 0.05), np.inf).min(1)
+        new = q * (1 + gaussian_filter1d(np.clip(lift, 0, 0.6), 3.0, mode="nearest")[:, None] * k)
+        return np.maximum(q, np.minimum(new, q[:, -1:] / np.maximum(-np.cos(th), 1e-3)))  # no deeper than the back
+
     def outside(q, r, th, gap):
         """Not below the skin. Over the crown the rings of the skull say nothing about the distance to it."""
         return q + np.maximum(skin(r, th) + gap - q, 0) * smoothstep(90, 130, r)[:, None]
@@ -292,7 +305,7 @@ def mantles(b, head, eye, fold=None):
         q = outside(whole(r, th) - 7, r, th, 3)
         hang = np.stack([oval(th, half[i], min(mass[i], m[i] - 25), m[i], back[i], 2.4) for i in range(len(r))])
         k = smoothstep(split + 40, split + 100, r)[:, None]
-        return np.maximum(q + (hang - q) * k, 1.0)
+        return np.maximum(behind(q + (hang - q) * k, r, th), 1.0)
 
     return Mantle(top, end, axis, near), Mantle(top, end, axis_far, far), split
 

@@ -6,6 +6,7 @@ one that shows it more squarely stay.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter, minimum_filter1d
@@ -15,7 +16,7 @@ from ..craft.curves import smoothstep
 from ..craft.locks import AROUND, OUT, dress
 from .crown import cap, combed, rays, under_picture
 from .mantle import Bare, Hull, Mantle, mantles, temple
-from .strands import VIEWS, Read, lock_from, middle, piece_of
+from .strands import VIEWS, Read, lock_from, middle, piece_of, rooted
 
 A = np.array
 LEAD = 0.2  # the front view rules a little beyond the place where the side view shows a lock as well
@@ -343,6 +344,21 @@ def stretches(f, least=0.12):
     return out, ebb
 
 
+def blunt(q, ebb, least=5.0):
+    """How much a lock has to narrow, row by row, so that it is not cut off straight. A tip that was drawn stays as it
+    is: two strips of one lock share the edge between them, and narrowed they would show the skin there."""
+    s = np.r_[0, np.cumsum(steps(0.5 * (q["left"] + q["right"])))]
+    left, drawn = s[-1] - s, np.linalg.norm(q["left"] - q["right"], axis=1)
+    wide = drawn * (1 - ebb)
+    most = wide[-max(3, len(wide) // 6) :].max()
+    if most <= least:
+        return np.zeros(len(s))
+    straight = smoothstep(0.75, 0.95, np.interp(0.25 * most, left[::-1], wide[::-1]) / most)
+    reach = (0.8 + 0.5 * straight) * most
+    want = max(most, wide[left < reach].max()) * np.sqrt(np.clip(left / reach, 0, 1))
+    return np.where((left < reach) & (drawn > 1e-3), 1 - np.clip(want / np.maximum(drawn, 1e-3), 0, 1), 0.0)
+
+
 def head_of_hair(h, head, eye, density=3.2):
     """All locks of a head from the reading h. head: see `bust.Head`. eye: the row of the eyes.
 
@@ -390,15 +406,12 @@ def head_of_hair(h, head, eye, density=3.2):
             if part is None:
                 continue
             entry, at = piece_of(f.entry, *part, *f.pulled)
+            under = 0.0
+            if part[0] == 0 and f.middle[0, 2] > f.shell.top + 60 and np.linalg.norm(f.middle[0] - start) > 70:
+                seen = {"front": "front", "left": "side", "right": "side"}.get(f.view)
+                entry, at, under = rooted(entry, at, seen and partial(places.hull.drawn, seen))
             row, eb, free, deep = (
                 np.interp(at, np.arange(len(v)), v) for v in (f.middle[:, 2], ebb, f.free, worse)
-            )
-            # What does not end in a tip of its own gets one: no lock is cut off straight
-            s = np.r_[0, np.cumsum(steps(0.5 * (entry["left"] + entry["right"])))]
-            wide = np.linalg.norm(entry["left"] - entry["right"], axis=1) * (1 - eb)
-            wide = wide[-max(3, len(wide) // 6) :].max()
-            blunt = (
-                1 - np.sqrt(np.clip((s[-1] - s) / max(1.3 * wide, 1e-6), 0, 1)) if wide > 5 else np.zeros(len(s))
             )
             high = 0.3 + 0.7 * smoothstep(f.shell.top + 10, f.shell.top + 90, row)  # flat over the crown
             up = (f.lift + order) * high + 7.0 * smoothstep(0.70, 0.97, own) * (f.key != "bangs")
@@ -409,7 +422,7 @@ def head_of_hair(h, head, eye, density=3.2):
                 f.view,
                 f.place,
                 move=np.interp(at, np.arange(len(f.move)), f.move),
-                ebb=np.maximum(eb, blunt),
+                ebb=np.maximum(eb, blunt(entry, eb)),
                 free=free,
                 lift=up,
                 paint=paint,
@@ -427,7 +440,9 @@ def head_of_hair(h, head, eye, density=3.2):
                 pen=(line / 1.25) ** 0.5,
                 shadow=0.10,
             )
-            lock.good, lock.push = float(good[k]), bounds
+            lock.good, lock.push, lock.under = float(good[k]), bounds, under
+            # The fringe only where it begins: further down it hangs before the forehead
+            lock.solid = f.shell.top + 65 if f.key == "bangs" else f.shell.low + 25
             out.append(lock)
             kept[f.key][0] += n == 0
     look = dict(paint=paint, density=density, root=4.0, fade=8.0, edge=0.32 * line, shadow=0.0)

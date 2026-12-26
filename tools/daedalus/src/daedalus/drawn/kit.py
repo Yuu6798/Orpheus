@@ -78,6 +78,8 @@ class Kit:
 
     def __init__(self, path):
         self.path = Path(path).resolve(strict=True)
+        if self.path.is_dir():
+            raise ValueError(f"{path} is a folder: name the kit file in it, such as kit.json")
         self.data = read(self.path)
         if not isinstance(self.data, dict) or self.data.get("schema_version") != SCHEMA:
             raise ValueError(f"expected {SCHEMA}")

@@ -7,19 +7,22 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy.ndimage import binary_closing, binary_fill_holes
 
 from daedalus.build import build
 from daedalus.cli import main
 from daedalus.contract import read, write
 from daedalus.craft.pieces import square
-from daedalus.drawn import lines, maps, solids
+from daedalus.drawn import hairs, lines, maps, solids
 from daedalus.drawn.bust import Head
+from daedalus.drawn.combing import comb
 from daedalus.drawn.heads import FrontHead, SideHead
 from daedalus.drawn.kit import PARTS, Kit, crops
-from daedalus.drawn.mane import Choice
-from daedalus.drawn.mantle import Mantle, oval
+from daedalus.drawn.mane import Choice, blunt
+from daedalus.drawn.mantle import Mantle, mantles, oval
 from daedalus.drawn.recipe import gaps, head
+from daedalus.drawn.strands import OUT, pointed, rooted
 from daedalus.drawn.traced import sheet
 from daedalus.drawn.views import Side
 from daedalus.verify import verify_take
@@ -89,7 +92,7 @@ def test_every_lock_is_found_with_its_colour(tables):
     hair = tables["hair"]
     assert {k: v["count"] for k, v in tables["report"]["locks"].items()} == {"bangs": 11, "back": 15, "left": 11}
     for lock in tables["report"]["locks"].values():
-        assert lock["covered"] > 0.97 and lock["spill"] < 0.02
+        assert lock["covered"] > 0.97 and lock["spill"] < 0.02 and lock["filled"] < 0.2
     near(hair["palette"][3][1:], TONE, 3)
     assert np.sum(hair["ink"]) < 0.6 * np.sum(hair["palette"][0][1:])
     ends = sorted(max(q["left"][-1][1], q["right"][-1][1]) for q in hair["left"])
@@ -141,6 +144,8 @@ def test_the_head_is_built_from_the_tables_and_lies_on_the_drawing(design, take)
         )  # the drawing goes on over the shoulders, the head ends with the neck
         a, b = drawn[rows, :, 3] > 127, made[rows, :, 3] > 127
         seen[view] = (a & b).sum() / (a | b).sum()
+        above = b[: round(0.4 * len(b))]  # nowhere over the brow paper shows through the hair
+        assert (binary_fill_holes(binary_closing(above)) & ~above).sum() < 25, view
     assert min(seen.values()) > 0.9, seen
     with np.load(take / "model.npz") as model:
         names = [str(v) for v in model["part_names"]]
@@ -201,6 +206,43 @@ def test_a_kit_says_what_is_wrong_with_it(small):
     ):
         with pytest.raises(ValueError, match=match):
             Kit(path()).check()
+    with pytest.raises(ValueError, match="is a folder: name the kit file"):
+        Kit(small().parent)
+
+
+def test_the_layers_that_every_kit_has_are_enough(kit, tmp_path):
+    """No hair behind the bangs, no horns, no ornaments: the crown and the back come from the side view."""
+    data = read(kit)
+    for part in ("back", "solid", "charm"):
+        del data["layers"]["front"][part]
+    for part in ("solid", "charm"):
+        del data["layers"]["left"][part]
+    write(kit.parent / "plain.json", data)
+    report = head(kit.parent / "plain.json", tmp_path / "plain")
+    assert set(report["locks"]) == {"bangs", "left"} and not report["horns"] and not report["charms"]
+    hair = read(tmp_path / "plain" / "hair.json")
+    assert not hair.get("back") and np.isfinite(hair["body"]["half_all"]).all()
+
+
+class Slit(Kit):
+    """A kit whose side view shows the hair parted from high above the brow down to the ear."""
+
+    def layer(self, view, part):
+        picture = super().layer(view, part)
+        if (view, part) == ("left", "hair"):
+            picture = picture.copy()
+            corner = np.array(DOLL["VIEWS"]["left"][1])
+            slit = (np.array([(-30, 100), (-8, 100), (-8, 420), (-30, 420)]) - corner) * DOLL["SCALE"]
+            ImageDraw.Draw(picture).polygon([*map(tuple, slit)], fill=(0, 0, 0, 0))
+        return picture
+
+
+def test_a_gap_between_two_locks_on_the_crown_is_no_hanging_lock(kit, tables):
+    face = tables["read"]
+    front, side = hairs.Front(face), hairs.Side(face)
+    eye = face["eyes"][face["use"]]["iris"]["centre"][1]
+    first = hairs.body(Slit(kit), face, front, side)["strand"][0]
+    assert first == pytest.approx(eye - 85)
 
 
 def test_crops_are_cut_and_asked_for(kit, tmp_path, small):
@@ -325,6 +367,82 @@ def test_an_ornament_is_closed_and_faces_its_way():
     assert solids.buried(p, (100.0, 10.0), 90.0, lambda a, r: a * 0 - 50, lambda b, r: b * 0 + 90) == 0
 
 
+def parting(goes, thick=0, size=900):
+    """Hair that falls from one point to both sides, with nothing between. goes: past the lower edge. thick: how much
+    hair there is over the crown."""
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    s = np.linspace(0, 1, 60)
+    low = size + 60 if goes else 0.86 * size
+    for k in (-1, 1):
+
+        def arc(wide, high, top, k=k):
+            x = size / 2 + k * wide * np.sin(np.pi / 2 * np.minimum(1.6 * s, 1)) * (1 - 0.12 * s)
+            return np.column_stack([x, top + (low - top) * (high * s + (1 - high) * s**2)])
+
+        outer, inner = arc(330, 0.05, 90), arc(150, 0.30, 90 + thick)
+        d.polygon([*map(tuple, np.vstack([outer, inner[::-1]]))], fill=(90, 100, 170, 255))
+        for q in (outer, inner, 0.5 * (outer + inner), np.vstack([outer[-1:], inner[-1:]])):
+            d.line([*map(tuple, q)], fill=(20, 20, 50, 255), width=5)
+    return im
+
+
+@pytest.mark.parametrize(("goes", "thick"), [(False, 0), (True, 0), (False, 110)])
+def test_locks_run_from_the_parting_down_even_past_the_edge(goes, thick):
+    top, picture = np.array([450.0, 90.0]), parting(goes, thick)
+    if not thick:
+        locks = comb(picture, centre=0.1)
+        near(locks.out(locks.root), top, 45)
+    locks = comb(picture, top)
+    assert locks.filled < 0.05 and locks.covered > 0.95
+    assert goes or locks.spill < 0.05  # nothing is made up between the two sides
+    for q in locks.strips:
+        away = np.linalg.norm(q.middle - locks.root, axis=1)
+        assert away.min() < 170 + thick and away[-1] > 0.9 * away.max() > 900 and q.goes == goes
+
+
+def lock(wide, rows=(100.0, 300.0), n=64):
+    """A hanging lock as a table: wide(t) is its width from the root (0) to the end (1)."""
+    y, half = np.linspace(*rows, n), 0.5 * wide(np.linspace(0, 1, n))
+    left, right = (np.column_stack([k * half, y]) for k in (-1, 1))
+    grid = np.linspace(0, 200, 44)[:, None, None] * np.ones((1, 9, 3))
+    return dict(
+        left=left, right=right, tones=grid, lines=[[[0.0, 0.5, 1.0], [1.0, 0.5, 1.0]]], edge=np.ones((44, 2))
+    )
+
+
+def test_a_drawn_tip_stays_and_a_straight_end_gets_one():
+    none = np.zeros(64)
+    tip = lock(lambda t: 40 * np.sqrt(1 - t))
+    assert blunt(tip, none).max() < 0.35  # the lock keeps its width, or skin shows beside it
+    straight = blunt(lock(lambda t: 40 + 0 * t), none)
+    assert straight[-1] > 0.9 and not straight[:44].any()
+    # The same in the round: the drawing shows the lock edge-on, and its end is broad all the same
+    y = np.linspace(100, 300, 40)
+    flat = np.stack(np.broadcast_arrays(OUT * 30.0, 0.0, y[:, None]), -1)
+    keeps = pointed(flat)
+    assert keeps[-1] < 0.05 and (keeps[:28] == 1).all() and (np.diff(keeps[28:]) <= 0).all()
+    assert (pointed(flat * [0.1, 1, 1]) == 1).all()
+
+
+def test_a_lock_that_begins_in_the_middle_comes_out_from_under_the_others():
+    q = lock(lambda t: 40 * np.sqrt(1 - t))
+    new, at, more = rooted(q, np.arange(64.0))
+    wide = np.linalg.norm(np.array(new["left"]) - new["right"], axis=1)
+    assert more == pytest.approx(44) and wide[0] < 1 and wide.max() > 38
+    near(new["left"][0], (0, 100 - more), 1)
+    near(new["left"][-1], q["left"][-1], 1e-6)
+    assert at[0] == 0 and at[-1] == 63 and (np.diff(at) >= 0).all()
+    # What was read stays at its place: the colours of a row, and the line inside
+    row = np.interp(200, new["left"][:, 1], np.arange(64)) / 63 * 43
+    near(np.interp(row, np.arange(44), new["tones"][:, 4, 0]), 100, 4)
+    near(new["lines"][0][0][0], more / (more + 200), 1e-6)
+    # It never grows over what is not hair, such as a jaw that the lock comes out from behind
+    assert 10 < rooted(q, np.arange(64.0), lambda x, row: 1.0 * (row > 85))[2] < 16
+    same, _, more = rooted(q, np.arange(64.0), lambda x, row: 0.0 * row)
+    assert same is q and more == 0
+
+
 def test_regions_are_filled_with_triangles():
     t = np.linspace(0, 2 * np.pi, 60, endpoint=False)
     loop = np.column_stack([10 * np.cos(t), 10 * np.sin(t)])
@@ -348,6 +466,18 @@ def test_the_volume_of_the_hair_keeps_both_outlines():
     near(shell.back(0 * rows, rows), deep, 1)
     out = shell.normal(np.column_stack([wide, 0 * rows, rows]))
     assert (out[:, 0] > 0.8).all() and (np.abs(out[:, 1]) < 0.1).all()
+
+
+def test_behind_a_narrow_fringe_the_hair_is_as_wide_as_drawn(tables):
+    face, body = tables["read"], dict(tables["hair"]["body"])
+    rows, wide = (np.array(body[k], float) for k in ("rows", "half_all"))
+    body["half_bangs"] = 0.8 * wide
+    eye = face["eyes"][face["use"]]["iris"]["centre"][1]
+    _, far, _ = mantles(body, Head(face["skull"]), eye, (rows, 0 * rows - 10))
+    at = np.arange(130, 330, 10.0)
+    near(np.interp(at, far.rows, far.W), np.interp(at, rows, wide), 4)
+    on = (far.rows > 130) & (far.rows < 330)
+    assert (far.y[on].max(1) < far.B[on] + 2).all()  # and not deeper than the side view shows it
 
 
 def strip(x0, x1):
