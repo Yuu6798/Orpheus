@@ -1,3 +1,5 @@
+import base64
+import json
 import re
 import struct
 
@@ -89,6 +91,31 @@ def test_npr_links_and_angle_limits():
     for bad in (dict(face_blockers=["skin"]), dict(turn_deg=[80, 50]), dict(brow_alpha=2)):
         with pytest.raises(ValueError):
             lighting(parts, materials, {"look": bad})
+
+
+def test_an_outline_may_lie_deeper_than_its_surface(tmp_path):
+    """Then it only shows around the whole of a thing, and not between the locks of its hair."""
+    data = doll()
+    data["parts"] = data["parts"][:2]
+    names, used = ([q[key] for q in data["parts"]] for key in ("id", "material"))
+    write(tmp_path / "spec.json", data)
+    build(tmp_path / "spec.json", tmp_path / "plain")
+    assert "sinks" not in read(tmp_path / "plain" / "look.json")["toon"]["outline"]
+    data["materials"][used[0]]["sink_mm"] = 6
+    data["look"] = dict(data.get("look", {}), outlines={names[1]: dict(sink_mm=2.5)})
+    write(tmp_path / "spec.json", data)
+    build(tmp_path / "spec.json", tmp_path / "sunk")
+    look = read(tmp_path / "sunk" / "look.json")["toon"]["outline"]
+    assert look["sinks"][names[0]] == 6 and look["sinks"][names[1]] == 2.5
+    page = (tmp_path / "sunk" / "viewer.html").read_text("utf-8")
+    (payload,) = re.findall(r'id="data"[^>]*>([^<]+)<', page)
+    inks = np.frombuffer(base64.b64decode(json.loads(base64.b64decode(payload))["inks"]), "<f4").reshape(-1, 4)
+    assert np.allclose(inks[:, 3], [0.006, 0.0025])
+    for bad in (-1, 101, True, "6"):
+        data["look"]["outlines"][names[1]]["sink_mm"] = bad
+        write(tmp_path / "spec.json", data)
+        with pytest.raises(ValueError, match="sink_mm"):
+            build(tmp_path / "spec.json", tmp_path / "bad")
 
 
 def test_pixel_comparison_does_not_rate_art(tmp_path):

@@ -20,16 +20,19 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 - 髪・目・布・飾りを描き込んだ見本は [設計書](examples/craft_spec.json) と [組立コード](examples/craft_build.py) です。`uv run --no-sync daedalus build examples/craft_spec.json ../../projects/craft-doll` で 40 秒ほどかかります。使っている部品は [作り方の部品](#作り方の部品craft) にあります。
 - 表情 8 つと母音 5 つ、まばたきを付けた粗い頭は [設計書](examples/face_spec.json) と [組立コード](examples/face_build.py) です。`uv run --no-sync daedalus build examples/face_spec.json ../../projects/face-doll` で 10 秒ほどかかります。ビューアーの「表情」の欄で切り替わり、`uv run --no-sync python -m daedalus.craft.stills ../../projects/face-doll ../../projects/face-doll.png` で全部の顔が 1 枚に並びます。
 - 髪と袖と裾を揺らして歩く人形は [設計書](examples/move_spec.json) と [組立コード](examples/move_build.py) です。`uv run --no-sync daedalus build examples/move_spec.json ../../projects/move-doll` で 30 秒ほどかかります。補助の骨を全部付け、光がついて回るビューアーで開きます。
+- 設定画をレイヤーに分けた絵から頭を読む見本は [架空のキャラの絵](examples/layers.py) です。`uv run --no-sync python examples/layers.py ../../projects/toy`、`uv run --no-sync daedalus head ../../projects/toy/kit.json ../../projects/toy-design`、`uv run --no-sync daedalus build ../../projects/toy-design/spec.json ../../projects/toy-take` の順で、合わせて 90 秒ほどかかります。
 - 実際のキャラの素材と設計、生成物は Orpheus の Git 管理外の `projects/` に置きます。`take/source` と `freeze` は入力一式を含みます。単一 HTML にも設定画の比較枠、モデル、塗膜と動きが入ります。
 
 ## コマンド
 
-以下の `SPEC` は設計書、`TAKE` と `REF` は `manifest.json` のある完成ディレクトリです。コマンドの前に `uv run --no-sync daedalus` を付けます。
+以下の `SPEC` は設計書、`KIT` はレイヤーの場所を書いた `kit.json`、`TAKE` と `REF` は `manifest.json` のある完成ディレクトリです。コマンドの前に `uv run --no-sync daedalus` を付けます。
 
 | 引数 | 用途 |
 |---|---|
 | `demo DIR [--detailed]` | 合成入力と `DIR/take` を作り、照合して検査する |
 | `build SPEC DIR` | 入力を保存し、設計書の指定に従って `DIR` に組み立てる |
+| `crops KIT DIR` | 設定画から正面・横顔・目を切り出し、レイヤー分解の依頼文（`image-job/0.1`）を `DIR` に書く。送信はしない |
+| `head KIT DIR` | レイヤーに分けた絵から頭を読み、設計書・表・確認用の絵を `DIR` に書く。続けて `build DIR/spec.json` で組む（[手引き](../../docs/daedalus-drawn.md)） |
 | `measure TAKE DIR [--model3d PATH]` | 設定画と重ねて `*_over.png` と `notes.json` を作る |
 | `verify TAKE [--spec SPEC]` | 設計コードを実行せず、保存した入力、エンジン、環境、成果物と形・骨・重ね着を検査する。凍結先のフォルダーも指定できる。`--spec` は元ファイルも照合する |
 | `replay SPEC REF DIR [--model3d PATH]` | 新しい場所に組み直し、マニフェストを含む全ファイルを比較する |
@@ -158,7 +161,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 - `look.face_blockers` に顔に影を落とす前髪・飾りの部品 ID を列挙します。顔の影を使うときはこれを指定します。空なら顔の塗りに自己影を付けず、材質の `skin` の数も効きません。`look.directions` で `face`、`hair`、`body`、`legs` ごとに角度の対を度で指定し、`look.lights` で各群の `angle_deg`、`resolution_m`、`filter_px`、`blockers` を設定できます。
 - `look.finish` は `"full"` か、`follow`（光がカメラについて回る）、`soft_deg`（影の縁が、落とす物から遠いほどぼける。0〜60）、`samples`（止まった絵を重ね描きする回数）、`smooth`（寄っても離れても絵がなめらか）、`coarse_from`（この枚数を超える面は、動く間だけ影と線を軽い形で描く）、`dusk`（夕暮れのボタン）のうち要る物を並べます。`viewer.html` だけに効きます。
 - 材質の `gloss` は、`matcap` の材質を塗りの上に重ねます。`{"material": "satin", "how": "screen", "amount": 0.7}` の形で、`screen` は明るく、`multiply` は暗くします。`look.finish` が要ります。
-- `look.outlines` は部品 ID ごとに `width_mm` と `ink` を上書きできます。線の太さには各頂点の `line_width` が掛かります。`over` は眉や目尻のための正射影向けの重ねです。`look.brow_distance_m`、`brow_alpha`、`turn_deg` を設定できます。
+- `look.outlines` は部品 ID ごとに `width_mm`・`ink`・`sink_mm` を上書きできます。線の太さには各頂点の `line_width` が掛かります。`sink_mm` は、ビューアーの輪郭線を面より奥に置く距離です。髪のように重なる部品で、線を外まわりにだけ残します。`over` は眉や目尻のための正射影向けの重ねです。`look.brow_distance_m`、`brow_alpha`、`turn_deg` を設定できます。
 
 ### 作り方の部品（craft）
 

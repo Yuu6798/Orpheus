@@ -82,7 +82,7 @@
   {"prefix": "mv.workflow", "formats": ["orpheus-workflow", "orpheus-fx-evidence", "orpheus-workflow-chain"]},
   {"prefix": "terpsichore", "formats": ["terpsichore-job", "terpsichore-run"]},
   {"prefix": "terpsichore.dance", "formats": ["terpsichore-character", "terpsichore-dance", "terpsichore-job"]},
-  {"prefix": "daedalus", "formats": ["daedalus-spec", "daedalus-manifest", "daedalus-faces", "daedalus-notes", "daedalus-freeze"]}
+  {"prefix": "daedalus", "formats": ["daedalus-kit", "daedalus-spec", "daedalus-manifest", "daedalus-faces", "daedalus-notes", "daedalus-freeze"]}
  ],
  "dossiers": [
   {"id": "mv.dance.plan", "compatibility": {"path": "docs/formats.md", "section": "## 互換の約束"}, "criteria": [], "approval": null},

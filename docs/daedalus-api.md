@@ -2,6 +2,8 @@
 
 **この 1 ページに `spec.json` の全許可キー・標準骨格ボーン一覧・全公開関数シグネチャ・座標規約・キャリブレーション指針を集約しています。** まずここを読んでから書き始めてください（細切れの `python -c` スキーマ調査は不要です）。
 
+**頭を作るとき**: 設定画をレイヤー（前髪・髪の無い頭・横から見た髪・目の部品など）に分けた絵があれば、髪や顔を自分で組み始める前に、`daedalus head KIT/kit.json DIR` を回してください。描かれた線から束・顔・目・角・飾りを読んだ設計書ができ、そこから直せます（[手引き](daedalus-drawn.md)）。設定画しか無いときは、`daedalus crops` が切り出しと依頼文を書きます。
+
 ---
 
 ## 1. 座標規約と `spec.json` 完全スキーマ
@@ -17,8 +19,8 @@
   * **許可される `kind`**（4 種のみ）: `"painted"`（既定・トゥーン塗り）, `"skin"`, `"matcap"`（不透明 RGB 球面環境マップ）, `"over"`（前髪の上に透ける眉など）。**※ `blend` キーは存在しない**（透け・光沢を絵と重ねる場合は絵側へ焼き込むか独立 `kind: "matcap"` を使う）。
   * **許可される `group`**（4 種のみ）: `"face"`, `"hair"`, `"body"`, `"legs"`（※ `"eye"` や `"cloth"` は不可！目は `"face"`、服は `"body"`、靴下・靴は `"legs"` にする）。
   * **色ソース（排他・いずれか 1 つ）**: `{"picture": "ctx.picture名"}` または `{"color": "#rrggbb", "marks": [...]}` または `{"texture": "filesキー", "alpha_cutoff": 0.5}`。`picture` 指定時は `color`/`marks`/`texture`/`alpha_cutoff` を同時指定不可。
-  * **その他材質キー**: `width_mm`（実寸 mm 輪郭線幅、既定 `1.5`）, `ink`（`"#rrggbb"`）, `unlit`（bool）, `shade`（`[r,g,b]` in `[0,1]`）, `band`（`[lo, hi]` 昇順）, `shadow_only`（bool）, `skin`（`{"depth":..,"red":..,"sheen":..,"edge":..}`）, `gloss`（`{"material": matcap の材質名, "how": "screen"|"multiply", "amount": 0..1}`。`look.finish` が要る。ビューアーだけに効く）。
-* **`look`**（許可キー 9 種のみ）: `directions`（4 group の `[yaw, pitch]`）, `lights`（`{group: {angle_deg, resolution_m, filter_px, blockers}}`）, `outlines`（`{part_id: {width_mm, ink}}`）, `ink`, `face_blockers`（**`group=="hair"` の部品名のみ**）, `brow_alpha`, `brow_distance_m`, `turn_deg`, `finish`（`"full"` か `follow`・`soft_deg`・`samples`・`smooth`・`coarse_from`・`dusk` の一部。ビューアーだけに効く）。
+  * **その他材質キー**: `width_mm`（実寸 mm 輪郭線幅、既定 `1.5`）, `sink_mm`（輪郭線を面より何 mm 奥に置くか、`0..100`、既定 `0`。線が全体の外まわりにだけ残り、重なる束の間には出ない。ビューアーだけに効く）, `ink`（`"#rrggbb"`）, `unlit`（bool）, `shade`（`[r,g,b]` in `[0,1]`）, `band`（`[lo, hi]` 昇順）, `shadow_only`（bool）, `skin`（`{"depth":..,"red":..,"sheen":..,"edge":..}`）, `gloss`（`{"material": matcap の材質名, "how": "screen"|"multiply", "amount": 0..1}`。`look.finish` が要る。ビューアーだけに効く）。
+* **`look`**（許可キー 9 種のみ）: `directions`（4 group の `[yaw, pitch]`）, `lights`（`{group: {angle_deg, resolution_m, filter_px, blockers}}`）, `outlines`（`{part_id: {width_mm, ink, sink_mm}}`）, `ink`, `face_blockers`（**`group=="hair"` の部品名のみ**）, `brow_alpha`, `brow_distance_m`, `turn_deg`, `finish`（`"full"` か `follow`・`soft_deg`・`samples`・`smooth`・`coarse_from`・`dusk` の一部。ビューアーだけに効く）。
 * **`rig` と標準 52 ボーン名（`humanoid`）**:
   * 胴体 6 本: `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head`
   * 四肢各 8 本（`.L` / `.R`）: `Clavicle`, `UpperArm`, `Forearm`, `Hand`, `Thigh`, `Shin`, `Foot`, `Toe`
@@ -30,7 +32,7 @@
   * **`Cloth` の `paint(t)` に渡る `t`（`texels` 辞書）のキー**: `t["p"]` `(h,w,3)` craft 座標、`t["n"]` `(h,w,3)` 法線、`t["u"]`・`t["v"]` `(h,w)` 展開 UV `[0..1]`、`t["s"]` `(h,w)` 横方向実長。`cloth.form(t, dark)` や `cloth.lengths(t, middle)` にそのまま渡せる。
 * **`recipe`**: `"build.py"` に `def assemble(ctx): ctx.picture("k", rgb); yield frame.part(piece, "id", "mat", shares=...)`。`ctx` の属性は `ctx.coords`, `ctx.skeleton`, `ctx.spec`, `ctx.design.file("key") -> Path`, `ctx.section("name")`, `ctx.picture("k", rgb)`。`ctx.picture` で渡した絵は必ず 1 つ以上の `materials` で参照すること。
 * **CLI・落とし穴早見（`inspect` 調査不要）**:
-  * CLI: `daedalus build spec.json out`（`model.glb`・`viewer.html`・`model.npz` と、`views` の名前の `out/front.png` などを一括出力）、`daedalus verify out --spec spec.json`。
+  * CLI: `daedalus head kit.json design`（レイヤーに分けた絵から頭の設計書を書く）、`daedalus build spec.json out`（`model.glb`・`viewer.html`・`model.npz` と、`views` の名前の `out/front.png` などを一括出力）、`daedalus verify out --spec spec.json`。
   * `Frame(ctx.coords, scale=1.0/K)` の `.part(piece, id, mat, shares=None)` は `Piece` を直接変換。
   * **`forms.Sleeve(rows)`**: `slv(ang_deg, d, side=1)` の第 2 引数 `d` は**行番号ではなく実弧長 `[0..slv.length]`**！`ang = np.linspace(-180, 180, cols, endpoint=False)` を使い `Cloth.add(..., ring=True)`、右袖（`side=-1`）は列反転 `grid[:, ::-1]` で外向き法線＆シーム隙間ゼロにする。
   * **`Fringe.from_hair_mask` の `flank`/`frame`/`tress`**: `FrontLock` へ渡す `lift` は **`tresses.sunk(sp["lift"], 24.0, 10.0)`** で根元を頭頂ドーム内へ沈めると、こめかみ上部に根元コブが一切出ない。
@@ -129,7 +131,8 @@ FrontLock(name, left, right, depth_fn, *, free=None, face=None, paint=..., lift=
 Lock(name, left, right, *, paint=None, lift=0.0, snap=1.0, normal=None, seed=0, **opts) | Shingle(name, left, right, *, tilt=0.0, **opts)
 add_split_ends(lock, *, count=2, seed=None, width=None, spread=None, ink=0.72)  # 主束/外ハネ束へ選択的に繊細毛先を追加 -> [lock, *children]!
 pile(locks, base, shell, gap=0.3, skip=60.0, soft=45.0)                         # 重なる束の干渉を自動解消
-picture, groups = dress(settle(locks, shell), width=4096, fill=bg_rgb, lining=back_rgb, inner=("front", "back"), inside=(0.90, 0.87, 0.90))
+picture, groups = dress(settle(locks, shell), width=4096, fill=bg_rgb, lining=back_rgb, inner=("front", "back"), inside=(0.90, 0.87, 0.90), inset=0.0)
+#   inset = 束の内側に使う絵から、両縁の何割を外すか。縁に線を描いた束は 0.3 前後にすると、内側に太い線が出ない
 silky_pale(row_crown, row_eye, row_chin, *, role="bangs"|"side"|"back"|"inner") # 白銀髪の見本。帯の濃さと色は 1 体の絵から読んだ値。ほかの髪では、自分で読んだ値を Pale(band=…, line=…, …) に渡す
 Dark(rows=((row, line, dark, mid, light), ...), sheen=(c1, c2, c3))
 Pale(line=rgb, shade=rgb, grey=rgb, white=rgb, band=((row, share), ...), teeth=18.0)
@@ -287,5 +290,5 @@ Depth(surface, box, h=0.5, soft=0.0) | oval(half, up, down, row, count, power=2.
 
 * **極細輪郭線＆4 系統シャドウ（のっぺり・白飛び防止の最重要レバー）**: 輪郭線は太くせず、**顔 `0.42〜0.52 mm`（暖色 `#60241e`）＋ `skin: {depth:0.72, red:0.85, sheen:0.16, edge:0.60}`、髪 `0.34〜0.42 mm`（淡髪は `#766472` 等で毛束境界をくっきり分離）・`shadow_only: true`・`shade: [0.87, 0.835, 0.86]`、角 `0.36 mm`、服・靴 `0.42〜0.75 mm`** を基本にする。`look` に 4 系統の `directions`・`lights`（`face: angle_deg=6.5` で前髪の落ち影を顔へ落とす）・`face_blockers`・`brow_alpha=0.46` を必ず入れる。
 * **目・眉・顔（宝石瞳・実測低眉・微細鼻口＋前髪落ち影）**: `eyes.fit_masks(lash, white, iris, sclera_rect, brow_mask=brow, face_half_width=hw, preserve_aspect=True)` を使うと、**実測どおりの低い整った眉（`spec["brow"]`, `spec["brow_widths"]`）**まで自動抽出される（手打ちの高すぎるアーチ眉は禁止）。`over`/`under`・`crease`・`lower_lash`・`lower_hairs`・`spikes`・`brow` を立体化し、**`eyes.paint_jewel_eye`**・**`eyes.lash_tile`**・**`eyes.paint_anime_face`**（微細鼻影・頬紅・M字口）＋**`tint.warmth`＋`tint.stain`** で仕上げる。`metrics` で `inner_over_face_hw ≈ 0.25〜0.32`・`eye_w_over_face_hw ≈ 0.50〜0.62`・`gap_to_eye_ratio ≈ 0.90〜1.25` を検証する。
-* **髪（2D マスク自動実寸抽出＋サイス外ハネ頬羽根＋低ノイズ絹艶）**: 前髪層マスクがある場合は必ず **`Fringe(shell, width_fn, rows_pair, face=skin_env, turn=0.65)`** の上で **`Fringe.from_hair_mask(mask_front_hair, None, crown_xy, face_hw, eye_row=..., jaw_row=...)`**（`to_craft=None` 自動キャリブレーション！）を使う。これによりマスクの顔開口部幅と中央前髪長から実寸を自動整合し、**眉〜鼻根まで届く繊細な細身非対称前髪・斜めこめかみ前髪・後ろ髪の外へ鋭く跳ねるサイス外ハネウルフ頬羽根・頬膨らみ無しの垂れ前髪束**が一括生成される（`flank`/`frame`/`tress` は `lift=tresses.sunk(sp["lift"], 24.0, 10.0)` で根元を頭頂ドーム内へ滑らかに埋める）。淡色・白銀髪は **`hairpaint.silky_pale(row_crown, row_eye, row_chin, role=...)`** を**既定パレット・既定密度（`lines`/`hairs`/`edge` を薄く上書きしない！）**のまま使い、`locks.add_split_ends(lock, count=1)` を主束・外ハネ束へ選択適用する。頭頂 `hair.cap` も明るい地色（`#ebe4ea`）、斜め 45° の奥目開放は `Fringe.solve_eye_clearance`、裏面は `dress(..., lining=bright_rgb, inner=("front","back"), inside=(0.90,0.88,0.90))` で仕上げる。
+* **髪（2D マスク自動実寸抽出＋サイス外ハネ頬羽根＋低ノイズ絹艶）**: レイヤーに分けた絵がそろっているなら、ここの作り方ではなく [`daedalus head`](daedalus-drawn.md) から始める。次の `from_hair_mask` が絵から読むのは**切り抜きの外形だけ**で、中の束はこの 1 体の髪型の式で埋めるため、描かれた束とは別の並びになる。前髪の切り抜き 1 枚しか無いときの代わりにする: **`Fringe(shell, width_fn, rows_pair, face=skin_env, turn=0.65)`** の上で **`Fringe.from_hair_mask(mask_front_hair, None, crown_xy, face_hw, eye_row=..., jaw_row=...)`**（`to_craft=None` 自動キャリブレーション！）。マスクの顔開口部幅と中央前髪長から実寸を自動整合し、**眉〜鼻根まで届く繊細な細身非対称前髪・斜めこめかみ前髪・後ろ髪の外へ鋭く跳ねるサイス外ハネウルフ頬羽根・頬膨らみ無しの垂れ前髪束**が一括生成される（`flank`/`frame`/`tress` は `lift=tresses.sunk(sp["lift"], 24.0, 10.0)` で根元を頭頂ドーム内へ滑らかに埋める）。淡色・白銀髪は **`hairpaint.silky_pale(row_crown, row_eye, row_chin, role=...)`** を**既定パレット・既定密度（`lines`/`hairs`/`edge` を薄く上書きしない！）**のまま使い、`locks.add_split_ends(lock, count=1)` を主束・外ハネ束へ選択適用する。頭頂 `hair.cap` も明るい地色（`#ebe4ea`）、斜め 45° の奥目開放は `Fringe.solve_eye_clearance`、裏面は `dress(..., lining=bright_rgb, inner=("front","back"), inside=(0.90,0.88,0.90))` で仕上げる。
 * **装甲角・縁取り花飾り・プリーツスカート＆彼岸花刺繍（三面 IoU >= 0.90）**: 角は `reading.ortho_spine`＋`plated_cone(drop=0.18, lip=0.12, notch=0.16, cusp=0.14, lobes=4, rivets=6, rivet_radius=0.11)`＋`plate_tile` とし、**`rivets` は必ず金属 `silver`（`kind: "matcap"`）材質へ分離**。椿・蓮は **`trims.rimmed_petal_tile(...)`** で白金×金縁／銀縁を入れ、プリーツスカートは **`forms.pleats` + `forms.pleat_lift`** で鋭い立体ひだを作り、黒布上の彼岸花刺繍は **`cloth.lilies(...)`**（白銀 `(236, 232, 242)` 高コントラスト）で鮮鋭に描く。`portrait` カメラは頭頂角〜首元/鎖骨が画面に大きく収まる構図（顔・前髪・角・髪飾りが高画素で確認できる倍率）に設定し、正面腕 A ポーズ角（`front.png`）と後ろ髪 `Curtain` の `rear_back`（`left.png`）を実測、革靴は `pen.leather` 既定 `arc=(0.47, 0.24, 1.4)` を使う。

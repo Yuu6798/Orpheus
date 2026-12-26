@@ -75,7 +75,8 @@ def _daedalus(command: str, summary: str, **options) -> dict[str, Any]:
         options.update(network="environment-dependent", external="recipe-defined",
                        network_note="標準処理はローカル。任意の組立コードを実行するため、信頼済みの設計書に限る。",
                        external_note="組立コードに依存する。replay は --model3d を指定すると別プロセスでも照合する。")
-    return _item(f"daedalus.{command}", argv, summary, "docs/daedalus.md", domain="model3d",
+    docs = "docs/daedalus-drawn.md" if command in {"crops", "head"} else "docs/daedalus.md"
+    return _item(f"daedalus.{command}", argv, summary, docs, domain="model3d",
                  source="tools/daedalus/src/daedalus/cli.py", **options)
 
 
@@ -212,6 +213,10 @@ ITEMS: list[dict[str, Any]] = [
     _daedalus("demo", "合成設定画で造形・塗膜・リグ・比較と動作確認を試します。", outputs=["spec.json", "take"]),
     _daedalus("build", "断面や自作の塗膜、組立コードを読み、リグ付きキャラクターを作ります。",
               outputs=["model.glb", "bind.npz", "look.json", "viewer.html", "manifest.json"]),
+    _daedalus("crops", "設定画から正面・横顔・目を切り出し、画像を作る AI に渡すレイヤー分解の依頼文を書きます。送信はしません。",
+              outputs=["front.png", "left.png", "eyes.png", "image-job/0.1"]),
+    _daedalus("head", "レイヤーに分けた絵から、髪の束・顔・目・角・飾りの線と色を読み、頭の設計書と確認用の絵を作ります。",
+              outputs=["spec.json", "build.py", "read.json", "hair.json", "parts.json", "report.json", "check"]),
     _daedalus("measure", "設定画と試写を重ねて輪郭と横顔の修正位置を記録し、指定した部品の貫通を調べます。", outputs=["notes.json"],
               external="opt-in", external_note="--model3d で紙と横顔の検査を呼ぶ。面の組を指定してあれば check.penetration も呼ぶ。"),
     _daedalus("verify", "組立コードを実行せずに入力・出力・重み・重ね着と凍結先を検査します。"),

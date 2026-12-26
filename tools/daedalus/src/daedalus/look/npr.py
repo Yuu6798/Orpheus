@@ -68,7 +68,7 @@ def lighting(parts, materials, spec):
         raise ValueError("missing shadow caster")
     blockers = casters["face"]
     receivers = {k: [] for k in GROUPS}
-    widths, over, painted, skin, unlit, cap = {}, {}, {}, {}, {}, []
+    widths, sinks, over, painted, skin, unlit, cap = {}, {}, {}, {}, {}, {}, []
     masks = []
     colors = {}
     for p in parts:
@@ -79,14 +79,20 @@ def lighting(parts, materials, spec):
         if name in blockers and group != "hair":
             raise ValueError("only marked fringe and hair accessories may cast onto face")
         line = overrides.get(name, {})
-        if not isinstance(line, dict) or set(line) - {"width_mm", "ink"}:
-            raise ValueError("outline overrides accept width_mm and ink")
+        if not isinstance(line, dict) or set(line) - {"width_mm", "ink", "sink_mm"}:
+            raise ValueError("outline overrides accept width_mm, ink and sink_mm")
         width = line.get("width_mm", entry.get("width_mm", 1.5))
         if not 0 <= width <= 100:
             raise ValueError("outline width outside range")
         if p.line_width.any() and width:
             widths[name] = width
             colors[name] = linear_rgb(line.get("ink", entry.get("ink", ink)))
+            # A line that lies deeper than its surface only shows where nothing is close behind: around the whole thing
+            sink = line.get("sink_mm", entry.get("sink_mm", 0))
+            if isinstance(sink, bool) or not isinstance(sink, (int, float)) or not 0 <= sink <= 100:
+                raise ValueError("outline sink_mm outside [0, 100]")
+            if sink:
+                sinks[name] = sink
         mask = sum(1 << i for i, g in enumerate(GROUPS) if g not in casters or name in casters[g])
         masks.append(0 if kind == "over" else mask)
         if kind == "over":
@@ -157,7 +163,13 @@ def lighting(parts, materials, spec):
         ),
         toon=dict(
             meshes=[],
-            outline=dict(meshes=list(widths), widths=widths, width_attribute="line", colors=colors),
+            outline=dict(
+                meshes=list(widths),
+                widths=widths,
+                width_attribute="line",
+                colors=colors,
+                **({"sinks": sinks} if sinks else {}),
+            ),
         ),
         lit=lit,
         **({} if finished is None else dict(finish=finished)),

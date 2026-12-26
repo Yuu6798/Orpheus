@@ -1,10 +1,11 @@
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from daedalus.build import build
-from daedalus.contract import Design, hashes, read, write
+from daedalus.contract import Design, destination, hashes, publish, read, write
 from daedalus.coords import Coords, head_displacement, register_head
 from daedalus.demo import demo, doll
 from daedalus.geometry.loft import loft
@@ -111,6 +112,29 @@ def test_recipe_inputs_and_output_guard(tmp_path):
         write(spec, dict(data, files={"bad": name}))
         with pytest.raises(ValueError):
             Design.load(spec)
+
+
+def test_a_finished_folder_gets_its_name_though_it_is_refused_at_first(tmp_path, monkeypatch):
+    real, tries = Path.rename, []
+
+    def rename(self, target):
+        tries.append(target)
+        if len(tries) < 3:
+            raise PermissionError(5, "Access is denied")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    monkeypatch.setattr("daedalus.contract.time.sleep", lambda seconds: None)
+    with destination(tmp_path / "take") as work:
+        (work / "model.npz").write_bytes(b"all of it")
+    assert len(tries) == 3
+    assert [p.name for p in tmp_path.iterdir()] == ["take"]
+    assert (tmp_path / "take/model.npz").read_bytes() == b"all of it"
+    # Refused for good, it says so instead of waiting on
+    tries.clear()
+    with pytest.raises(PermissionError):
+        publish(tmp_path / "take", tmp_path / "other", patience=-1)
+    assert len(tries) == 1 and (tmp_path / "take/model.npz").is_file()
 
 
 def test_demo_verify_replay_freeze(tmp_path):

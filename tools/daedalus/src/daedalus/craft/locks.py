@@ -418,11 +418,14 @@ def settle(locks, shell, push=None):
     return locks
 
 
-def dress(locks, *, width=4096, fill=(26, 19, 25), lining=(30, 21, 29), inner=(), inside=(0.56, 0.52, 0.58)):
+def dress(
+    locks, *, width=4096, fill=(26, 19, 25), lining=(30, 21, 29), inner=(), inside=(0.56, 0.52, 0.58), inset=0.0
+):
     """Paint settled locks that share a material. Returns the picture (RGB, 0..255) and one `Piece` per group.
 
     lining colours the hidden side. For groups named in inner, whose inside does show, it is the lock's own
-    picture at half size, darkened by `inside` (a colour factor, or a mapping from group to factor).
+    picture at half size, darkened by `inside` (a colour factor, or a mapping from group to factor). inset leaves out
+    that share of it towards both edges: a painted edge line would be a broad dark stripe there.
     """
     canvases = [Canvas(lock) for lock in locks]
     with ThreadPoolExecutor(8) as pool:
@@ -447,7 +450,7 @@ def dress(locks, *, width=4096, fill=(26, 19, 25), lining=(30, 21, 29), inner=()
         front = np.tile(np.arange(nu), n - 1) < no - 1
         uv = shelf.uv(i, OUT[np.minimum(col, no - 1)] * 0.5 + 0.5, v)
         if ("in", i) in tiles:
-            back = shelf.uv(("in", i), AROUND[col] * 0.5 + 0.5, v)
+            back = shelf.uv(("in", i), AROUND[col] * (0.5 - 0.5 * inset) + 0.5, v)
         else:
             back = shelf.uv("in", np.full(col.shape, 0.5), np.full(col.shape, 0.5))
         line = (lock.weight() * (1 - lock.hidden)).ravel()

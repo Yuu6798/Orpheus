@@ -21,6 +21,8 @@ uv run --no-sync --project tools/daedalus daedalus replay projects/doll/spec.jso
 
 ## 手元の設定画を使う
 
+頭から始めるなら、設定画をレイヤーに分けた絵から一作目を作る [`daedalus head`](daedalus-drawn.md) が近道です。髪の束・顔・目・角・飾りの線と色を読み、設計書まで書き出します。体と服、細部の作り込みは、次からの手順で足します。
+
 元の画像の縮尺、中心、床を先に決めます。読み方は [作り方の部品（craft）の「読み方」](daedalus-craft.md#読み方) にあります。行ごとの幅と前後を測った JSON は断面の入力に、部品ごとの面を持つ NPZ は形の入力にできます（書き方は [単体版の手引き](../tools/daedalus/README.md#座標と断面)）。設定画と層マスクを塗りに転用せず、顔の陰影やレースには作者が用意した仕上げ用 PNG を `materials` の `texture` に指定します。元の解像度で貼り、透かす穴は `alpha_cutoff` で指定します。
 
 - 頭は断面の上に `sculpt` で眼窩、頬、鼻筋、顎の変化を足します。目や眉にも同じ面を指定します。

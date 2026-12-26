@@ -3,7 +3,7 @@
 設定画と外形が合っても人形に見えるのは、髪の束、目、布、飾り、肌に残る影の描き込みが足りないときです。`daedalus.craft` は、その描き込みと表情を式で作る Python の部品です。髪型も衣装も違う 2 体を作ったコードから、キャラを選ばない作り方だけを抜き出し、数はすべて引数に出しました。成熟度は `experimental` です。
 
 - **入っていない物**: キャラの座標・色・幅・枚数。設定画から読んで、設計書の `recipe`（組立コード）に書きます。設定画の画素を写す処理もありません。例外は 3 つです。`hairpaint.silky_pale`（白い髪の明るさの帯）、`Fringe.from_hair_mask`・`flank_wings`（外へはねる髪型の割合）、色の引数の既定（`eyes.lash_tile`・`paint_jewel_eye`・`paint_anime_face`、`trims.rimmed_petal_tile`・`plate_tile`、`locks.dress`）には、1 体ぶんの値が入っています。ほかのキャラでは、読んだ値に替えてください。
-- **呼び方**: `recipe` の中から `from daedalus.craft import …` で使います。コマンドは増えていません。外部素材も通信も要りません。
+- **呼び方**: `recipe` の中から `from daedalus.craft import …` で使います。外部素材も通信も要りません。
 - **全関数の正確な引数・座標規約・コピペ早見表**: **[docs/daedalus-api.md](daedalus-api.md)（1 ページ）を最初に読んでください。** 通常の制作では `tools/daedalus/src/` 配下の `.py` ソースを個別に開く必要はありません（詳細実装を確認したい場合のみ `uv run --no-sync --project tools/daedalus python -m pydoc daedalus.craft.locks` 等を使用）。
 - **表情を付けないとき**: 「[表情を付ける](#表情を付ける)」の節（この文書の 3 割ほど）と、早見表の「表情」の欄は、読まなくて構いません。
 - **動かさないとき**: 「[動かす](#動かす)」の節も、読まなくて構いません。
@@ -90,6 +90,8 @@ uv run --no-sync --project tools/daedalus python -c "from daedalus.build import 
 隠す物（大きな飾り、襟）は、粗い形で先に置きます。髪のすき間に見えた所の多くは、それで隠れます。
 
 ## 読み方
+
+頭は、設定画をレイヤーに分けた絵があれば、[`daedalus head`](daedalus-drawn.md) が束の縁と順番、顔の線、色を読んで表にします。この節は、その表を直すときと、頭のほかを読むときに使います。
 
 いちばん差が付いたのは、式ではなく、**線の内側まで、どれだけ読んだか**でした。外の輪郭だけを読み、束・まぶた・襟・ひだを式で埋めると、輪郭の点数が合っても別人になります。
 
