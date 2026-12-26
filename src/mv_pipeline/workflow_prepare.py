@@ -62,6 +62,39 @@ def _argv(options, out):
     return argv
 
 
+def _state_options_problem(options):
+    if any(key not in OPTIONS for key in options):
+        return "準備記録に未対応のオプションがあります。"
+    for key, value in options.items():
+        if key in PATH_OPTIONS and (not isinstance(value, str) or not Path(value).is_absolute()):
+            return "準備記録のファイルかフォルダーの指定が正しくありません。"
+        if key == "lyrics" and not isinstance(value, bool):
+            return "準備記録の歌詞の有無の指定が正しくありません。"
+        if key == "inspection" and value not in {"required", "optional"}:
+            return "準備記録の検品の指定が正しくありません。"
+        if key == "audio_start" and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
+            return "準備記録の音声の開始時刻が正しくありません。"
+    return None
+
+
+def _state_policy_problem(out, state, policy_only):
+    if "local_policy" in state:
+        policy = state["local_policy"]
+        if not isinstance(policy, dict) or set(policy) != {"omissions"} or not isinstance(policy["omissions"], dict):
+            return "準備記録に保存された工程の省略設定が正しくありません。"
+        from .workflow import OMITTABLE
+        if any(stage not in OMITTABLE or not isinstance(reason, str) or not reason.strip()
+               for stage, reason in policy["omissions"].items()):
+            return "準備記録に保存された工程の省略理由が正しくありません。"
+        if "workflow.json" not in state["outputs"] or _object(out / "workflow.json").get("omissions", {}) != policy["omissions"]:
+            return "準備記録とその記録から作成した制作計画で、工程の省略設定が一致しません。"
+    if policy_only:
+        from .workflow import _load
+        if "workflow.json" not in state["outputs"] or _load(out / "workflow.json")[1].get("prepare_state") != "prepare-state.json":
+            return "準備記録に対応する制作計画の省略設定を確認できません。"
+    return None
+
+
 def _state_problem(out, *, policy_only=False):
     """Validate the journal and outputs, or just its owned policy for fresh recovery."""
     state_path = out / "prepare-state.json"
@@ -84,31 +117,9 @@ def _state_problem(out, *, policy_only=False):
             return "準備記録と元の制作計画との対応を確認できません。"
         if state["status"] == "prepared" and set(state["outputs"]) != FILES:
             return "準備記録に、作成した設定の一部が載っていません。"
-        if any(key not in OPTIONS for key in state["options"]):
-            return "準備記録に未対応のオプションがあります。"
-        for key, value in state["options"].items():
-            if key in PATH_OPTIONS and (not isinstance(value, str) or not Path(value).is_absolute()):
-                return "準備記録のファイルかフォルダーの指定が正しくありません。"
-            if key == "lyrics" and not isinstance(value, bool):
-                return "準備記録の歌詞の有無の指定が正しくありません。"
-            if key == "inspection" and value not in {"required", "optional"}:
-                return "準備記録の検品の指定が正しくありません。"
-            if key == "audio_start" and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
-                return "準備記録の音声の開始時刻が正しくありません。"
-        if "local_policy" in state:
-            policy = state["local_policy"]
-            if not isinstance(policy, dict) or set(policy) != {"omissions"} or not isinstance(policy["omissions"], dict):
-                return "準備記録に保存された工程の省略設定が正しくありません。"
-            from .workflow import OMITTABLE
-            if any(stage not in OMITTABLE or not isinstance(reason, str) or not reason.strip()
-                   for stage, reason in policy["omissions"].items()):
-                return "準備記録に保存された工程の省略理由が正しくありません。"
-            if "workflow.json" not in state["outputs"] or _object(out / "workflow.json").get("omissions", {}) != policy["omissions"]:
-                return "準備記録とその記録から作成した制作計画で、工程の省略設定が一致しません。"
-        if policy_only:
-            from .workflow import _load
-            if "workflow.json" not in state["outputs"] or _load(out / "workflow.json")[1].get("prepare_state") != "prepare-state.json":
-                return "準備記録に対応する制作計画の省略設定を確認できません。"
+        problem = _state_options_problem(state["options"]) or _state_policy_problem(out, state, policy_only)
+        if problem:
+            return problem
         for name, digest in state["outputs"].items():
             path = out / name
             if not isinstance(digest, str) or len(digest) != 64:
@@ -262,50 +273,56 @@ class Preparation:
             return False
         return True
 
+    def _inherit_from_plan(self):
+        options = self.options
+        from .workflow import _load
+        def load_source():
+            digest = sha256(options["from_plan"])
+            loaded = _load(options["from_plan"])
+            if sha256(options["from_plan"]) != digest:
+                raise PipelineError("読み込み中に元の制作計画が変わりました。内容を確認してやり直してください。")
+            return loaded, digest
+        loaded = self.attempt("from_plan", options["from_plan"], load_source)
+        if not loaded:
+            return True
+        (path, plan, target), digest = loaded
+        if plan["purpose"] != "fx-timeline":
+            self.issue("from_plan", "設定の自動準備には fx-timeline の計画を指定してください。", status="invalid", path=path)
+            return False
+        prepared_source = plan.get("prepare_state") == "prepare-state.json"
+        if prepared_source:
+            problem = (_OTHER_WORKFLOW if path != path.parent / "workflow.json"
+                       else _state_problem(path.parent, policy_only=True))
+            if problem:
+                self.issue("from_plan", problem, status="invalid", path=path)
+                return False
+            source_state = _object(path.parent / "prepare-state.json")
+            if source_state["outputs"].get("workflow.json") != digest:
+                self.issue("from_plan", "設定を引き継ぐ間に元の制作計画が変わりました。内容を確認してやり直してください。", status="stale", path=path)
+                return False
+            # A prepared plan carries its policy; its journal carries the
+            # chosen original records. Derived evidence/config files may
+            # be exactly the damaged outputs this fresh attempt repairs.
+            for key, value in source_state["options"].items():
+                if key not in {"target", "from_plan", "lyrics", "inspection"} and _usable_recorded_option(path.parent, source_state, key, value):
+                    options.setdefault(key, value)
+        self.inherited_plan = copy.deepcopy(plan)
+        self.source_plan = {"path": str(path), "sha256": digest}
+        options.setdefault("target", str(target))
+        for key in ("lyrics", "inspection"):
+            if plan.get(key) is not None:
+                options.setdefault(key, plan[key])
+        if not prepared_source:
+            evidence_value = plan.get("fx_evidence", "fx-evidence.json")
+            evidence_path = _path(evidence_value, path.parent)
+            if evidence_path.is_file() or evidence_value != "fx-evidence.json":
+                options.setdefault("fx_evidence", str(evidence_path))
+        return True
+
     def inherit(self):
         options = self.options
-        if options.get("from_plan"):
-            from .workflow import _load
-            def load_source():
-                digest = sha256(options["from_plan"])
-                loaded = _load(options["from_plan"])
-                if sha256(options["from_plan"]) != digest:
-                    raise PipelineError("読み込み中に元の制作計画が変わりました。内容を確認してやり直してください。")
-                return loaded, digest
-            loaded = self.attempt("from_plan", options["from_plan"], load_source)
-            if loaded:
-                (path, plan, target), digest = loaded
-                if plan["purpose"] != "fx-timeline":
-                    self.issue("from_plan", "設定の自動準備には fx-timeline の計画を指定してください。", status="invalid", path=path)
-                    return
-                prepared_source = plan.get("prepare_state") == "prepare-state.json"
-                if prepared_source:
-                    problem = (_OTHER_WORKFLOW if path != path.parent / "workflow.json"
-                               else _state_problem(path.parent, policy_only=True))
-                    if problem:
-                        self.issue("from_plan", problem, status="invalid", path=path)
-                        return
-                    source_state = _object(path.parent / "prepare-state.json")
-                    if source_state["outputs"].get("workflow.json") != digest:
-                        self.issue("from_plan", "設定を引き継ぐ間に元の制作計画が変わりました。内容を確認してやり直してください。", status="stale", path=path)
-                        return
-                    # A prepared plan carries its policy; its journal carries the
-                    # chosen original records. Derived evidence/config files may
-                    # be exactly the damaged outputs this fresh attempt repairs.
-                    for key, value in source_state["options"].items():
-                        if key not in {"target", "from_plan", "lyrics", "inspection"} and _usable_recorded_option(path.parent, source_state, key, value):
-                            options.setdefault(key, value)
-                self.inherited_plan = copy.deepcopy(plan)
-                self.source_plan = {"path": str(path), "sha256": digest}
-                options.setdefault("target", str(target))
-                for key in ("lyrics", "inspection"):
-                    if plan.get(key) is not None:
-                        options.setdefault(key, plan[key])
-                if not prepared_source:
-                    evidence_value = plan.get("fx_evidence", "fx-evidence.json")
-                    evidence_path = _path(evidence_value, path.parent)
-                    if evidence_path.is_file() or evidence_value != "fx-evidence.json":
-                        options.setdefault("fx_evidence", str(evidence_path))
+        if options.get("from_plan") and not self._inherit_from_plan():
+            return
         if options.get("fx_evidence"):
             evidence_path = Path(options["fx_evidence"])
             evidence = self.attempt("fx_evidence", evidence_path, lambda: _object(evidence_path))
@@ -355,6 +372,46 @@ class Preparation:
             interval["duration"] = interval["frames"] / interval["fps"]
         return self.attempt(id, folder / "manifest.json", lambda: _run(folder, kind, record["size"], interval))
 
+    def _verify_overlay_run(self, background, record):
+        options = self.options
+        result = self.run("overlay_run", "overlay", record)
+        if result is None:
+            return None
+        overlay_manifest, final = result
+        overlay_record = overlay_manifest.get("overlay")
+        if not isinstance(overlay_record, dict) or not isinstance(overlay_record.get("base"), dict):
+            return self.issue("overlay_run", "合成の記録に背景の情報がありません。", status="invalid", path=options["overlay_run"])
+        source = overlay_record["base"]
+        if source.get("kind") != "video" or source.get("size") != record["size"]:
+            return self.issue("overlay_run", "合成の背景には原寸の背景動画を指定してください。", status="invalid", path=options["overlay_run"])
+        if not self.checked_file("overlay_base", background, source.get("sha256")) or not self.checked_file(
+                "overlay_base_source", _path(source.get("path"), options["record_base"]), source.get("sha256")):
+            return None
+        layers = overlay_record.get("layers", [])
+        if not isinstance(layers, list) or not layers:
+            return self.issue("overlay_layers", "合成の記録にレイヤーの情報がありません。", status="invalid", path=options["overlay_run"])
+        for index, layer in enumerate(layers):
+            if not isinstance(layer, dict) or not layer.get("path"):
+                return self.issue("overlay_layers", "合成レイヤーの記録の形式が正しくありません。", status="invalid", path=options["overlay_run"])
+            path = _path(layer["path"], options["record_base"])
+            if layer.get("kind") in {"frames", "image"}:
+                def verify_layer(path=path, layer=layer):
+                    from .fx import overlay
+                    current = overlay.select_frames(overlay.describe_layer(path, {**layer.get("options", {}), "image": layer["kind"] == "image"}), record["interval"]["frames"])
+                    return {**current, "path": str(path)} == {**layer, "path": str(path)}
+                if not self.attempt(f"overlay_layer_{index}", path, verify_layer):
+                    self.issue(f"overlay_layer_{index}", "合成レイヤーの画素か設定が変わりました。", status="stale", path=path)
+                    return None
+            elif layer.get("kind") == "video":
+                if not self.checked_file(f"overlay_layer_{index}", path, layer.get("sha256")):
+                    return None
+            else:
+                return self.issue("overlay_layers", "合成レイヤーの種類が不明です。", status="invalid", path=path)
+        sound = overlay_record.get("audio")
+        if sound and not self.checked_file("overlay_audio", _path(sound.get("path"), options["record_base"]), sound.get("sha256")):
+            return None
+        return final, layers
+
     def rendered(self, timeline, record, shots):
         options = self.options
         result = self.run("run", "timeline", record)
@@ -375,50 +432,12 @@ class Preparation:
             item = manifest["hooks"]
             if not self.checked_file("hooks", _path(item.get("path"), options["record_base"]), item.get("sha256")):
                 return None
-        layers = []
         if options.get("overlay_run"):
-            result = self.run("overlay_run", "overlay", record)
-            if result is None:
-                return None
-            overlay_manifest, final = result
-            overlay_record = overlay_manifest.get("overlay")
-            if not isinstance(overlay_record, dict) or not isinstance(overlay_record.get("base"), dict):
-                return self.issue("overlay_run", "合成の記録に背景の情報がありません。", status="invalid", path=options["overlay_run"])
-            source = overlay_record["base"]
-            if source.get("kind") != "video" or source.get("size") != record["size"]:
-                return self.issue("overlay_run", "合成の背景には原寸の背景動画を指定してください。", status="invalid", path=options["overlay_run"])
-            if not self.checked_file("overlay_base", background, source.get("sha256")) or not self.checked_file(
-                    "overlay_base_source", _path(source.get("path"), options["record_base"]), source.get("sha256")):
-                return None
-            layers = overlay_record.get("layers", [])
-            if not isinstance(layers, list) or not layers:
-                return self.issue("overlay_layers", "合成の記録にレイヤーの情報がありません。", status="invalid", path=options["overlay_run"])
-            for index, layer in enumerate(layers):
-                if not isinstance(layer, dict) or not layer.get("path"):
-                    return self.issue("overlay_layers", "合成レイヤーの記録の形式が正しくありません。", status="invalid", path=options["overlay_run"])
-                path = _path(layer["path"], options["record_base"])
-                if layer.get("kind") in {"frames", "image"}:
-                    def verify_layer():
-                        from .fx import overlay
-                        current = overlay.select_frames(overlay.describe_layer(path, {**layer.get("options", {}), "image": layer["kind"] == "image"}), record["interval"]["frames"])
-                        return {**current, "path": str(path)} == {**layer, "path": str(path)}
-                    if not self.attempt(f"overlay_layer_{index}", path, verify_layer):
-                        self.issue(f"overlay_layer_{index}", "合成レイヤーの画素か設定が変わりました。", status="stale", path=path)
-                        return None
-                elif layer.get("kind") == "video":
-                    if not self.checked_file(f"overlay_layer_{index}", path, layer.get("sha256")):
-                        return None
-                else:
-                    return self.issue("overlay_layers", "合成レイヤーの種類が不明です。", status="invalid", path=path)
-            sound = overlay_record.get("audio")
-            if sound and not self.checked_file("overlay_audio", _path(sound.get("path"), options["record_base"]), sound.get("sha256")):
-                return None
-        elif options.get("lyrics") is True:
+            return self._verify_overlay_run(background, record)
+        if options.get("lyrics") is True:
             self.issue("overlay_run", "歌詞付きの場合は合成の実行結果を指定してください。", kind="directory")
-            final = None
-        else:
-            final = background
-        return final, layers
+            return None, []
+        return background, []
 
     def delivered(self, final, record, timeline):
         from .deliver import SCHEMA as DELIVER_SCHEMA
@@ -504,6 +523,33 @@ class Preparation:
                 config[key] = str(options[key])
         return config
 
+    def _check_lyrics_project(self):
+        options = self.options
+        project = Path(options["lyrics_project"])
+        analysis = self.attempt("lyrics_project", project / "analysis.json", lambda: _object(project / "analysis.json"))
+        self.checked_file("lyrics_project_config", project / "project.json")
+        if analysis:
+            from . import validate
+            self.attempt("lyrics_project", project / "analysis.json", lambda: validate.analysis(analysis, project))
+            rows = analysis.get("lyrics", [])
+            unresolved = [row.get("id") for row in rows if row.get("start_s") is None or row.get("end_s") is None
+                          or row.get("timing_source") == "unknown" or row.get("review_status") != "confirmed"]
+            if not rows or unresolved or analysis.get("issues"):
+                self.issue("lyrics_confirmation", "歌詞のプロジェクトに未確認の行か未解決の項目が残っています。", status="unconfirmed",
+                           path=project / "analysis.json", evidence={"line_ids": unresolved, "issues": analysis.get("issues", [])})
+        else:
+            self.issue("lyrics_confirmation", "書き出す前に、歌詞の解析結果と各行の時刻を確認してください。", kind="confirmation", path=project / "analysis.json")
+        if options.get("props") and not Path(options["props"]).exists():
+            self.issue("props", "確認済みの歌詞プロジェクトからコマ単位の描画設定を書き出します。", path=options["props"])
+            prerequisites = [key for key in ("lyrics_project", "lyrics_project_config", "lyrics_confirmation") if key in self.inputs]
+            if not prerequisites:
+                from . import remotion_props
+                self.attempt("props_source", project, lambda: remotion_props.build(project, storyboard=False))
+                if "props_source" in self.inputs:
+                    prerequisites.append("props_source")
+            self.actions.append(recovery.action("export_props", "command", "すでに確認した歌詞の行時刻を書き出します。新しい確認記録は作りません。",
+                argv=recovery.cli_argv("export", "remotion-props", project, "--out", options["props"], "--no-storyboard"), cwd=Path.cwd(), requires=prerequisites))
+
     def lyrics(self, background, layers, config):
         options = self.options
         record = copy.deepcopy(background)
@@ -557,34 +603,11 @@ class Preparation:
             if not path or not self.checked_file(key, path):
                 self.issue(key, "歌詞の行ごとの確認記録を指定してください。設定の準備だけでは測定や確認は行いません。", path=path)
             else:
-                value = self.attempt(key, path, lambda: read_json(path))
+                value = self.attempt(key, path, lambda path=path: read_json(path))
                 if not isinstance(value, list) or not value:
                     self.issue(key, "歌詞の記録には空でない行が必要です。", status="invalid", path=path)
         if options.get("lyrics_project"):
-            project = Path(options["lyrics_project"])
-            analysis = self.attempt("lyrics_project", project / "analysis.json", lambda: _object(project / "analysis.json"))
-            self.checked_file("lyrics_project_config", project / "project.json")
-            if analysis:
-                from . import validate
-                self.attempt("lyrics_project", project / "analysis.json", lambda: validate.analysis(analysis, project))
-                rows = analysis.get("lyrics", [])
-                unresolved = [row.get("id") for row in rows if row.get("start_s") is None or row.get("end_s") is None
-                              or row.get("timing_source") == "unknown" or row.get("review_status") != "confirmed"]
-                if not rows or unresolved or analysis.get("issues"):
-                    self.issue("lyrics_confirmation", "歌詞のプロジェクトに未確認の行か未解決の項目が残っています。", status="unconfirmed",
-                               path=project / "analysis.json", evidence={"line_ids": unresolved, "issues": analysis.get("issues", [])})
-            else:
-                self.issue("lyrics_confirmation", "書き出す前に、歌詞の解析結果と各行の時刻を確認してください。", kind="confirmation", path=project / "analysis.json")
-            if options.get("props") and not Path(options["props"]).exists():
-                self.issue("props", "確認済みの歌詞プロジェクトからコマ単位の描画設定を書き出します。", path=options["props"])
-                prerequisites = [key for key in ("lyrics_project", "lyrics_project_config", "lyrics_confirmation") if key in self.inputs]
-                if not prerequisites:
-                    from . import remotion_props
-                    self.attempt("props_source", project, lambda: remotion_props.build(project, storyboard=False))
-                    if "props_source" in self.inputs:
-                        prerequisites.append("props_source")
-                self.actions.append(recovery.action("export_props", "command", "すでに確認した歌詞の行時刻を書き出します。新しい確認記録は作りません。",
-                    argv=recovery.cli_argv("export", "remotion-props", project, "--out", options["props"], "--no-storyboard"), cwd=Path.cwd(), requires=prerequisites))
+            self._check_lyrics_project()
         if measured and all(key not in self.inputs for key in ("lyric_sources", "lyric_timeline", "measured_lines", "confirmed", "lyrics_confirmation")):
             # The sources, project and all frame hashes were checked above. Only
             # confirmation remains. workflow check still replays the full proof.
@@ -592,8 +615,35 @@ class Preparation:
             self.attempt("lyrics_evidence", options.get("lyric_timeline"), lambda: _confirmed_lines(record, config, self.out))
         return record
 
-    def execute(self):
+    def _build_workflow_files(self, record, layers, config):
         from . import workflow
+        options = self.options
+        target = Path(options["target"])
+        plan = self.inherited_plan or {"schema_version": workflow.SCHEMA, "purpose": "fx-timeline", "omissions": {}, "scope": workflow.SCOPE}
+        if self.local_policy is not None:
+            plan["omissions"] = copy.deepcopy(self.local_policy["omissions"])
+        plan.update(target=_relative(target, self.out), lyrics=options.get("lyrics"), fx_evidence="fx-evidence.json", prepare_state="prepare-state.json")
+        if options.get("inspection"):
+            plan["inspection"] = options["inspection"]
+        plan["stages"] = workflow._guidance("fx-timeline", target, options.get("lyrics")) + (
+            [workflow._inspection_row(options["inspection"])] if options.get("inspection") else [])
+        self.files["workflow.json"] = plan
+        evidence = {"schema_version": "orpheus-fx-evidence/0.1", "record_base": options["record_base"], "gate_config": "gate.json"}
+        explicit_faces = "faces" in config and config["faces"] != "auto"
+        if record and (self.face_check_requested or explicit_faces or options.get("overlay_layers")):
+            from .workflow_fx import _face_inputs
+            # Keep the requirement even when preparation is blocked: the
+            # generated plan must not pass verification by dropping it.
+            evidence["face_inputs"] = self.attempt("face_inputs", config.get("faces"), lambda: _face_inputs(
+                config, self.out, layers, Path(options["record_base"]), record))
+        for source, dest in (("run", "timeline_run"), ("overlay_run", "overlay_run"), ("deliver", "deliver"), ("audio", "audio"), ("lyrics_project", "lyrics_project")):
+            if options.get(source):
+                evidence[dest] = _relative(options[source], self.out)
+        if options.get("audio_start") is not None:
+            evidence["audio_start_s"] = options["audio_start"]
+        self.files["fx-evidence.json"] = evidence
+
+    def execute(self):
         self.inherit()
         options = self.options
         prepared = self.timeline()
@@ -623,30 +673,7 @@ class Preparation:
         elif options.get("lyrics") is None:
             self.issue("lyrics", "歌詞の有無を --lyrics か --no-lyrics で指定してください。", kind="argument")
         if options.get("target"):
-            target = Path(options["target"])
-            plan = self.inherited_plan or {"schema_version": workflow.SCHEMA, "purpose": "fx-timeline", "omissions": {}, "scope": workflow.SCOPE}
-            if self.local_policy is not None:
-                plan["omissions"] = copy.deepcopy(self.local_policy["omissions"])
-            plan.update(target=_relative(target, self.out), lyrics=options.get("lyrics"), fx_evidence="fx-evidence.json", prepare_state="prepare-state.json")
-            if options.get("inspection"):
-                plan["inspection"] = options["inspection"]
-            plan["stages"] = workflow._guidance("fx-timeline", target, options.get("lyrics")) + (
-                [workflow._inspection_row(options["inspection"])] if options.get("inspection") else [])
-            self.files["workflow.json"] = plan
-            evidence = {"schema_version": "orpheus-fx-evidence/0.1", "record_base": options["record_base"], "gate_config": "gate.json"}
-            explicit_faces = "faces" in config and config["faces"] != "auto"
-            if record and (self.face_check_requested or explicit_faces or options.get("overlay_layers")):
-                from .workflow_fx import _face_inputs
-                # Keep the requirement even when preparation is blocked: the
-                # generated plan must not pass verification by dropping it.
-                evidence["face_inputs"] = self.attempt("face_inputs", config.get("faces"), lambda: _face_inputs(
-                    config, self.out, layers, Path(options["record_base"]), record))
-            for source, dest in (("run", "timeline_run"), ("overlay_run", "overlay_run"), ("deliver", "deliver"), ("audio", "audio"), ("lyrics_project", "lyrics_project")):
-                if options.get(source):
-                    evidence[dest] = _relative(options[source], self.out)
-            if options.get("audio_start") is not None:
-                evidence["audio_start_s"] = options["audio_start"]
-            self.files["fx-evidence.json"] = evidence
+            self._build_workflow_files(record, layers, config)
         # A missing input is not a failed rendering; invalid/stale evidence is blocked.
         status = "blocked" if any(x["status"] in {"invalid", "stale", "blocked"} for x in self.inputs.values()) else "partial" if self.inputs else "prepared"
         self.out.mkdir(parents=True, exist_ok=True)

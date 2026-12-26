@@ -1,7 +1,7 @@
 """語時刻と読みから、試聴して直すためのモーラ列を作る。読みの推定は mora_reading.estimate を明示したときだけ。"""
 import math
 import sys
-from itertools import accumulate
+from itertools import accumulate, pairwise
 
 from .lipsync import LipSync
 from .mora_reading import kana_sounds
@@ -50,9 +50,74 @@ def _weighted_edges(weights, count, start, end):
     scale = max(weights)
     sums = list(accumulate(v / scale for v in weights))
     edges = [start, *(start + (end - start) * (v / sums[-1]) for v in sums[:-1]), end]
-    if any(b <= a for a, b in zip(edges, edges[1:])):
+    if any(b <= a for a, b in pairwise(edges)):
         raise ValueError("mora_weights would collapse a mora at this time resolution")
     return edges
+
+
+def _word_edges(i, j, word, sounds, start, end, interpolated, flag, snap):
+    if "mora_weights" in word:
+        try:
+            edges = _weighted_edges(word["mora_weights"], len(sounds), start, end)
+        except ValueError as exc:
+            raise ValueError(f"line {i}, word {j}: {exc}") from exc
+        if any(b - a > 2 for a, b in pairwise(edges)):
+            flag("long_hold", j, blocking=False)
+        if snap is not None and len(sounds) > 1:
+            snap.counts["mora_weights"] += len(sounds) - 1
+        return edges, 1
+    step = (end - start) / len(sounds)
+    if step > 2:
+        flag("long_hold", j, blocking=False)
+    edges = [start + k * step for k in range(len(sounds))] + [end]
+    if snap is not None:
+        edges = snap.align(i, j, sounds, edges, j - 1 in interpolated or ("end" not in word and j in interpolated))
+    return edges, 0
+
+
+def _draft_words(i, row, item, flag, snap):
+    words = row["words"]
+    if not isinstance(words, list) or not all(isinstance(w, dict) and isinstance(w.get("text"), str) for w in words):
+        raise ValueError(f"line {i}: invalid words")
+    if _compact("".join(w["text"] for w in words)) != _compact(row["text"]):
+        flag("text_mismatch")
+    interpolated = row.get("interpolated_words", [])
+    if not isinstance(interpolated, list):
+        raise ValueError(f"line {i}: invalid interpolated_words")
+    item["words"] = [dict(w) for w in words]
+    notes, inferred_ends, weighted = [], 0, 0
+    for j, word in enumerate(item["words"], 1):
+        start = word.get("t")
+        next_t = words[j].get("t") if j < len(words) else row.get("end")
+        end = word.get("end", next_t)
+        if _silent_token(word):
+            # Keep the token in review, but do not invent mora or block on a rest.
+            continue
+        if j - 1 in interpolated:
+            flag("interpolated", j, blocking=False)
+        if "end" not in word:
+            inferred_ends += 1
+        try:
+            sounds = _reading(word)
+        except ValueError as exc:
+            raise ValueError(f"line {i}, word {j}: {exc}") from exc
+        if sounds is None:
+            flag("missing_reading", j)
+            word.setdefault("reading", None)
+        elif str(word.get("reading_source", "")).startswith("estimated"):
+            flag("estimated_reading", j, blocking=False)
+        if not (valid_time(start) and valid_time(end)):
+            flag("missing_time", j)
+        elif start >= end:
+            flag("zero_duration" if start == end else "reversed", j)
+        elif sounds:
+            if notes and start < notes[-1][2]:
+                flag("overlap", j)
+            edges, was_weighted = _word_edges(i, j, word, sounds, start, end, interpolated, flag, snap)
+            weighted += was_weighted
+            notes.extend([[s, edges[k], edges[k + 1]] for k, s in enumerate(sounds)])
+    item["suggestion"] = notes
+    return notes, inferred_ends, weighted
 
 
 def draft(lines, *, snap=None):
@@ -60,9 +125,7 @@ def draft(lines, *, snap=None):
     if not isinstance(lines, list) or not lines:
         raise ValueError("expected a non-empty lines array from --words-output")
     review, issues, timing = [], [], []
-    previous_end = 0.0
-    inferred_ends = 0
-    weighted = 0
+    previous_end, inferred_ends, weighted = 0.0, 0, 0
     for i, row in enumerate(lines, 1):
         if not isinstance(row, dict) or not isinstance(row.get("text"), str):
             raise ValueError(f"line {i}: expected a text field")
@@ -71,8 +134,8 @@ def draft(lines, *, snap=None):
         item.pop("suggestion", None)
         notes = []
 
-        def flag(code, j=None, *, blocking=True):
-            issues.append({"line": i, "word": j, "code": code, "blocking": blocking})
+        def flag(code, j=None, *, blocking=True, line_num=i):
+            issues.append({"line": line_num, "word": j, "code": code, "blocking": blocking})
 
         if "mora" in row:
             # A checked line can replace a bad split, or a line without any word times.
@@ -86,63 +149,9 @@ def draft(lines, *, snap=None):
         elif not row.get("words"):
             flag("missing_words")
         else:
-            words = row["words"]
-            if not isinstance(words, list) or not all(
-                    isinstance(w, dict) and isinstance(w.get("text"), str) for w in words):
-                raise ValueError(f"line {i}: invalid words")
-            if _compact("".join(w["text"] for w in words)) != _compact(row["text"]):
-                flag("text_mismatch")
-            interpolated = row.get("interpolated_words", [])
-            if not isinstance(interpolated, list):
-                raise ValueError(f"line {i}: invalid interpolated_words")
-            item["words"] = [dict(w) for w in words]
-            for j, word in enumerate(item["words"], 1):
-                start = word.get("t")
-                next_t = words[j].get("t") if j < len(words) else row.get("end")
-                end = word.get("end", next_t)
-                if _silent_token(word):
-                    # Keep the token in review, but do not invent mora or block on a rest.
-                    continue
-                if j - 1 in interpolated:
-                    flag("interpolated", j, blocking=False)
-                if "end" not in word:
-                    inferred_ends += 1
-                try:
-                    sounds = _reading(word)
-                except ValueError as exc:
-                    raise ValueError(f"line {i}, word {j}: {exc}") from exc
-                if sounds is None:
-                    flag("missing_reading", j)
-                    word.setdefault("reading", None)
-                elif str(word.get("reading_source", "")).startswith("estimated"):
-                    flag("estimated_reading", j, blocking=False)
-                if not (valid_time(start) and valid_time(end)):
-                    flag("missing_time", j)
-                elif start >= end:
-                    flag("zero_duration" if start == end else "reversed", j)
-                elif sounds:
-                    if notes and start < notes[-1][2]:
-                        flag("overlap", j)
-                    if "mora_weights" in word:
-                        try:
-                            edges = _weighted_edges(word["mora_weights"], len(sounds), start, end)
-                        except ValueError as exc:
-                            raise ValueError(f"line {i}, word {j}: {exc}") from exc
-                        weighted += 1
-                        if any(b - a > 2 for a, b in zip(edges, edges[1:])):
-                            flag("long_hold", j, blocking=False)
-                        if snap is not None and len(sounds) > 1:
-                            snap.counts["mora_weights"] += len(sounds) - 1
-                    else:
-                        step = (end - start) / len(sounds)
-                        if step > 2:
-                            flag("long_hold", j, blocking=False)
-                        edges = [start + k * step for k in range(len(sounds))] + [end]
-                        if snap is not None:
-                            edges = snap.align(i, j, sounds, edges, j - 1 in interpolated or
-                                               ("end" not in word and j in interpolated))
-                    notes.extend([[s, edges[k], edges[k + 1]] for k, s in enumerate(sounds)])
-            item["suggestion"] = notes
+            notes, row_inferred, row_weighted = _draft_words(i, row, item, flag, snap)
+            inferred_ends += row_inferred
+            weighted += row_weighted
         if notes:
             if notes[0][1] < previous_end:
                 flag("line_overlap")

@@ -101,6 +101,39 @@ def default_out(spec):
     return spec.base_dir / "dance_runs"
 
 
+def _validate_passes_plan(data, plan):
+    if data["figure"] is not None and "shade" not in plan.files:
+        raise PipelineError("figure（灯りの色で染める）には、要素の一覧に shade（陰影）が要ります")
+    if data["figure"] is not None and len(plan.files["shade"]) != len(plan.frames):
+        raise PipelineError("figure（灯りの色で染める）には、人物を描いたどのコマにも shade（陰影）が要ります（一覧の outside にしない）")
+    if data["reflection"] is not None and data["reflection"]["char"] is not None and "rchar" not in plan.files:
+        raise PipelineError("reflection.char（人物の映り込み）には、要素の一覧に rchar（床で反転したカメラで描いた人物）が要ります")
+    if data["effects"] is not None and "fx" not in plan.files:
+        raise PipelineError("effects（効果）には、要素の一覧に fx（model3d の render.passes の fx で描いた効果）が要ります")
+    if data["reflection"] is not None and data["reflection"]["fx"] is not None and "rfx" not in plan.files:
+        raise PipelineError("reflection.fx（効果の映り込み）には、要素の一覧に rfx（床で反転したカメラで描いた効果）が要ります")
+    if data["phantoms"] is not None and not plan.phantoms():
+        raise PipelineError("phantoms（分身）には、要素の一覧に ph<i>（model3d の render.passes の phantoms で描いた分身）が要ります")
+
+
+def _passes_assets(spec, data, passes_path, audio_path):
+    assets = {"passes": {"path": data["passes"], "sha256": sha256(passes_path)}}
+    if data["cameras"] is not None:
+        assets["cameras"] = {"path": data["cameras"], "sha256": sha256(spec.resolve(data["cameras"]))}
+    if data["sprites"] is not None:
+        for n, name in enumerate([data["sprites"]["items"], *data["sprites"]["images"]]):
+            assets[f"sprites_{n}"] = {"path": name, "sha256": sha256(spec.resolve(name))}
+    names = [data["references"]] if data["references"] is not None else []
+    names += [card["image"] for card in data["cards"] or []]
+    for wipe in data["wipes"] or []:
+        names += [wipe["passes"], wipe["pillar"]["image"]] + ([wipe["cameras"]] if wipe["cameras"] is not None else [])
+    for n, name in enumerate(names):
+        assets[f"scene_{n}"] = {"path": name, "sha256": sha256(spec.resolve(name))}
+    if audio_path is not None:
+        assets["audio"] = {"path": data["audio"]["path"], "sha256": sha256(audio_path)}
+    return assets
+
+
 def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
     """spec の要素を重ねて dance.mp4 を描き、run として記録する（run の形と版の名前は mv dance render と同じなので、mv dance accept が
     そのまま使える）。同じ入力で成功済みなら再利用する。"""
@@ -122,18 +155,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
     data = spec.data
     passes_path = spec.resolve(data["passes"])
     plan = load_passes(passes_path)
-    if data["figure"] is not None and "shade" not in plan.files:
-        raise PipelineError("figure（灯りの色で染める）には、要素の一覧に shade（陰影）が要ります")
-    if data["figure"] is not None and len(plan.files["shade"]) != len(plan.frames):
-        raise PipelineError("figure（灯りの色で染める）には、人物を描いたどのコマにも shade（陰影）が要ります（一覧の outside にしない）")
-    if data["reflection"] is not None and data["reflection"]["char"] is not None and "rchar" not in plan.files:
-        raise PipelineError("reflection.char（人物の映り込み）には、要素の一覧に rchar（床で反転したカメラで描いた人物）が要ります")
-    if data["effects"] is not None and "fx" not in plan.files:
-        raise PipelineError("effects（効果）には、要素の一覧に fx（model3d の render.passes の fx で描いた効果）が要ります")
-    if data["reflection"] is not None and data["reflection"]["fx"] is not None and "rfx" not in plan.files:
-        raise PipelineError("reflection.fx（効果の映り込み）には、要素の一覧に rfx（床で反転したカメラで描いた効果）が要ります")
-    if data["phantoms"] is not None and not plan.phantoms():
-        raise PipelineError("phantoms（分身）には、要素の一覧に ph<i>（model3d の render.passes の phantoms で描いた分身）が要ります")
+    _validate_passes_plan(data, plan)
     where = load_space(spec, plan)
     if data["cards"] and where is None:
         raise PipelineError("cards（手前の板）には、spec の cameras（コマごとのカメラの控え）が要ります")
@@ -148,20 +170,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
     audio_path = spec.resolve(data["audio"]["path"]) if data["audio"] is not None else None
     if audio_path is not None and not audio_path.is_file():
         raise PipelineError(f"音声が見つかりません: {data['audio']['path']}")
-    assets = {"passes": {"path": data["passes"], "sha256": sha256(passes_path)}}
-    if data["cameras"] is not None:
-        assets["cameras"] = {"path": data["cameras"], "sha256": sha256(spec.resolve(data["cameras"]))}
-    if data["sprites"] is not None:
-        for n, name in enumerate([data["sprites"]["items"], *data["sprites"]["images"]]):
-            assets[f"sprites_{n}"] = {"path": name, "sha256": sha256(spec.resolve(name))}
-    names = [data["references"]] if data["references"] is not None else []
-    names += [card["image"] for card in data["cards"] or []]
-    for wipe in data["wipes"] or []:
-        names += [wipe["passes"], wipe["pillar"]["image"]] + ([wipe["cameras"]] if wipe["cameras"] is not None else [])
-    for n, name in enumerate(names):
-        assets[f"scene_{n}"] = {"path": name, "sha256": sha256(spec.resolve(name))}
-    if audio_path is not None:
-        assets["audio"] = {"path": data["audio"]["path"], "sha256": sha256(audio_path)}
+    assets = _passes_assets(spec, data, passes_path, audio_path)
     libraries = fxrender.library_versions()
     key = fxruns.content_key_for("dance-passes", {"spec": data, "assets": {r: a["sha256"] for r, a in assets.items()},
                                                   "engine": drawing("dance-passes"), "libraries": libraries})

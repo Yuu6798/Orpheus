@@ -497,6 +497,78 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
     return result, out
 
 
+def _run_vlm_stage(cfg, out, clips, events, unused, skipped, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say):
+    if not (adapter or vlm_packet or vlm_response):
+        return {"status": "not_run"}
+    selection = vlm.add_strips(vlm.select(clips, events, cfg.vlm), clips, cfg.vlm)
+    wanted = {}
+    for item in selection:
+        wanted.setdefault(item["clip"], set()).update([item["frame"], *item.get("strip", ())])
+    grabbed = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"])
+               for clip in clips if clip["id"] in wanted}
+    request_path, request = vlm.write_packet(out, selection, grabbed, cfg.references, cfg.vlm)
+    written = {item["id"] for item in request["frames"]}
+    unreadable, selection = [item for item in selection if item["id"] not in written], [item for item in selection if item["id"] in written]
+    for name in dict.fromkeys(item["clip"] for item in unreadable):        # 見せられなかったコマを、見せた数に入れない
+        skipped.append({"clip": name, "check": "vlm", "reason": "選んだコマのうち "
+                        f"{'・'.join(str(item['frame']) for item in unreadable if item['clip'] == name)} は復号できず、VLM に見せていません"})
+    request_sha = sha256(request_path)
+    vlm_state = {"status": "packet", "request": "vlm/request.json", "request_sha256": request_sha,
+                 "frames": vlm.describe_selection(selection, events, clips), "coverage": vlm.review_coverage(request)}
+    response_path = None
+    if adapter:
+        response_path = out / "vlm" / "response.json"
+        say(f"[inspect] VLM のプログラムを呼びます: {adapter['tool']} {adapter['version']}（外部へ送る: {adapter['sends_data']}）")
+        vlm.run_adapter(adapter, request_path, response_path, out / "vlm" / "adapter.log", allow_send)
+        vlm_state.update(status="run", tool=f"{adapter['tool']} {adapter['version']}", sends_data=adapter["sends_data"],
+                         adapter={"path": adapter["path"], "sha256": adapter["sha256"]})
+    elif vlm_response:
+        response_path = out / "vlm" / "response.json"
+        response_path.write_bytes(response_bytes)
+        vlm_state.update(status="imported", source=str(Path(vlm_response).resolve()))
+    if response_path:
+        response, warnings = vlm.read_response(response_path, request, request_sha, legacy=vlm_legacy)
+        vlm_state["response_sha256"] = sha256(response_path)
+        if vlm_legacy and "request_sha256" not in response:
+            vlm_state["legacy_response"] = True              # 互換の扱いで、どの依頼への返答かを確かめずに取り込んだ
+        tool = response["tool"]
+        vlm_state.update(findings=len(response["findings"]), warnings=warnings, response="vlm/response.json",
+                         tool=vlm_state.get("tool") or " ".join(filter(None, [tool.get("name"), tool.get("version")])),
+                         model=tool.get("model"), coverage=vlm.review_coverage(request, response))
+        usage = response.get("x_usage")          # アダプタが書いたトークン数（任意。料金はモデルの料金表で計算する）
+        if isinstance(usage, dict) and usage and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in usage.values()):
+            vlm_state["usage"] = usage
+        by_id = {clip["id"]: clip for clip in clips}
+        for event in vlm.attach(events, response, request, clips):
+            clip = by_id[event["clip"]]
+            clip["next_number"] += 1
+            _finish_event(event, clip, cfg, clip["next_number"])
+            (unused if clip.get("spec") and not event["target"]["uses"] else events).append(event)
+    for coverage in vlm_state["coverage"]["clips"]:
+        if coverage["unreviewed"]:
+            skipped.append({"clip": coverage["clip"], "check": "vlm",
+                            "reason": f"選択した依頼 {coverage['requested']} コマのうち {coverage['unreviewed']} コマが未確認です。"
+                                      "コマと理由は vlm.coverage.unreviewed_frames に残しています"})
+    return vlm_state
+
+
+def _attach_cues(clips, events, unused):
+    by_id = {clip["id"]: clip for clip in clips}
+    for event in events + unused:                   # 演出の時刻と重なるかを書き添える（出来事は消さない）
+        clip = by_id[event["clip"]]
+        if clip.get("cues"):
+            event["cues"] = cues.match(event, clip["cues"], clip["fps"], clip.get("times"))
+        elif clip.get("output_cues"):
+            event["cues"] = cues.match_output(event, clip, clip["output_cues"])
+        event["cue_context"] = cues.context(event, clip.get("cues"), clip["fps"], clip.get("times"))
+    cues.add_concerns(events + unused, {clip["id"]: clip["fps"] for clip in clips})
+    if not any(clip.get("cues") or clip.get("output_cues") for clip in clips):
+        return None
+    cued = [e for e in events if "cues" in e]
+    return {"events_with_cue": sum(1 for e in cued if e["cues"]), "events_without_cue": sum(1 for e in cued if not e["cues"]),
+            "events_unchecked": len(events) - len(cued)}
+
+
 def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say, segmenter=None):
     """測って、出来事・修正計画・静止画などを out（作業用フォルダー）に書く。→ (報告, 修正計画)。報告と計画のファイルは呼んだ側が書く。"""
     palettes = reference.prepare_all(cfg.references)
@@ -523,76 +595,13 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
             (unused if clip.get("spec") and not event["target"]["uses"] else events).append(event)
         clip["next_number"] = number
         del found
-    vlm_state = {"status": "not_run"}
-    if adapter or vlm_packet or vlm_response:
-        selection = vlm.add_strips(vlm.select(clips, events, cfg.vlm), clips, cfg.vlm)
-        wanted = {}
-        for item in selection:
-            wanted.setdefault(item["clip"], set()).update([item["frame"], *item.get("strip", ())])
-        grabbed = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"])
-                   for clip in clips if clip["id"] in wanted}
-        request_path, request = vlm.write_packet(out, selection, grabbed, cfg.references, cfg.vlm)
-        written = {item["id"] for item in request["frames"]}
-        unreadable, selection = [item for item in selection if item["id"] not in written], [item for item in selection if item["id"] in written]
-        for name in dict.fromkeys(item["clip"] for item in unreadable):        # 見せられなかったコマを、見せた数に入れない
-            skipped.append({"clip": name, "check": "vlm", "reason": "選んだコマのうち "
-                            f"{'・'.join(str(item['frame']) for item in unreadable if item['clip'] == name)} は復号できず、VLM に見せていません"})
-        request_sha = sha256(request_path)
-        vlm_state = {"status": "packet", "request": "vlm/request.json", "request_sha256": request_sha,
-                     "frames": vlm.describe_selection(selection, events, clips), "coverage": vlm.review_coverage(request)}
-        response_path = None
-        if adapter:
-            response_path = out / "vlm" / "response.json"
-            say(f"[inspect] VLM のプログラムを呼びます: {adapter['tool']} {adapter['version']}（外部へ送る: {adapter['sends_data']}）")
-            vlm.run_adapter(adapter, request_path, response_path, out / "vlm" / "adapter.log", allow_send)
-            vlm_state.update(status="run", tool=f"{adapter['tool']} {adapter['version']}", sends_data=adapter["sends_data"],
-                             adapter={"path": adapter["path"], "sha256": adapter["sha256"]})
-        elif vlm_response:
-            response_path = out / "vlm" / "response.json"
-            response_path.write_bytes(response_bytes)
-            vlm_state.update(status="imported", source=str(Path(vlm_response).resolve()))
-        if response_path:
-            response, warnings = vlm.read_response(response_path, request, request_sha, legacy=vlm_legacy)
-            vlm_state["response_sha256"] = sha256(response_path)
-            if vlm_legacy and "request_sha256" not in response:
-                vlm_state["legacy_response"] = True              # 互換の扱いで、どの依頼への返答かを確かめずに取り込んだ
-            tool = response["tool"]
-            vlm_state.update(findings=len(response["findings"]), warnings=warnings, response="vlm/response.json",
-                             tool=vlm_state.get("tool") or " ".join(filter(None, [tool.get("name"), tool.get("version")])),
-                             model=tool.get("model"), coverage=vlm.review_coverage(request, response))
-            usage = response.get("x_usage")          # アダプタが書いたトークン数（任意。料金はモデルの料金表で計算する）
-            if isinstance(usage, dict) and usage and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in usage.values()):
-                vlm_state["usage"] = usage
-            by_id = {clip["id"]: clip for clip in clips}
-            for event in vlm.attach(events, response, request, clips):
-                clip = by_id[event["clip"]]
-                clip["next_number"] += 1
-                _finish_event(event, clip, cfg, clip["next_number"])
-                (unused if clip.get("spec") and not event["target"]["uses"] else events).append(event)
-        for coverage in vlm_state["coverage"]["clips"]:
-            if coverage["unreviewed"]:
-                skipped.append({"clip": coverage["clip"], "check": "vlm",
-                                "reason": f"選択した依頼 {coverage['requested']} コマのうち {coverage['unreviewed']} コマが未確認です。"
-                                          "コマと理由は vlm.coverage.unreviewed_frames に残しています"})
+    vlm_state = _run_vlm_stage(cfg, out, clips, events, unused, skipped, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say)
     if vlm_state.get("findings"):        # VLM の指摘で区間や分類が変わった出来事の秒・直す場所・手当ての候補を作り直す
         by_id = {clip["id"]: clip for clip in clips}
         for event in events:
             _finish_event(event, by_id[event["clip"]], cfg)
     events.sort(key=lambda e: ([c["id"] for c in clips].index(e["clip"]), e["frames"][0], e["frames"][1]))
-    by_id = {clip["id"]: clip for clip in clips}
-    cue_counts = None
-    for event in events + unused:                   # 演出の時刻と重なるかを書き添える（出来事は消さない）
-        clip = by_id[event["clip"]]
-        if clip.get("cues"):
-            event["cues"] = cues.match(event, clip["cues"], clip["fps"], clip.get("times"))
-        elif clip.get("output_cues"):
-            event["cues"] = cues.match_output(event, clip, clip["output_cues"])
-        event["cue_context"] = cues.context(event, clip.get("cues"), clip["fps"], clip.get("times"))
-    cues.add_concerns(events + unused, {clip["id"]: clip["fps"] for clip in clips})
-    if any(clip.get("cues") or clip.get("output_cues") for clip in clips):
-        cued = [e for e in events if "cues" in e]
-        cue_counts = {"events_with_cue": sum(1 for e in cued if e["cues"]), "events_without_cue": sum(1 for e in cued if not e["cues"]),
-                      "events_unchecked": len(events) - len(cued)}
+    cue_counts = _attach_cues(clips, events, unused)
     plan = targets.plan(clips, events, cfg.thresholds)
     wanted = report.still_frames(events)            # 静止画は STILL_WIDTH の幅で足りる（元の大きさのコマを出来事の数だけ抱えない）
     small = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"],
@@ -613,7 +622,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         "engine": {"name": "inspect", "version": VERSION, "fingerprint": fingerprint(), "libraries": _libraries()},
         "thresholds": cfg.thresholds, "checks": list(cfg.checks),
         "extras": {"run": list(cfg.extras), "not_run": [name for name in config.EXTRAS if name not in cfg.extras]},
-        "references": [reference.describe(p, cutout) for p, cutout in zip(palettes, cutouts)],
+        "references": [reference.describe(p, cutout) for p, cutout in zip(palettes, cutouts, strict=True)],
         "clips": [_clip_report(c, [e for e in events if e["clip"] == c["id"]], [e for e in unused if e["clip"] == c["id"]]) for c in clips],
         "summary": {"events": len(events), "by_category": by_category, "unused": len(unused),
                     "unexplained_events": sum(e["cue_context"]["status"] != "expected" for e in events),

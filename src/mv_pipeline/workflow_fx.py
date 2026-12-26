@@ -326,12 +326,133 @@ def match_gate_timeline(record, gate_timeline, config, config_base):
                 "gate の拍データが現在のタイムラインと異なります。")
 
 
-def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
+def _inspect_fx_rendered(target, timeline, data, size, fps, interval, background_record, current_shots, evidence, base, record_base, run_dir, audio, plan, rows, media):
     from . import fx
     from . import workflow_binding as binding
+    from .deliver import SCHEMA as DELIVER_SCHEMA
+    from .workflow import _file_hash, _object, _set
+    run = Path(run_dir).resolve() if run_dir is not None else _path(base, evidence.get("timeline_run"), "timeline_run")
+    manifest, background = _run(run, "timeline", size, interval)
+    _file_hash(run / "fx_timeline.json", timeline.sha256)
+    require(manifest.get("timeline", {}).get("sha256") == timeline.sha256, "選んだ描画は別のタイムライン設定を使っています。")
+    require(_object(run / "timeline.json") == background_record, "実行記録のタイムラインが現在の設定と異なります。")
+    if manifest.get("shots") != current_shots:
+        _set(rows, "assets", "fail", "現在のショット・画像・マスク・動画・連番とrunのsha256が違います", [run / "manifest.json"])
+        return None
+    if hooks := manifest.get("hooks"):
+        _mapping(hooks, "run.hooks")
+        _file_hash(_path(record_base, hooks.get("path"), "hooks"), hooks.get("sha256"))
+    try:
+        found = binding.measured(manifest.get("features"), timeline) if timeline.features is not None else []
+        if binding.uses_lut(data["look"], *(shot.get("look") for shot in data["shots"])):
+            found += binding.referenced(manifest["timeline"], manifest.get("engine"), fx, timeline)
+        found += binding.mixed(manifest.get("mix"), timeline) if data.get("mix") else []
+    except PipelineError as error:
+        _set(rows, "assets", "fail", str(error), [run / "manifest.json"])
+        return None
+    _set(rows, "assets", "pass", "現在のショットと全参照素材をrunのsha256へ照合", [target, run / "manifest.json"])
+    binding.report_unbound(rows, media, found)
+    media["assets"] = {item["sha256"] for item in current_shots if "video" in item}
+    for item in current_shots:
+        media["assets"].update(item.get("assets", {}).values())
+        media["assets"].update(_layer_hashes(item.get("overlays", [])))
+    media["spec_sha256"] = timeline.sha256
+    layers, last_video, overlay_fps = [], background, fps
+    if evidence.get("overlay_run"):
+        overlay_run = _path(base, evidence["overlay_run"], "overlay_run")
+        overlay_manifest, last_video = _run(overlay_run, "overlay", size, {**interval, "duration": interval["frames"] / fps})
+        overlay_fps = overlay_manifest["interval"]["fps"]
+        layers = _overlay_inputs(overlay_manifest, record_base, background, size)
+        media["assets"].update(_layer_hashes(layers))
+    elif plan["lyrics"]:
+        _set(rows, "render", "pending", "歌詞ありの制作には overlay_run が必要です")
+        return None
+    if not evidence.get("deliver"):
+        _set(rows, "render", "pending", "deliver join の記録が必要です")
+        return None
+    deliver_path = _path(base, evidence["deliver"], "deliver")
+    delivered = _object(deliver_path)
+    require(delivered.get("schema_version") == DELIVER_SCHEMA and delivered.get("technical_pass") is True,
+            "納品動画の技術検査を通過していません。")
+    require(delivered.get("frames") == interval["frames"] and math.isclose(delivered.get("fps", 0), fps, rel_tol=2e-3),
+            "納品動画のコマ数か fps がタイムラインと異なります。")
+    segments = delivered.get("segments", [])
+    require(isinstance(segments, list) and len(segments) == 1, "納品用の結合には、選んだタイムラインまたは合成結果の全尺の動画を指定してください。")
+    _mapping(segments[0], "deliver.segment")
+    _file_hash(last_video, segments[0].get("sha256"))
+    _file_hash(_path(record_base, segments[0].get("path"), "deliver.segment"), segments[0].get("sha256"))
+    sound = _mapping(delivered.get("audio") or {}, "deliver.audio")
+    _file_hash(audio, sound.get("sha256"))
+    _file_hash(_path(record_base, sound.get("path"), "deliver.audio"), sound.get("sha256"))
+    start = evidence.get("audio_start_s", 0.0)
+    require(sound.get("start_s") == start, "納品動画で音声が始まる時刻が指定と異なります。")
+    if data.get("audio"):
+        _file_hash(timeline.resolve(data["audio"]["path"]), sound.get("sha256"))
+        require(data["audio"]["offset_s"] == start, "タイムラインと納品動画で音声の開始時刻が異なります。")
+    if data.get("mix") and (manifest.get("mix") or {}).get("sha256"):
+        require(sound.get("sha256") == manifest["mix"]["sha256"] and start == 0.0,
+                "納品動画の音が、タイムラインの mix から作った音ではありません。描画の結果にある mix.wav を、0 秒から付けてください。")
+    master_record = _mapping(delivered.get("master", {}), "deliver.master")
+    master = _path(record_base, master_record.get("path"), "deliver.master")
+    _file_hash(master, master_record.get("sha256"))
+    _set(rows, "render", "pass", "全尺・原寸の背景→合成→音付け→元データをsha256で照合", [run / "manifest.json", deliver_path, master])
+    media["final_video"] = master
+    return master, layers, overlay_fps
+
+
+def _inspect_fx_verified(gate_config, config_value, base, master, background_record, evidence, evidence_path, layers, record_base, plan, audio, overlay_fps, out, rows):
+    from .gate import checks, tail
+    from .workflow import _attempt, _file_hash, _object, _set
+    config_path = Path(gate_config).resolve() if gate_config is not None else _path(base, config_value, "gate_config")
+    config = _object(config_path)
+    config_base = config_path.parent
+    require(_path(config_base, config.get("video"), "gate.video") == master,
+            "gate の検査対象に、選んだ納品用の最終動画を指定してください。")
+    if config.get("master"):
+        require(_path(config_base, config["master"], "gate.master") == master, "gate で検査した最終動画は別の実行結果です。")
+    gate_timeline_path = _path(config_base, config.get("timeline"), "gate.timeline")
+    gate_timeline = _object(gate_timeline_path)
+    if "face_inputs" in evidence:
+        require(_face_inputs(config, config_base, layers, record_base, gate_timeline) == evidence["face_inputs"],
+                "準備後に顔の範囲か合成の設定が変わっています。現在の入力から設定を準備し直してください。")
+    match_gate_timeline(background_record, gate_timeline, config, config_base)
+    if plan["lyrics"]:
+        project = _path(base, evidence["lyrics_project"], "lyrics_project") if evidence.get("lyrics_project") else None
+        lyric_evidence = _attempt(rows, "lyrics", lambda: _lyrics(gate_timeline, layers, record_base, config, config_base,
+                                                                 project, audio, evidence.get("audio_start_s", 0.0), overlay_fps))
+        if lyric_evidence is not None:
+            decorated = any(layer["options"].get("style") or layer["options"].get("opacity", 1.0) != 1.0 for layer in layers)
+            _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません"
+                 + ("。字の枠は飾りを付ける前の連番の実測で、影や光彩の広がりは含みません" if decorated else ""), lyric_evidence)
+    else:
+        require(not gate_timeline.get("lyrics"), "--no-lyrics を指定した計画に歌詞があります。指定と実際の表示内容を確認してください。")
+        _set(rows, "lyrics", "pass", "歌詞なしを明示", [evidence_path])
+    require("tail" in config and config["tail"] is not None, "同じ最終動画を検査するため、gate の設定に終端検査 tail を追加してください。")
+
+    def run_gate(folder):
+        report, folder = checks.run(config_path, folder)
+        tail_report = _object(folder / tail.REPORT_NAME)
+        _file_hash(master, tail_report.get("video", {}).get("sha256"))
+        return report
+
+    if out is None:
+        with tempfile.TemporaryDirectory(prefix="orpheus-workflow-fx-") as temporary:
+            report = run_gate(Path(temporary))
+    else:
+        report = run_gate(Path(out) / "gate_report")
+    beat = {row["check"]: row for row in report["checks"]}["拍"]
+    _set(rows, "beats", "pass" if beat["status"] == "pass" else "fail" if beat["status"] == "fail" else "pending",
+         beat["summary"], [config_path, gate_timeline_path])
+    rows["beats"]["gate_status"] = beat["status"]
+    _set(rows, "verification", "fail" if report["overall"] == "fail" else "pass",
+         f"同じ元データでgateとtailを再実行: {report['overall']}。要確認・未検査はgate報告に保持", [config_path, master])
+    return report
+
+
+def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
     from .fx import sequence_render, sequence_spec
     from .fx import timeline as timing
-    from .workflow import _attempt, _file_hash, _object, _set
+    from .workflow import _attempt, _object, _set
 
     if not target.exists():
         return None
@@ -341,6 +462,7 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         sequence_render.plan_text(target)
         _set(rows, "direction", "pass", "現在のtimelineからショット・つなぎ・秒の表を再計算", [target])
         return timeline
+
     timeline = _attempt(rows, "direction", direction)
     if timeline is None:
         return None
@@ -361,12 +483,11 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         sha256(audio)  # Also proves the current file is readable.
         _set(rows, "inputs", "pass", "音源・timeline・歌詞の有無が明示されています", [target, audio, evidence_path])
         return evidence, audio
+
     loaded = _attempt(rows, "inputs", inputs)
     if loaded is None:
         return None
     evidence, audio = loaded
-    # Older render/measurement records preserve the invoking process's relative
-    # paths. Evidence's own references are relative to its file, not that process.
     record_base = _path(base, evidence["record_base"], "record_base") if evidence.get("record_base") else Path.cwd()
     data = timeline.data
     size = [data["output"]["width"], data["output"]["height"]]
@@ -379,79 +500,9 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
     if not evidence.get("timeline_run") and run_dir is None:
         _set(rows, "render", "pending", "timeline_run の成功記録が必要です")
         return None
-
-    def rendered():
-        from .deliver import SCHEMA as DELIVER_SCHEMA
-        run = Path(run_dir).resolve() if run_dir is not None else _path(base, evidence.get("timeline_run"), "timeline_run")
-        manifest, background = _run(run, "timeline", size, interval)
-        _file_hash(run / "fx_timeline.json", timeline.sha256)
-        require(manifest.get("timeline", {}).get("sha256") == timeline.sha256, "選んだ描画は別のタイムライン設定を使っています。")
-        require(_object(run / "timeline.json") == background_record, "実行記録のタイムラインが現在の設定と異なります。")
-        if manifest.get("shots") != current_shots:
-            _set(rows, "assets", "fail", "現在のショット・画像・マスク・動画・連番とrunのsha256が違います", [run / "manifest.json"])
-            return None
-        hooks = manifest.get("hooks")
-        if hooks:
-            _mapping(hooks, "run.hooks")
-            _file_hash(_path(record_base, hooks.get("path"), "hooks"), hooks.get("sha256"))
-        try:
-            found = binding.measured(manifest.get("features"), timeline) if timeline.features is not None else []
-            if binding.uses_lut(data["look"], *(shot.get("look") for shot in data["shots"])):
-                found += binding.referenced(manifest["timeline"], manifest.get("engine"), fx, timeline)
-            found += binding.mixed(manifest.get("mix"), timeline) if data.get("mix") else []
-        except PipelineError as error:
-            _set(rows, "assets", "fail", str(error), [run / "manifest.json"])
-            return None
-        _set(rows, "assets", "pass", "現在のショットと全参照素材をrunのsha256へ照合", [target, run / "manifest.json"])
-        binding.report_unbound(rows, media, found)
-        media["assets"] = {item["sha256"] for item in current_shots if "video" in item}
-        for item in current_shots:
-            media["assets"].update(item.get("assets", {}).values())
-            media["assets"].update(_layer_hashes(item.get("overlays", [])))
-        media["spec_sha256"] = timeline.sha256
-        layers, last_video, overlay_fps = [], background, fps
-        if evidence.get("overlay_run"):
-            overlay_run = _path(base, evidence["overlay_run"], "overlay_run")
-            overlay_interval = {**interval, "duration": interval["frames"] / fps}
-            overlay_manifest, last_video = _run(overlay_run, "overlay", size, overlay_interval)
-            overlay_fps = overlay_manifest["interval"]["fps"]
-            layers = _overlay_inputs(overlay_manifest, record_base, background, size)
-            media["assets"].update(_layer_hashes(layers))
-        elif plan["lyrics"]:
-            _set(rows, "render", "pending", "歌詞ありの制作には overlay_run が必要です")
-            return None
-        if not evidence.get("deliver"):
-            _set(rows, "render", "pending", "deliver join の記録が必要です")
-            return None
-        deliver_path = _path(base, evidence["deliver"], "deliver")
-        delivered = _object(deliver_path)
-        require(delivered.get("schema_version") == DELIVER_SCHEMA and delivered.get("technical_pass") is True,
-                "納品動画の技術検査を通過していません。")
-        require(delivered.get("frames") == interval["frames"] and math.isclose(delivered.get("fps", 0), fps, rel_tol=2e-3),
-                "納品動画のコマ数か fps がタイムラインと異なります。")
-        segments = delivered.get("segments", [])
-        require(isinstance(segments, list) and len(segments) == 1, "納品用の結合には、選んだタイムラインまたは合成結果の全尺の動画を指定してください。")
-        _mapping(segments[0], "deliver.segment")
-        _file_hash(last_video, segments[0].get("sha256"))
-        _file_hash(_path(record_base, segments[0].get("path"), "deliver.segment"), segments[0].get("sha256"))
-        sound = _mapping(delivered.get("audio") or {}, "deliver.audio")
-        _file_hash(audio, sound.get("sha256"))
-        _file_hash(_path(record_base, sound.get("path"), "deliver.audio"), sound.get("sha256"))
-        start = evidence.get("audio_start_s", 0.0)
-        require(sound.get("start_s") == start, "納品動画で音声が始まる時刻が指定と異なります。")
-        if data.get("audio"):
-            _file_hash(timeline.resolve(data["audio"]["path"]), sound.get("sha256"))
-            require(data["audio"]["offset_s"] == start, "タイムラインと納品動画で音声の開始時刻が異なります。")
-        if data.get("mix") and (manifest.get("mix") or {}).get("sha256"):
-            require(sound.get("sha256") == manifest["mix"]["sha256"] and start == 0.0,
-                    "納品動画の音が、タイムラインの mix から作った音ではありません。描画の結果にある mix.wav を、0 秒から付けてください。")
-        master_record = _mapping(delivered.get("master", {}), "deliver.master")
-        master = _path(record_base, master_record.get("path"), "deliver.master")
-        _file_hash(master, master_record.get("sha256"))
-        _set(rows, "render", "pass", "全尺・原寸の背景→合成→音付け→元データをsha256で照合", [run / "manifest.json", deliver_path, master])
-        media["final_video"] = master
-        return master, layers, overlay_fps
-    result = _attempt(rows, "render", rendered)
+    result = _attempt(rows, "render", lambda: _inspect_fx_rendered(
+        target, timeline, data, size, fps, interval, background_record, current_shots, evidence, base, record_base, run_dir, audio, plan, rows, media
+    ))
     if result is None:
         return None
     master, layers, overlay_fps = result
@@ -459,50 +510,6 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
     if config_value is None:
         _set(rows, "verification", "pending", "同じ元データを見た gate_config が必要です")
         return None
-
-    def verified():
-        from .gate import checks, tail
-        config_path = Path(gate_config).resolve() if gate_config is not None else _path(base, config_value, "gate_config")
-        config = _object(config_path)
-        config_base = config_path.parent
-        require(_path(config_base, config.get("video"), "gate.video") == master,
-                "gate の検査対象に、選んだ納品用の最終動画を指定してください。")
-        if config.get("master"):
-            require(_path(config_base, config["master"], "gate.master") == master, "gate で検査した最終動画は別の実行結果です。")
-        gate_timeline_path = _path(config_base, config.get("timeline"), "gate.timeline")
-        gate_timeline = _object(gate_timeline_path)
-        if "face_inputs" in evidence:
-            require(_face_inputs(config, config_base, layers, record_base, gate_timeline) == evidence["face_inputs"],
-                    "準備後に顔の範囲か合成の設定が変わっています。現在の入力から設定を準備し直してください。")
-        match_gate_timeline(background_record, gate_timeline, config, config_base)
-        if plan["lyrics"]:
-            project = _path(base, evidence["lyrics_project"], "lyrics_project") if evidence.get("lyrics_project") else None
-            lyric_evidence = _attempt(rows, "lyrics", lambda: _lyrics(gate_timeline, layers, record_base, config, config_base,
-                                                                     project, audio, evidence.get("audio_start_s", 0.0), overlay_fps))
-            if lyric_evidence is not None:
-                decorated = any(layer["options"].get("style") or layer["options"].get("opacity", 1.0) != 1.0 for layer in layers)
-                _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません"
-                     + ("。字の枠は飾りを付ける前の連番の実測で、影や光彩の広がりは含みません" if decorated else ""), lyric_evidence)
-        else:
-            require(not gate_timeline.get("lyrics"), "--no-lyrics を指定した計画に歌詞があります。指定と実際の表示内容を確認してください。")
-            _set(rows, "lyrics", "pass", "歌詞なしを明示", [evidence_path])
-        require("tail" in config and config["tail"] is not None, "同じ最終動画を検査するため、gate の設定に終端検査 tail を追加してください。")
-        def run_gate(folder):
-            report, folder = checks.run(config_path, folder)
-            tail_report = _object(folder / tail.REPORT_NAME)
-            _file_hash(master, tail_report.get("video", {}).get("sha256"))
-            return report
-        if out is None:
-            with tempfile.TemporaryDirectory(prefix="orpheus-workflow-fx-") as temporary:
-                report = run_gate(Path(temporary))
-        else:
-            report = run_gate(Path(out) / "gate_report")
-        lookup = {row["check"]: row for row in report["checks"]}
-        beat = lookup["拍"]
-        _set(rows, "beats", "pass" if beat["status"] == "pass" else "fail" if beat["status"] == "fail" else "pending",
-             beat["summary"], [config_path, gate_timeline_path])
-        rows["beats"]["gate_status"] = beat["status"]
-        _set(rows, "verification", "fail" if report["overall"] == "fail" else "pass",
-             f"同じ元データでgateとtailを再実行: {report['overall']}。要確認・未検査はgate報告に保持", [config_path, master])
-        return report
-    return _attempt(rows, "verification", verified)
+    return _attempt(rows, "verification", lambda: _inspect_fx_verified(
+        gate_config, config_value, base, master, background_record, evidence, evidence_path, layers, record_base, plan, audio, overlay_fps, out, rows
+    ))

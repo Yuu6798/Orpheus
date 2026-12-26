@@ -52,12 +52,7 @@ def _effect(row, brief, key):
         require(isinstance(row["fx"], str) and row["fx"] in known, f"{key}: fx は {' / '.join(dict.fromkeys(known))} です")
 
 
-def validate(brief, world, timing):
-    fields(
-        brief,
-        "id title world_id panels anchors ranges lyrics size cadence_s notes link_lyrics importance_mode pacing shot_count lyric_cuts section_cues director geometry clips stage effects look auto_moves",
-        "brief",
-    )
+def _validate_header(brief, world, timing):
     mode = brief.get("pacing")
     require(
         "pacing" not in brief or mode in ("scenes", "cuts", "adaptive"), "pacing は scenes / cuts / adaptive です"
@@ -88,7 +83,6 @@ def validate(brief, world, timing):
     ident(brief.get("id"))
     text(brief.get("title"), "title")
     require(brief.get("world_id") == world["id"], "別の世界設定です")
-    frames, fps = timing["frames"], timing["fps"]
     size = brief.get("size", [1280, 720])
     require(
         isinstance(size, list)
@@ -98,13 +92,10 @@ def validate(brief, world, timing):
     )
     cadence = brief.get("cadence_s", 4)
     require(type(cadence) in (int, float) and 0.25 <= cadence <= 120, "cadence_sは0.25〜120秒")
-    entities = indexed(world["entities"], "entities")
-    assets = indexed(world["assets"], "assets")
-    if "geometry" in brief:
-        geometry.validate(brief["geometry"], assets)
-    if "clips" in brief:
-        clips.validate(brief["clips"], assets)
-    panels = indexed(brief.get("panels"), "panels")
+
+
+def _validate_panels(brief, panels, entities, assets, timing):
+    frames = timing["frames"]
     characters = {k for k, e in entities.items() if e["kind"] == "character"}
     require(0 < len(panels) <= frames, "パネル数は1以上、原音のコマ数以下です")
     for i, (key, panel) in enumerate(panels.items()):
@@ -138,13 +129,9 @@ def validate(brief, world, timing):
         direction(panel)
         policy.validate_panel(panel, brief, assets, timing, characters)
 
-    policy.validate(brief, panels)
-    if any(k in brief for k in ("stage", "effects", "look")) or any("stage" in p for p in panels.values()):
-        staging.validate(brief, assets)
-    if "auto_moves" in brief:
-        moves = strings(brief["auto_moves"], "auto_moves")
-        require(set(moves) <= set(MOVES) and "hold" in moves, "auto_moves には hold を含むカメラの名前を指定してください")
 
+def _validate_annotations(brief, panels, entities, assets, timing):
+    frames, fps = timing["frames"], timing["fps"]
     for key, row in indexed(brief.get("anchors", []), "anchors").items():
         fields(row, "id frame intent panel asset move expect fx", key)
         require(integer(row.get("frame"), key + ".frame") < frames, f"{key}: 固定時刻が範囲外")
@@ -193,6 +180,30 @@ def validate(brief, world, timing):
             f"{key}: 歌詞の重複・尺・表示コマを確認",
         )
         last = math.ceil(end * fps)
+
+
+def validate(brief, world, timing):
+    fields(
+        brief,
+        "id title world_id panels anchors ranges lyrics size cadence_s notes link_lyrics importance_mode pacing shot_count lyric_cuts section_cues director geometry clips stage effects look auto_moves",
+        "brief",
+    )
+    _validate_header(brief, world, timing)
+    entities = indexed(world["entities"], "entities")
+    assets = indexed(world["assets"], "assets")
+    if "geometry" in brief:
+        geometry.validate(brief["geometry"], assets)
+    if "clips" in brief:
+        clips.validate(brief["clips"], assets)
+    panels = indexed(brief.get("panels"), "panels")
+    _validate_panels(brief, panels, entities, assets, timing)
+    policy.validate(brief, panels)
+    if any(k in brief for k in ("stage", "effects", "look")) or any("stage" in p for p in panels.values()):
+        staging.validate(brief, assets)
+    if "auto_moves" in brief:
+        moves = strings(brief["auto_moves"], "auto_moves")
+        require(set(moves) <= set(MOVES) and "hold" in moves, "auto_moves には hold を含むカメラの名前を指定してください")
+    _validate_annotations(brief, panels, entities, assets, timing)
 
 
 def notes_in(brief, lo, hi):

@@ -123,6 +123,38 @@ def _caution(clause, cast):
     return None
 
 
+def _reveal_subject(clause, named, eligible, target):
+    keys = [
+        syn
+        for word, syn in _FIELDS.items()
+        if re.search(r"(?<![一-龯ァ-ヶ])" + re.escape(word) + r"(?:を|が|の|は|と|や)", clause)
+    ]
+    if len(keys) > 1:
+        return "複数の属性を個別に確認", []
+    if len(keys) != 1:
+        return None
+    states = [
+        (key, who, prop, facts[prop])
+        for key, image in eligible.items()
+        if named <= set(image["subjects"])
+        for who, facts in image.get("features", {}).items()
+        if who in image["subjects"]
+        for prop in keys[0]
+        if type(facts.get(prop)) is bool
+    ]
+    if len({(who, prop) for _, who, prop, _ in states}) == 1:
+        flags = [x[-1] for x in states]
+        if True in flags and flags == sorted(flags):
+            i = flags.index(True)
+            if target and target != states[i][0]:
+                return "指定した画像と属性の変化が異なる", []
+            if i:
+                return "属性が現れる直前と直後", [states[i - 1][0], states[i][0]]
+            if len(states) == 1:
+                return "確認済みの属性", [states[0][0]]
+    return "属性の変化を特定できない", []
+
+
 def _subject(clause, cast, labels, eligible, *, edge=None):
     """A label restricts an otherwise valid request. It cannot override the cast or state."""
     matches = {k for k, terms in labels.items() if any(word in clause for word in terms)}
@@ -143,33 +175,9 @@ def _subject(clause, cast, labels, eligible, *, edge=None):
     if target and not named <= set(eligible[target]["subjects"]):
         return "指定した画像と被写体が異なる", []
     if _REVEAL.search(clause):
-        keys = [
-            syn
-            for word, syn in _FIELDS.items()
-            if re.search(r"(?<![一-龯ァ-ヶ])" + re.escape(word) + r"(?:を|が|の|は|と|や)", clause)
-        ]
-        if len(keys) > 1:
-            return "複数の属性を個別に確認", []
-        if len(keys) == 1:
-            states = []
-            for key, image in eligible.items():
-                if not named <= set(image["subjects"]):
-                    continue
-                for who, facts in image.get("features", {}).items():
-                    for prop in keys[0]:
-                        if who in image["subjects"] and type(facts.get(prop)) is bool:
-                            states.append((key, who, prop, facts[prop]))
-            if len({(who, prop) for _, who, prop, _ in states}) == 1:
-                flags = [x[-1] for x in states]
-                if True in flags and flags == sorted(flags):
-                    i = flags.index(True)
-                    if target and target != states[i][0]:
-                        return "指定した画像と属性の変化が異なる", []
-                    if i:
-                        return "属性が現れる直前と直後", [states[i - 1][0], states[i][0]]
-                    if len(states) == 1:
-                        return "確認済みの属性", [states[0][0]]
-            return "属性の変化を特定できない", []
+        revealed = _reveal_subject(clause, named, eligible, target)
+        if revealed is not None:
+            return revealed
     if target:
         return "画像ラベル" if tag else "端の候補", [target]
     if named and (_PAIR.search(clause) or _REVEAL.search(clause) or _camera(clause)):

@@ -83,22 +83,43 @@ class Request:
             command.extend(("--strength", str(value)))
         return command
 
+    def _cue_arguments(self, project: Path) -> list[str]:
+        if not self.lyrics:
+            raise PipelineError("発音の mora または文字の glyphs がある台本 JSON を選んでください。")
+        try:
+            fps = float(self.fps)
+        except ValueError:
+            fps = 0.0
+        if not 1 <= fps <= 240:
+            raise PipelineError("1 コマの基準には 1〜240 の数値を指定してください。通常は 24 fps です。")
+        if self.mode == "movie":
+            return self._movie(project, fps)
+        cues = ["cue-editor", str(Path(self.lyrics).absolute()), "--fps", str(fps), "--out", str(project.absolute())]
+        if self.audio:
+            cues.extend(("--audio", str(Path(self.audio).absolute())))
+        return cues
+
+    def _append_song_inputs(self, command: list[str]) -> None:
+        if self.lyrics:
+            command.extend(("--lyrics", self.lyrics))
+        for image in self.images:
+            command.extend(("--image", image))
+        if self.bpm.strip():
+            try:
+                bpm = float(self.bpm)
+            except ValueError:
+                bpm = 0
+            if not 0 < bpm <= 600:
+                raise PipelineError("BPM は 0 より大きく 600 以下の数値にしてください。分からなければ空欄で進めます。")
+            command.extend(("--bpm", str(bpm)))
+        if self.reviewed:
+            if Path(self.lyrics).suffix.lower() == ".txt":
+                raise PipelineError("テキストの歌詞は試写用です。試写して時刻を確認し、保存した JSON を選んでください。")
+            command.append("--reviewed")
+
     def arguments(self, project: Path) -> list[str]:
         if self.mode in ("cues", "movie"):
-            if not self.lyrics:
-                raise PipelineError("発音の mora または文字の glyphs がある台本 JSON を選んでください。")
-            try:
-                fps = float(self.fps)
-            except ValueError:
-                fps = 0.0
-            if not 1 <= fps <= 240:
-                raise PipelineError("1 コマの基準には 1〜240 の数値を指定してください。通常は 24 fps です。")
-            if self.mode == "movie":
-                return self._movie(project, fps)
-            cues = ["cue-editor", str(Path(self.lyrics).absolute()), "--fps", str(fps), "--out", str(project.absolute())]
-            if self.audio:
-                cues.extend(("--audio", str(Path(self.audio).absolute())))
-            return cues
+            return self._cue_arguments(project)
         command = ["song", str(project.absolute())]
         if self.mode == "demo":
             command.append("--demo")
@@ -113,22 +134,7 @@ class Request:
         else:
             raise PipelineError("制作方法を選んでください。")
         if self.mode != "demo":
-            if self.lyrics:
-                command.extend(("--lyrics", self.lyrics))
-            for image in self.images:
-                command.extend(("--image", image))
-            if self.bpm.strip():
-                try:
-                    bpm = float(self.bpm)
-                except ValueError:
-                    bpm = 0
-                if not 0 < bpm <= 600:
-                    raise PipelineError("BPM は 0 より大きく 600 以下の数値にしてください。分からなければ空欄で進めます。")
-                command.extend(("--bpm", str(bpm)))
-            if self.reviewed:
-                if Path(self.lyrics).suffix.lower() == ".txt":
-                    raise PipelineError("テキストの歌詞は試写用です。試写して時刻を確認し、保存した JSON を選んでください。")
-                command.append("--reviewed")
+            self._append_song_inputs(command)
         for flag, value in (("--size", self.size), ("--motion", self.motion), ("--anchor", self.anchor), ("--font", self.font)):
             if value:
                 command.extend((flag, value))

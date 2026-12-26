@@ -169,11 +169,11 @@ def _wrapped(item, style, fonts, resolve, pixels, box_w, box_h, stroke, minimum)
     while pixels > minimum:
         font = _font(fonts, style["font"], resolve, pixels)
 
-        def width(text):
+        def width(text, font=font):
             box = font.getbbox(text, stroke_width=stroke)
             return box[2] - box[0]
 
-        def tall(rows):
+        def tall(rows, font=font, pixels=pixels):
             line = max(box[3] - box[1] for box in (font.getbbox(text, stroke_width=stroke) for text in rows))
             line += (RUBY_EM + RUBY_GAP_EM) * pixels if ruby else 0
             return len(rows) * line + (len(rows) - 1) * style["rows"]["gap_em"] * pixels

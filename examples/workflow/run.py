@@ -136,7 +136,7 @@ def prepare(root, width=320, height=180):
                  "tool": {"name": "synthetic-fixture-estimates", "version": "1", "model": None},
                  "lyrics": [{"id": row["id"], "text": row["text"], "start_s": start + .12,
                              "end_s": end - .12, "timing_source": "interpolated"}
-                            for row, (start, end) in zip(analysis["lyrics"], DISPLAY_INTERVALS)]}
+                            for row, (start, end) in zip(analysis["lyrics"], DISPLAY_INTERVALS, strict=True)]}
     estimate_file = evidence / "alignment-estimates.json"
     atomic_json(estimate_file, estimates)
     step(root, commands, "import-alignment", ["mv", "import-alignment", root, estimate_file],
@@ -144,7 +144,7 @@ def prepare(root, width=320, height=180):
     atomic_json(evidence / "02-unreviewed.json", read_json(root / "analysis.json"))
     timings = {"audio_sha256": analysis["audio"]["sha256"],
                "lyrics": [{"id": row["id"], "text": row["text"], "start_s": start, "end_s": end}
-                          for row, (start, end) in zip(analysis["lyrics"], DISPLAY_INTERVALS)]}
+                          for row, (start, end) in zip(analysis["lyrics"], DISPLAY_INTERVALS, strict=True)]}
     timing_file = evidence / "fixture-timings.json"
     atomic_json(timing_file, timings)
     atomic_json(evidence / "fixture-review.json", {

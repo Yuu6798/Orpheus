@@ -223,46 +223,28 @@ def _story_parser(commands, *, expand=True):
     add("record", "絵コンテの採用版と素材・テイクの使用履歴を台帳に追記する", "ledger", "board", note=True)
 
 
-def story_command(a):
-    from ..story import world
-    from ..story.common import load, write_new
-
-    action = a.story_action
+def _story_standalone_action(action, a, load):
     if action in ("kanji", "apply-kanji"):
         from ..story import kanji
-
         if action == "apply-kanji":
             return kanji.apply(a.input, a.report, a.choices, a.out, sync_quotes=a.sync_quotes)
         return kanji.review(
-            a.input,
-            a.out,
-            dictionary=a.dictionary,
-            reference=a.reference,
-            fonts=a.font,
-            extended=a.extended,
-            protect=a.protect,
-            user=a.user_dictionary,
-            max_span=a.max_span,
-            record_versions=a.record_versions,
+            a.input, a.out, dictionary=a.dictionary, reference=a.reference, fonts=a.font,
+            extended=a.extended, protect=a.protect, user=a.user_dictionary,
+            max_span=a.max_span, record_versions=a.record_versions,
         )
     if action == "analyze":
         from ..story.music import analyze
-
         result = analyze(a.audio, a.out, a.fps, a.grid, a.bpm_min, a.bpm_max, structure=a.structure or a.passages)
         if a.passages:
             from ..story.structure import similar_passages
-
             result["passage_candidates"] = similar_passages(load(a.out))
         return result
-    if action == "harmony":
-        from ..story import harmony
+    from ..story import harmony
+    return harmony.analyze(a.audio, a.analysis, a.out, lyrics=a.lyrics, labels=a.labels)
 
-        return harmony.analyze(a.audio, a.analysis, a.out, lyrics=a.lyrics, labels=a.labels)
-    root = a.ledger
-    if action == "propose":
-        return world.propose(root, a.world, a.note, measure_clips=a.measure_clips, branch=a.branch,
-                             ledger_format=a.ledger_format)
-    require(world.exists(root), f"台帳がありません: {root}")
+
+def _story_world_action(action, a, world, root):
     if action == "review":
         return world.decide(root, a.proposal, a.decision, a.note)
     if action == "restore":
@@ -271,7 +253,6 @@ def story_command(a):
         return world.export_world(root, a.revision, a.out)
     if action in ("migrate", "verify"):
         from ..story import compact
-
         if action == "migrate":
             return compact.migrate(root, a.out)
         result = compact.verify(root)
@@ -279,13 +260,11 @@ def story_command(a):
         return result
     if action == "branch" and a.name is not None:
         from ..runner import project_lock
-
         require(a.note, "分岐の理由を --note で指定してください")
         with project_lock(root):
             return world.Ledger(root).branch(a.name, a.revision, a.note)
     if action == "merge":
         from ..story.merge import merge
-
         result = merge(root, a.note, branch=a.branch, proposal=a.proposal, into=a.into, choices=a.choices, out=a.out)
         a.failed = int(result["event"] is None)
         return result
@@ -299,70 +278,57 @@ def story_command(a):
             **({"branches": ledger.branches} if len(ledger.branches) > 1 else {}),
             "events": list(ledger.log()),
         }
-    if action == "diff":
-        if a.proposal is not None:
-            row = ledger.proposal(a.proposal)
-            target, base = row["world"], row["base"]
-        else:
-            target, base = ledger.world(a.revision), a.revision - 1
-        if a.base is not None:
-            base = a.base
-        return {"base": base, "changes": world.changes(ledger.world(base) if base else {}, target)}
+    if a.proposal is not None:
+        row = ledger.proposal(a.proposal)
+        target, base = row["world"], row["base"]
+    else:
+        target, base = ledger.world(a.revision), a.revision - 1
+    if a.base is not None:
+        base = a.base
+    return {"base": base, "changes": world.changes(ledger.world(base) if base else {}, target)}
 
+
+def _story_board_action(action, a, ledger, load, write_new):
     from ..story import boards
-
     advice = None
     if action in ("plan", "prepare", "compare", "replan"):
         require(a.gain is None or a.timing, "--gain には --timing が必要です")
         if a.timing:
             from ..story.timing import Advice
-
             advice = Advice(load(a.timing), 0.23 if a.gain is None else a.gain)
     if action == "compare":
         from ..story.compare import compare
-
         result = compare(ledger, load(a.brief), load(a.analysis), a.out, a.revision, a.keep, advice=advice)
         a.failed = int(not result["unique_valid"])
         return result
     if action == "prepare":
         from . import _require_fx
-
         _require_fx()
         from ..story.prepare import prepare
-
         return prepare(ledger, a, advice)
     if action == "plan":
         result = boards.plan(
-            ledger,
-            load(a.brief),
-            load(a.analysis),
-            a.out,
-            a.revision,
-            a.keep,
-            advice=advice,
-            profile=a.profile,
-            refine=a.refine,
-            hints=load(a.hints) if a.hints else None,
+            ledger, load(a.brief), load(a.analysis), a.out, a.revision, a.keep,
+            advice=advice, profile=a.profile, refine=a.refine, hints=load(a.hints) if a.hints else None,
         )
         a.failed = int(bool(result["errors"]))
         return result
     board = boards.read_board(a.board)
+    return _story_existing_board_action(action, a, ledger, boards, board, advice, load, write_new)
+
+
+def _story_existing_board_action(action, a, ledger, boards, board, advice, load, write_new):
     if action == "refine":
         from ..story.refine import refine
-
-        return refine(
-            ledger, board, a.out, only=a.only, start=a.start, end=a.end, hints=load(a.hints) if a.hints else None
-        )
+        return refine(ledger, board, a.out, only=a.only, start=a.start, end=a.end, hints=load(a.hints) if a.hints else None)
     if action == "replan":
         from ..story.replan import replan
-
         return replan(ledger, board, load(a.brief), a.out, a.start, a.end, a.note, profile=a.profile, advice=advice)
     if action == "check":
         report = boards.check(ledger, board)
         view = {}
         if a.window is not None:
             from ..story.changes import excerpt
-
             view = excerpt(board, report, *a.window)
         if a.out:
             write_new(a.out, report)
@@ -377,7 +343,6 @@ def story_command(a):
         return boards.record(ledger, board, a.note)
     if action == "compile":
         from ..story.compiler import compile_board
-
         return compile_board(ledger, board, a.audio, a.out, font=a.font, provisional=a.provisional, grid_path=a.grid,
                              hits_path=a.hits, dance=a.dance, dance_target=a.dance_target, dance_tempo=a.dance_tempo, render_seed=a.render_seed,
                              xfade_frames=a.xfade_frames, fx_version=a.fx_version, crf=a.crf,
@@ -385,10 +350,25 @@ def story_command(a):
                              caption_rescue=a.caption_rescue, panel_section=a.panel_section, panel_gap_s=a.panel_gap_s)
     if action == "draft":
         from ..story.delivery import draft
-
         return draft(ledger, board, a.audio, a.out, a.font, a.provisional, freeze_frame=a.freeze_frame)
     if action == "evidence":
         from ..story.evidence import measure
-
         return measure(ledger, board, a.video, a.out, a.scope)
     raise ValueError(action)
+
+
+def story_command(a):
+    from ..story import world
+    from ..story.common import load, write_new
+
+    action = a.story_action
+    if action in ("kanji", "apply-kanji", "analyze", "harmony"):
+        return _story_standalone_action(action, a, load)
+    root = a.ledger
+    if action == "propose":
+        return world.propose(root, a.world, a.note, measure_clips=a.measure_clips, branch=a.branch,
+                             ledger_format=a.ledger_format)
+    require(world.exists(root), f"台帳がありません: {root}")
+    if action in ("review", "restore", "export", "migrate", "verify", "branch", "merge", "history", "diff"):
+        return _story_world_action(action, a, world, root)
+    return _story_board_action(action, a, world.Ledger(root), load, write_new)

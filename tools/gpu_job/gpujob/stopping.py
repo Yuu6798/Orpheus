@@ -219,25 +219,8 @@ def close_by_hand(ledger, tag, confirm=None, stopped_ms=None):
     return {**report, "closed": True, "state": "closed_by_hand", "checked_by": "人"}
 
 
-def reconcile(ledger, config=None, apply=False, confirm=None, include_active=False, poll=5.0):
-    """台帳と提供元の一覧を突き合わせる。まず一覧と digest を出し、同じ digest を渡されたときだけ止める。
-
-    対象は、この台帳の札が付いたものだけ。別の台帳の札や、札の無いものは数を知らせるだけで触らない。
-    """
-    rows = {r["tag"]: r for r in ledger.rows()}
-    live = ledger.live_runs()
-    seen, targets, busy, others, unknown = set(), [], [], [], []
-    configs = {digest_of(encode(r["config"])): r["config"] for r in rows.values()
-               if r["provider"] == "runpod" or r["state"] in OPEN}
-    if config is not None:
-        configs[digest_of(encode(config))] = config
-    built, asked, unlabelled = {}, set(), 0
-
-    def sort(item, row):
-        """ほかの道具が見ている最中のものは、頼まれない限り外す。終わったはずなのに残っているものは、必ず対象にする。"""
-        watched = row is not None and row["state"] in OPEN and row["run"] in live
-        (busy if watched and not include_active else targets).append(item)
-
+def _collect_listed_targets(ledger, rows, configs, sort):
+    built, asked, seen, others, unknown, unlabelled = {}, set(), set(), [], [], 0
     for name, value in configs.items():
         try:
             built[name] = provider = build(value)
@@ -256,13 +239,18 @@ def reconcile(ledger, config=None, apply=False, confirm=None, include_active=Fal
         for pod in listed:
             tag = ledger.tag_of(pod["name"])
             if not tag:
-                others.append(pod["name"]) if tag == "" else None
+                if tag == "":
+                    others.append(pod["name"])
                 unlabelled += tag is None
                 continue
             row = rows.get(tag)
             seen.add(tag)
             sort({"provider": provider.name, "tag": tag, "id": pod["id"], "status": pod["status"], "created_at": pod["created_at"],
                   "per_hour": pod["per_hour"], "ledger": row["state"] if row else "記録なし", "config": name}, row)
+    return built, seen, others, unknown, unlabelled
+
+
+def _collect_open_targets(rows, built, seen, sort):
     for tag, row in rows.items():
         name = digest_of(encode(row["config"]))
         provider = built.get(name)
@@ -279,18 +267,9 @@ def reconcile(ledger, config=None, apply=False, confirm=None, include_active=Fal
         except JobError as exc:
             item["status"] = f"読めません: {exc}"
         sort(item, row)
-    # 再試行を待っている run は、止める相手がまだ無くても、放っておけば次を作る
-    waiting = sorted(ledger.open_runs() - {r["run"] for r in rows.values() if r["state"] in OPEN})
-    targets.sort(key=lambda r: r["tag"])
-    chosen = waiting if include_active else []
-    digest = digest_of(encode([[[r["provider"], r["tag"], r["id"]] for r in targets], chosen]))
-    report = {"ledger": ledger.id, "targets": [{k: v for k, v in item.items() if k != "config"} for item in targets],
-              "being_driven": [r["tag"] for r in busy], "waiting_runs": len(waiting), "other_ledgers": others,
-              "unlabelled": unlabelled, "unreadable": unknown, "digest": digest, "stopped": [], "unconfirmed": []}
-    if not apply:
-        return report
-    require(confirm == digest, "--confirm が今の一覧の digest と違います。もう一度一覧を確かめてください")
 
+
+def _apply_reconcile(ledger, rows, configs, built, seen, chosen, targets, poll, report):
     def finish(item):
         tag, provider, faults = item["tag"], built[item["config"]], []
         row = rows.get(tag) or {"tag": tag, "run": None, "state": "stop_unconfirmed", "outcome": None, "instance": item["id"],
@@ -320,4 +299,38 @@ def reconcile(ledger, config=None, apply=False, confirm=None, include_active=Fal
             report["stopped"].append(item["tag"])
         except (JobError, OSError) as exc:
             report["unconfirmed"].append({"tag": item["tag"], "reason": str(exc)})
+
+
+def reconcile(ledger, config=None, apply=False, confirm=None, include_active=False, poll=5.0):
+    """台帳と提供元の一覧を突き合わせる。まず一覧と digest を出し、同じ digest を渡されたときだけ止める。
+
+    対象は、この台帳の札が付いたものだけ。別の台帳の札や、札の無いものは数を知らせるだけで触らない。
+    """
+    rows = {r["tag"]: r for r in ledger.rows()}
+    live = ledger.live_runs()
+    targets, busy = [], []
+    configs = {digest_of(encode(r["config"])): r["config"] for r in rows.values()
+               if r["provider"] == "runpod" or r["state"] in OPEN}
+    if config is not None:
+        configs[digest_of(encode(config))] = config
+
+    def sort(item, row):
+        """ほかの道具が見ている最中のものは、頼まれない限り外す。終わったはずなのに残っているものは、必ず対象にする。"""
+        watched = row is not None and row["state"] in OPEN and row["run"] in live
+        (busy if watched and not include_active else targets).append(item)
+
+    built, seen, others, unknown, unlabelled = _collect_listed_targets(ledger, rows, configs, sort)
+    _collect_open_targets(rows, built, seen, sort)
+    # 再試行を待っている run は、止める相手がまだ無くても、放っておけば次を作る
+    waiting = sorted(ledger.open_runs() - {r["run"] for r in rows.values() if r["state"] in OPEN})
+    targets.sort(key=lambda r: r["tag"])
+    chosen = waiting if include_active else []
+    digest = digest_of(encode([[[r["provider"], r["tag"], r["id"]] for r in targets], chosen]))
+    report = {"ledger": ledger.id, "targets": [{k: v for k, v in item.items() if k != "config"} for item in targets],
+              "being_driven": [r["tag"] for r in busy], "waiting_runs": len(waiting), "other_ledgers": others,
+              "unlabelled": unlabelled, "unreadable": unknown, "digest": digest, "stopped": [], "unconfirmed": []}
+    if not apply:
+        return report
+    require(confirm == digest, "--confirm が今の一覧の digest と違います。もう一度一覧を確かめてください")
+    _apply_reconcile(ledger, rows, configs, built, seen, chosen, targets, poll, report)
     return report

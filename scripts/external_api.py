@@ -283,7 +283,7 @@ class Budget:
                 "unestimated_calls": sum(r["calls"] for r in rows if not r["guessed"]),      # tokens と cost に 0 で入っている分
                 "cost": None if not self.prices or None in costs else round(sum(c for c in costs if c is not None), 9),
                 "currency": (self.prices or {}).get("currency"),
-                "unpriced_models": sorted({r["model"] for r, c in zip(rows, costs) if c is None}) if self.prices else []}
+                "unpriced_models": sorted({r["model"] for r, c in zip(rows, costs, strict=True) if c is None}) if self.prices else []}
 
     def totals(self) -> dict:
         with self._lock:

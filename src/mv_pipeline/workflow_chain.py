@@ -240,6 +240,106 @@ def _gate(config_path, final, out):
     return checks.run(config_path, Path(out) / "gate_report")[0]
 
 
+def _inspect_chain_inputs(target, plan, rows, chain_path, purpose, spec, _set):
+    base = chain_path.parent
+    chain = load_chain(chain_path)
+    if plan.get("lyrics") is None:
+        _set(rows, "inputs", "pending", "歌詞の有無を --lyrics / --no-lyrics で明示してください", [chain_path])
+        return None
+    record_base = (base / chain["record_base"]).resolve() if chain.get("record_base") else Path.cwd()
+    steps = [records.read_step(base / row["record"], record_base) for row in chain["steps"]]
+    allowed = {*spec.needs, *spec.accepts}
+    for step in steps:
+        require(step.kind in allowed, f"{purpose} では {step.kind} の記録を扱いません（使えるのは {', '.join(sorted(allowed))}）。"
+                                      "別の用途を選ぶか、工程を分けてください")
+    require(any(step.kind in spec.needs for step in steps), f"{purpose} には {' か '.join(spec.needs)} の記録が要ります")
+    uses = records.links(steps)
+    links = binding.resolve(target, chain["steps"], base, steps, uses)
+    _set(rows, "inputs", "pass", f"対象と {len(steps)} 件の記録を確認: {', '.join(step.kind for step in steps)}", [target, chain_path])
+    return chain, record_base, steps, uses, links
+
+
+def _inspect_chain_render(steps, uses, spec, rows, media, _set):
+    failed = [str(step.record) for step in steps if step.state not in ("succeeded", "review")]
+    require(not failed, f"成功していない記録があります（{failed}）")
+    for step in steps:
+        records.verify_outputs(step)
+    order = records.ordered(steps)
+    last = order[-1]
+    unused = [str(steps[index].record) for index in order[:-1] if not any(index in used for used in uses)]
+    require(not unused, f"どの工程にも使われていない記録があります。別の版の記録が混ざっていないか確かめてください（{unused}）")
+    waiting = [str(step.record) for step in steps if step.state == "review"]
+    final = steps[last].video
+    require(not spec.video or final is not None, "最後の記録に動画がありません")
+    if final is not None:
+        media["final_video"] = final[0]
+    _set(rows, "render", "pending" if waiting else "pass", f"人の確認待ち（needs_review）の記録があります: {waiting}" if waiting
+         else f"{len(steps)} 件の記録の出力と受け渡しを sha256 で照合", [step.record for step in steps])
+    rows["render"]["notes"] = [f"{step.kind}: {note}" for step in steps for note in step.notes]
+    return last
+
+
+def _inspect_chain_gate(config_path, final, out, timeline, wanted, plan, steps, spans, record_base, drafts, rows, unbound, attempt, _set):
+    """gate を最終動画で流し直す。時刻表が対象のものと分かった検査だけを、拍と歌詞の工程に移す。"""
+    settings = read_json(config_path)
+    table, found = binding.gate_table(timeline, wanted, settings, config_path.parent, plan["lyrics"])
+    unbound.extend(found)
+    report = _gate(config_path, final, out)
+    lookup = {item["check"]: item for item in report["checks"]}
+    if found:
+        _set(rows, "beats", "pending", "gate の timeline が対象のものかを確かめられない用途なので、拍の検査を使っていません", [config_path])
+    else:
+        beat = lookup["拍"]
+        _set(rows, "beats", beat["status"] if beat["status"] in ("pass", "fail") else "pending", beat["summary"], [config_path])
+        rows["beats"]["gate_status"] = beat["status"]
+
+    def times():               # 基準は fx-timeline と同じ。確認済みの全行と、連番から測り直した時刻を比べる
+        binding.overlaid_lyrics(table, settings, config_path.parent, steps, spans, wanted, record_base)
+        sung = lookup["歌詞の時刻"]
+        _set(rows, "lyrics", "fail" if sung["status"] == "fail" else "pass",
+             f"確認済みの全行を、重ねた連番の実表示時刻と照合。歌の時刻との比べは、{sung['summary']}", [config_path])
+        rows["lyrics"]["gate_status"] = sung["status"]
+
+    if plan["lyrics"] and not drafts:
+        attempt("lyrics", times)
+    return report
+
+
+def _inspect_chain_assets(spec, chain, steps, links, uses, record_base, target, rows, media, unbound, _set):
+    found = binding.materials(spec, chain, steps, links, uses, record_base)
+    media["assets"] = {digest for step in steps for digest in step.inputs.values()}
+    media["spec_sha256"] = sha256(target) if target.is_file() else None
+    unbound.extend(found["unbound"])
+    parts = ["照合した設定と素材は、それぞれの記録と一致", *found["notes"]]
+    if found["other_settings"]:
+        parts.append("対象とは別の設定で作った記録: "
+                     + "、".join(f"{Path(item['source']).name}（{item['reason']}）" for item in found["other_settings"]))
+    if found["unbound"]:
+        parts.append("照合していない入力: " + "、".join(item["check"] for item in found["unbound"]))
+    _set(rows, "assets", "pass", "。".join(parts), [target])
+    rows["assets"].update(other_settings=found["other_settings"], unbound_inputs=found["unbound"])
+
+
+def _inspect_chain_verified(final, config_path, steps, last, links, wanted, out, timeline, plan, spans,
+                            record_base, drafts, rows, unbound, attempt, _set):
+    parts, report = [], None
+    if final is not None:
+        sounding = binding.carried_sound(steps[last], links[last])[0] in ("file", "drawn")
+        check = _verify_video(final, steps[last], wanted, sounding)
+        parts.append(f"最終動画を復号し {check['frames']} コマを確認")
+    else:
+        parts.append("動画を持たない用途。出力の sha256 だけを確認")
+    if config_path is not None:
+        require(final is not None, "動画の無い用途では gate の設定を使えません")
+        report = _inspect_chain_gate(config_path, final, out, timeline, wanted, plan, steps, spans, record_base, drafts, rows, unbound, attempt, _set)
+        parts.append(f"gate を再実行: {report['overall']}")
+    elif final is not None:
+        unbound.append({"key": "gate", "check": UNPERFORMED_GATE, "needs": "--gate-config"})
+    _set(rows, "verification", "fail" if report is not None and report["overall"] == "fail" else "pass", "。".join(parts),
+         [path for path in (final, config_path) if path is not None])
+    return report
+
+
 def inspect(target, plan, rows, chain_path, gate_config, out, media):
     """用途の表に従って記録の並びを確かめ、rows を埋める。gate を実行したらその報告を返す。"""
     from .workflow import _attempt, _set
@@ -256,24 +356,7 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
     base = chain_path.parent
     unbound: list[dict[str, str]] = []
     media["unbound"] = unbound
-
-    def inputs():
-        chain = load_chain(chain_path)
-        if plan.get("lyrics") is None:
-            _set(rows, "inputs", "pending", "歌詞の有無を --lyrics / --no-lyrics で明示してください", [chain_path])
-            return None
-        record_base = (base / chain["record_base"]).resolve() if chain.get("record_base") else Path.cwd()
-        steps = [records.read_step(base / row["record"], record_base) for row in chain["steps"]]
-        allowed = {*spec.needs, *spec.accepts}
-        for step in steps:
-            require(step.kind in allowed, f"{purpose} では {step.kind} の記録を扱いません（使えるのは {', '.join(sorted(allowed))}）。"
-                                          "別の用途を選ぶか、工程を分けてください")
-        require(any(step.kind in spec.needs for step in steps), f"{purpose} には {' か '.join(spec.needs)} の記録が要ります")
-        uses = records.links(steps)
-        links = binding.resolve(target, chain["steps"], base, steps, uses)
-        _set(rows, "inputs", "pass", f"対象と {len(steps)} 件の記録を確認: {', '.join(step.kind for step in steps)}", [target, chain_path])
-        return chain, record_base, steps, uses, links
-    loaded = _attempt(rows, "inputs", inputs)
+    loaded = _attempt(rows, "inputs", lambda: _inspect_chain_inputs(target, plan, rows, chain_path, purpose, spec, _set))
     if loaded is None:
         return None
     chain, record_base, steps, uses, links = loaded
@@ -287,40 +370,8 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
                 _set(rows, stage, "pending", str(error), [chain_path])
         _attempt(rows, stage, run)
 
-    def rendered():
-        failed = [str(step.record) for step in steps if step.state not in ("succeeded", "review")]
-        require(not failed, f"成功していない記録があります（{failed}）")
-        for step in steps:
-            records.verify_outputs(step)
-        order = records.ordered(steps)
-        last = order[-1]
-        unused = [str(steps[index].record) for index in order[:-1] if not any(index in used for used in uses)]
-        require(not unused, f"どの工程にも使われていない記録があります。別の版の記録が混ざっていないか確かめてください（{unused}）")
-        waiting = [str(step.record) for step in steps if step.state == "review"]
-        final = steps[last].video
-        require(not spec.video or final is not None, "最後の記録に動画がありません")
-        if final is not None:
-            media["final_video"] = final[0]
-        _set(rows, "render", "pending" if waiting else "pass", f"人の確認待ち（needs_review）の記録があります: {waiting}" if waiting
-             else f"{len(steps)} 件の記録の出力と受け渡しを sha256 で照合", [step.record for step in steps])
-        rows["render"]["notes"] = [f"{step.kind}: {note}" for step in steps for note in step.notes]
-        return last
-    last = _attempt(rows, "render", rendered)
-
-    def assets():
-        found = binding.materials(spec, chain, steps, links, uses, record_base)
-        media["assets"] = {digest for step in steps for digest in step.inputs.values()}
-        media["spec_sha256"] = sha256(target) if target.is_file() else None
-        unbound.extend(found["unbound"])
-        parts = ["照合した設定と素材は、それぞれの記録と一致", *found["notes"]]
-        if found["other_settings"]:
-            parts.append("対象とは別の設定で作った記録: "
-                         + "、".join(f"{Path(item['source']).name}（{item['reason']}）" for item in found["other_settings"]))
-        if found["unbound"]:
-            parts.append("照合していない入力: " + "、".join(item["check"] for item in found["unbound"]))
-        _set(rows, "assets", "pass", "。".join(parts), [target])
-        rows["assets"].update(other_settings=found["other_settings"], unbound_inputs=found["unbound"])
-    _attempt(rows, "assets", assets)
+    last = _attempt(rows, "render", lambda: _inspect_chain_render(steps, uses, spec, rows, media, _set))
+    _attempt(rows, "assets", lambda: _inspect_chain_assets(spec, chain, steps, links, uses, record_base, target, rows, media, unbound, _set))
     if last is None:
         return None
 
@@ -330,6 +381,7 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
         text, spans = _cover(chain, base, steps, uses, wanted, record_base)
         _set(rows, "coverage", "pass", text, [step.record for step in steps])
         return timeline, wanted, basis, spans
+
     scope = _attempt(rows, "coverage", covered)
     if scope is None:
         return None
@@ -344,6 +396,7 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
         text, found = binding.compare_sound(binding.expected_sound(timeline, wanted, basis, steps, links), steps[last], links[last])
         unbound.extend(found)
         _set(rows, "audio", "pass", text, [steps[last].record])
+
     attempt("audio", heard)
     drafts = [index for index, step in enumerate(steps) if step.kind == "fx-draft"]
     if plan["lyrics"] and drafts:
@@ -351,50 +404,8 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
         attempt("lyrics", lambda: _set(rows, "lyrics", "pass", binding.draft_lyrics(draft, link), [draft.record]))
     config = gate_config if gate_config is not None else chain.get("gate_config")
     config_path = None if config is None else Path(config).resolve() if gate_config is not None else (base / config).resolve()
-
-    def gated(config_path):
-        """gate を最終動画で流し直す。時刻表が対象のものと分かった検査だけを、拍と歌詞の工程に移す。"""
-        settings = read_json(config_path)
-        table, found = binding.gate_table(timeline, wanted, settings, config_path.parent, plan["lyrics"])
-        unbound.extend(found)
-        report = _gate(config_path, final, out)
-        lookup = {item["check"]: item for item in report["checks"]}
-
-        if found:
-            _set(rows, "beats", "pending", "gate の timeline が対象のものかを確かめられない用途なので、拍の検査を使っていません", [config_path])
-        else:
-            beat = lookup["拍"]
-            _set(rows, "beats", beat["status"] if beat["status"] in ("pass", "fail") else "pending", beat["summary"], [config_path])
-            rows["beats"]["gate_status"] = beat["status"]
-
-        def times():               # 基準は fx-timeline と同じ。確認済みの全行と、連番から測り直した時刻を比べる
-            binding.overlaid_lyrics(table, settings, config_path.parent, steps, spans, wanted, record_base)
-            sung = lookup["歌詞の時刻"]
-            _set(rows, "lyrics", "fail" if sung["status"] == "fail" else "pass",
-                 f"確認済みの全行を、重ねた連番の実表示時刻と照合。歌の時刻との比べは、{sung['summary']}", [config_path])
-            rows["lyrics"]["gate_status"] = sung["status"]
-        if plan["lyrics"] and not drafts:
-            attempt("lyrics", times)
-        return report
-
-    def verified():
-        parts, report = [], None
-        if final is not None:
-            sounding = binding.carried_sound(steps[last], links[last])[0] in ("file", "drawn")
-            check = _verify_video(final, steps[last], wanted, sounding)
-            parts.append(f"最終動画を復号し {check['frames']} コマを確認")
-        else:
-            parts.append("動画を持たない用途。出力の sha256 だけを確認")
-        if config_path is not None:
-            require(final is not None, "動画の無い用途では gate の設定を使えません")
-            report = gated(config_path)
-            parts.append(f"gate を再実行: {report['overall']}")
-        elif final is not None:
-            unbound.append({"key": "gate", "check": UNPERFORMED_GATE, "needs": "--gate-config"})
-        _set(rows, "verification", "fail" if report is not None and report["overall"] == "fail" else "pass", "。".join(parts),
-             [path for path in (final, config_path) if path is not None])
-        return report
-    return _attempt(rows, "verification", verified)
+    return _attempt(rows, "verification", lambda: _inspect_chain_verified(
+        final, config_path, steps, last, links, wanted, out, timeline, plan, spans, record_base, drafts, rows, unbound, attempt, _set))
 
 
 # ---- 準備 -----------------------------------------------------------------------------------------

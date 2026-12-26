@@ -21,6 +21,34 @@ class Inspection(TypedDict):
     vlm_unsent: int | None
 
 
+def _inspect_clips(clips, invalid, mapping):
+    seen = set()
+    decode_error = False
+    for clip in clips:
+        digest = clip.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise invalid("clips[].sha256")
+        seen.add(digest)
+        if "decode" in clip:
+            ok = mapping(clip["decode"], "clips[].decode").get("ok")
+            if not isinstance(ok, bool):
+                raise invalid("clips[].decode.ok")
+            decode_error |= not ok
+    return seen, decode_error
+
+
+def _inspect_target(seen, final, spec, media):
+    # A spec refers to assets by path. A matching spec alone cannot detect replaced files.
+    current = bool(media.get("assets")) and seen <= media["assets"]
+    if final and final in seen:
+        return "final_video"
+    if spec and spec == media.get("spec_sha256") and current:
+        return "spec_sources"
+    if current:
+        return "assets"
+    return None
+
+
 def inspect_record(data, path: Path, final: str | None, media) -> Inspection:
     """Only use fields consumed by workflow. Older reports may lack run, cue or VLM details."""
     def invalid(field: str) -> PipelineError:
@@ -57,18 +85,7 @@ def inspect_record(data, path: Path, final: str | None, media) -> Inspection:
     clips = records(data.get("clips"), "clips")
     if not clips:
         raise invalid("clips")
-    seen = set()
-    decode_error = False
-    for clip in clips:
-        digest = clip.get("sha256")
-        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
-            raise invalid("clips[].sha256")
-        seen.add(digest)
-        if "decode" in clip:
-            ok = mapping(clip["decode"], "clips[].decode").get("ok")
-            if not isinstance(ok, bool):
-                raise invalid("clips[].decode.ok")
-            decode_error |= not ok
+    seen, decode_error = _inspect_clips(clips, invalid, mapping)
 
     summary = mapping(data.get("summary"), "summary")
     events = number(summary.get("events"), "summary.events")
@@ -81,16 +98,7 @@ def inspect_record(data, path: Path, final: str | None, media) -> Inspection:
     run = mapping(data.get("run", {}), "run")
     inputs = records(run.get("inputs", []), "run.inputs")
     spec = next((item.get("sha256") for item in inputs if item.get("role") == "dance_spec"), None)
-    # A spec refers to assets by path. A matching spec alone cannot detect replaced files.
-    current = bool(media.get("assets")) and seen <= media["assets"]
-    if final and final in seen:
-        target = "final_video"
-    elif spec and spec == media.get("spec_sha256") and current:
-        target = "spec_sources"
-    elif current:
-        target = "assets"
-    else:
-        target = None
+    target = _inspect_target(seen, final, spec, media)
 
     cues = mapping(summary.get("cues", {}), "summary.cues")
     without = optional_number(cues.get("events_without_cue"), "summary.cues.events_without_cue")

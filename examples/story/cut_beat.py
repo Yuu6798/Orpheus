@@ -84,7 +84,7 @@ def targets(board, number):
         + [len(shots)]
     )
     reference = {}
-    for i, j in zip(boundaries, boundaries[1:]):
+    for i, j in zip(boundaries[:-1], boundaries[1:], strict=True):
         if j - i <= 1:
             continue
         start = shots[i]["start"]
@@ -100,7 +100,7 @@ def targets(board, number):
             positions[k] = int(p)
             reference[k] = int(nominal)
     require(
-        all(x < y for x, y in zip(positions, positions[1:])) and positions[-1] < clock["frames"], "Invalid order."
+        all(x < y for x, y in zip(positions[:-1], positions[1:], strict=True)) and positions[-1] < clock["frames"], "Invalid order."
     )
     return positions, fixed, reference, metre.source
 

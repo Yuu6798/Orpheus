@@ -62,7 +62,7 @@ def check_history(app):
         for select_another in (False, True):
             history.refresh(0)
 
-            def change_selection(**kwargs):
+            def change_selection(select_another=select_another, **kwargs):
                 history.items.selection_clear(0, "end")
                 if select_another:
                     history.items.selection_set(1)

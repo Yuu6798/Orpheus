@@ -152,18 +152,7 @@ def _slots(i, j, starts, bounds, margins, lower, upper, spacing):
     require(False, "指定パネルの順序・保護区間と両立する開始コマがありません")
 
 
-def panel_spans(data, rhythm, previous=None, *, window=None, frozen=()):
-    """Split the gaps between authored starts. Never move a fixed start or split a protected span."""
-    panels = data["panels"]
-    prior = (
-        [pacing.priority(p, data.get("importance_mode", "ratio")) for p in panels] if rhythm.style or window else []
-    )
-    use_scenes = rhythm.mode in ("scenes", "adaptive") and not window
-    if use_scenes:
-        from . import scene_time
-
-        prior = scene_time.allocation(data, rhythm)
-        rhythm.evidence = scene_time.Evidence(data, rhythm, prior)
+def _panel_bounds_and_constraints(data, panels, rhythm, previous, window, frozen):
     starts = {0: 0, len(panels): rhythm.n}
     starts.update({i: r["start"] for i, r in enumerate(panels) if "start" in r})
     if previous is not None:
@@ -174,11 +163,8 @@ def panel_spans(data, rhythm, previous=None, *, window=None, frozen=()):
                 continue
             require(starts.get(i, row["start"]) == row["start"], "採用版とパネル開始が競合しています")
             starts[i] = row["start"]
-    hard = sorted(starts)
-    # A cue belongs to its original panel, not just to a point on the master clock.
     ids = {p["id"]: i for i, p in enumerate(panels)}
-    lower = [0] * (len(panels) + 1)
-    upper = [rhythm.n] * (len(panels) + 1)
+    lower, upper = [0] * (len(panels) + 1), [rhythm.n] * (len(panels) + 1)
     for r in [*data.get("ranges", []), *data.get("anchors", []), *frozen]:
         if "panel" not in r:
             continue
@@ -196,9 +182,8 @@ def panel_spans(data, rhythm, previous=None, *, window=None, frozen=()):
             lower[k] <= value <= upper[k],
             f"固定位置 f{value} が指定パネルと競合します。許容範囲 [{lower[k]}, {upper[k]}]",
         )
-    protected = intervals(data)
     blocked = bytearray(rhythm.n + 1)
-    for a, b in protected:
+    for a, b in intervals(data):
         blocked[a + 1 : b] = bytes([1]) * (b - a - 1)
     require(not any(blocked[f] for f in starts.values()), "固定パネルの開始が静止か固定カットの途中です")
     spacing = max(2, min(round(rhythm.fps / 2), round(rhythm.cadence / 4)))
@@ -210,7 +195,38 @@ def panel_spans(data, rhythm, previous=None, *, window=None, frozen=()):
         for f in range(max(0, cue - spacing + 1), min(rhythm.n + 1, cue + spacing)):
             if f not in cues:
                 margins[f] = min(margins[f], abs(f - cue))
-    for i, j in zip(hard, hard[1:]):
+    return starts, lower, upper, blocked, margins, spacing
+
+
+def _fill_weighted_starts(panels, i, j, starts, allowed, latest, gap, lower, rhythm):
+    a, b = starts[i], starts[j]
+    total = sum(p.get("weight", 1) for p in panels[i:j])
+    weight = 0
+    for k in range(i + 1, j):
+        weight += panels[k - 1].get("weight", 1)
+        target = a + round(Fraction((b - a) * weight, total))
+        first = bisect.bisect_left(allowed, max(lower[k], starts[k - 1] + gap))
+        last = latest[k]
+        target = min(allowed[last], max(allowed[first], target))
+        candidate = rhythm.choose(target, allowed[first], allowed[last], max(1, rhythm.fps))
+        idx = bisect.bisect_left(allowed, candidate, first, last + 1)
+        if allowed[idx] != candidate and candidate - allowed[idx - 1] <= allowed[idx] - candidate:
+            idx -= 1
+        starts[k] = allowed[idx]
+
+
+def panel_spans(data, rhythm, previous=None, *, window=None, frozen=()):
+    """Split the gaps between authored starts. Never move a fixed start or split a protected span."""
+    panels = data["panels"]
+    prior = [pacing.priority(p, data.get("importance_mode", "ratio")) for p in panels] if rhythm.style or window else []
+    use_scenes = rhythm.mode in ("scenes", "adaptive") and not window
+    if use_scenes:
+        from . import scene_time
+        prior = scene_time.allocation(data, rhythm)
+        rhythm.evidence = scene_time.Evidence(data, rhythm, prior)
+    starts, lower, upper, blocked, margins, spacing = _panel_bounds_and_constraints(data, panels, rhythm, previous, window, frozen)
+    hard = sorted(starts)
+    for i, j in zip(hard[:-1], hard[1:], strict=True):
         a, b = starts[i], starts[j]
         require(b - a >= j - i, "パネル開始時刻の順序または尺が不正です")
         if j == i + 1:
@@ -218,45 +234,14 @@ def panel_spans(data, rhythm, previous=None, *, window=None, frozen=()):
         allowed, latest, gap = _slots(i, j, starts, blocked, margins, lower, upper, spacing)
         if use_scenes:
             scene_time.align(i, j, starts, allowed, latest, gap, lower, prior, rhythm)
-            continue
-        if rhythm.style or window:
-            pacing.align(
-                i,
-                j,
-                starts,
-                allowed,
-                latest,
-                gap,
-                lower,
-                prior,
-                rhythm,
-                previous["panels"] if window and previous else None,
-            )
-            continue
-        total = sum(p.get("weight", 1) for p in panels[i:j])
-        weight = 0
-        for k in range(i + 1, j):
-            weight += panels[k - 1].get("weight", 1)
-            target = a + round(Fraction((b - a) * weight, total))
-            first = bisect.bisect_left(allowed, max(lower[k], starts[k - 1] + gap))
-            last = latest[k]
-            target = min(allowed[last], max(allowed[first], target))
-            radius = max(1, rhythm.fps)
-            # Candidate indices remain feasible even for tightly packed protected ranges.
-            candidate = rhythm.choose(target, allowed[first], allowed[last], radius)
-            idx = bisect.bisect_left(allowed, candidate, first, last + 1)
-            if allowed[idx] != candidate:
-                before = allowed[idx - 1]
-                if candidate - before <= allowed[idx] - candidate:
-                    idx -= 1
-            starts[k] = allowed[idx]
+        elif rhythm.style or window:
+            pacing.align(i, j, starts, allowed, latest, gap, lower, prior, rhythm,
+                         previous["panels"] if window and previous else None)
+        else:
+            _fill_weighted_starts(panels, i, j, starts, allowed, latest, gap, lower, rhythm)
     spans: list[dict] = [
-        {
-            "id": p["id"],
-            "start": starts[i],
-            "end": starts[i + 1],
-            "basis": "fixed" if i == 0 or "start" in p else ("previous" if previous and i in hard else "music"),
-        }
+        {"id": p["id"], "start": starts[i], "end": starts[i + 1],
+         "basis": "fixed" if i == 0 or "start" in p else ("previous" if previous and i in hard else "music")}
         for i, p in enumerate(panels)
     ]
     if rhythm.style:

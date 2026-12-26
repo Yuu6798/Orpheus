@@ -169,7 +169,7 @@ def review(client, request, packet, model, effort, size, say=print, errors=None,
     def convert(item):
         width, height = sizes.get(item.get("frame_id"), (1, 1))
         box = item.get("box")
-        return {**item, "box": [v / side for v, side in zip(box, (width, height) * 2)] if isinstance(box, list) and len(box) == 4 else None}
+        return {**item, "box": [v / side for v, side in zip(box, (width, height) * 2, strict=True)] if isinstance(box, list) and len(box) == 4 else None}
 
     return common.review(batches(request, packet, size), send, identity(settings), session or common.Session("vlm_claude", model),
                          lambda text: say(f"[vlm_claude] {text}"), convert if sizes else None)

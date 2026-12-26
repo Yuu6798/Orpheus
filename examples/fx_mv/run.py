@@ -108,7 +108,7 @@ def prepare(root, width=320, height=180):
          "--duration", DURATION, "--width", width, "--height", height, "--fps", FPS)
     analysis = read_json(root / "lyrics/analysis.json")
     rows = [{"id": row["id"], "text": row["text"], "start_s": start, "end_s": end}
-            for row, (start, end) in zip(analysis["lyrics"], INTERVALS)]
+            for row, (start, end) in zip(analysis["lyrics"], INTERVALS, strict=True)]
     atomic_json(root / "lines.json", [{"text": row["text"], "start": row["start_s"]} for row in rows])
     step(root, commands, "line-table", "gate", "lines", root / "lines.json", root / "line-check")
     atomic_json(root / "timings.json", {"audio_sha256": analysis["audio"]["sha256"], "lyrics": rows})

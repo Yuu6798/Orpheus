@@ -174,26 +174,37 @@ def error_code(error):
     return "INTERNAL_ERROR"
 
 
-def failure(command, error, exit_code=1, *, argv=None, cwd=None):
+def _error_summary(error):
     details = {"type": type(error).__name__}
-    code, message = error_code(error), str(error)
+    message = str(error)
     if isinstance(error, ArgumentError):
-        message, details = error.message, {"usage": error.usage}
-    elif isinstance(error, RecoveryError):
+        return error.message, {"usage": error.usage}
+    if isinstance(error, RecoveryError):
         details.update(error.recovery_details)
-    elif isinstance(error, json.JSONDecodeError):
+        return message, details
+    if isinstance(error, json.JSONDecodeError):
         details.update(line=error.lineno, column=error.colno)
-    elif isinstance(error, ImportError) and error.name:
-        details["module"] = error.name
-    elif isinstance(error, subprocess.CalledProcessError):
+        return message, details
+    if isinstance(error, ImportError):
+        if error.name:
+            details["module"] = error.name
+        return message, details
+    if isinstance(error, subprocess.CalledProcessError):
         details["returncode"] = error.returncode
-    elif isinstance(error, KeyboardInterrupt):
-        message = "操作を中断しました。"
-    elif isinstance(error, OSError):
+        return message, details
+    if isinstance(error, KeyboardInterrupt):
+        return "操作を中断しました。", details
+    if isinstance(error, OSError):
         if error.errno is not None:
             details["errno"] = error.errno
         if error.filename is not None:
             details["path"] = os.fsdecode(error.filename)
+    return message, details
+
+
+def failure(command, error, exit_code=1, *, argv=None, cwd=None):
+    code = error_code(error)
+    message, details = _error_summary(error)
     recover = failure_recovery(command, error, argv=argv, cwd=cwd)
     return {"schema_version": SCHEMA, "command": command, "ok": False, "exit_code": exit_code,
             "error": {"code": code, "message": message, "details": details,

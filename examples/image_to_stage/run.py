@@ -171,7 +171,7 @@ def check_foreground(path):
     return edge_frames
 
 
-def run(args):
+def _validate_run_args(args):
     if bool(args.blend) != bool(args.blender):
         raise PipelineError("3D の実描画には --blend と --blender を一緒に指定してください")
     if any(p is not None and not p.is_file() for p in (args.image, args.blend, args.blender)):
@@ -193,6 +193,10 @@ def run(args):
         raise PipelineError("--margin は --watch-bone と一緒に、0 以上 0.5 未満で指定してください")
     if args.margin is None:
         args.margin = 0.02
+
+
+def run(args):
+    _validate_run_args(args)
     root = demo_directory(args.out).resolve()
     plate, (w, h) = prepare_image(root, args.image, args.size)
     width, height = args.size

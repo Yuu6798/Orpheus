@@ -190,7 +190,7 @@ def test_fatal_402_and_rpd_stop_immediately_without_retries(tmp_path):
     for code, msg in [(402, '{"error":"Payment Required"}'), (429, '{"error":"Quota exceeded: requests per day"}')]:
         calls = []
 
-        def _err_opener(req, timeout, _code=code, _msg=msg):
+        def _err_opener(req, timeout, _code=code, _msg=msg, calls=calls):
             calls.append(1)
             raise urllib.error.HTTPError(req.full_url, _code, "ERR", {}, io.BytesIO(_msg.encode()))
 

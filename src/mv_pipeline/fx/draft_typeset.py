@@ -97,7 +97,7 @@ def horizontal(line, load_font, raster, min_height, stroke, usable, room):
     for points in range(min_height, 3 * min_height + 1):
         font = load_font(points)
 
-        def width(s):
+        def width(s, font=font):
             box = font.getbbox(s)
             return max(font.getlength(s), box[2] - box[0])
 
@@ -109,7 +109,7 @@ def horizontal(line, load_font, raster, min_height, stroke, usable, room):
         raise PipelineError(f"{line.id} を十分な大きさで描けません。書体と文字を確認してください")
     gap = max(stroke * 2, min_height // 4)
     images = []
-    for (row, marks), (mask, shift) in zip(rows, drawn):
+    for (row, marks), (mask, shift) in zip(rows, drawn, strict=True):
         if not marks:
             images.append(mask)
             continue

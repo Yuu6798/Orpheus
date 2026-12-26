@@ -547,6 +547,97 @@ def summary_text(summary):
     return "\n".join(lines)
 
 
+def _merge_quick_args(record, same_image, given):
+    # 引数は前の呼び出しの値を引き継ぎ、書いたものだけ置き換える（点は "none" で外す。山場を外せば山場の秒も外す）。絵が違えば引き継がない
+    args = dict(record.get("args", {})) if same_image else {}
+    for name, value in given.items():
+        if value is None:
+            continue
+        if value == CLEAR:
+            args.pop(name, None)
+            if name == "impact":
+                args.pop("impact_at", None)
+        else:
+            args[name] = [list(v) for v in value] if name == "path" else list(value) if isinstance(value, tuple) else value
+    _check_args(args)
+    return args
+
+
+def _resolve_quick_made(out, record, same_image, args, base, image_digest, force):
+    if same_image and args == record.get("args") and not force:
+        return "kept"
+    stray = ([name for name in (SPEC, TIMELINE, HOOKS, PLAN, base) if (out / name).is_file()]
+             if record is None else _edited(out, record, [base]))
+    # PNG → JPEG → 元の PNG など、既存の写しが今回の入力と同じなら上書きは発生しない。
+    if base in stray and sha256(out / base) == image_digest:
+        stray.remove(base)
+    if stray and not force:
+        what = "手で直したファイル" if record is not None else "mv fx quick の記録の無いファイル"
+        advice = ("使う画像を入力にして別の出力先を指定してください。--force は手編集も含めて一式を上書きします。"
+                  if base in stray else "今のファイルで描くなら点や大きさの指定を外して呼び直し、作り直すなら --force を付けてください")
+        raise input_error(f"{out} に{what}があります（{'・'.join(stray)}）。{advice}",
+                          id="output", kind="output", status="blocked", path=out, field="out",
+                          code="OUTPUT_CONFLICT", allow_resume=False, evidence={"files": stray})
+    return "written"
+
+
+def _write_quick_project(out, image, image_digest, image_size, out_size, out_fps, layout, base, args, prior_preview,
+                         image_text, out_text):
+    copy_image = not (out / base).is_file() or sha256(out / base) != image_digest
+    targets = [out / name for name in (SPEC, TIMELINE, HOOKS, PLAN, RECORD)]
+    if copy_image:
+        targets.insert(0, out / base)
+    with stage_outputs(targets, prefix=".quick-") as tmp:
+        work_image = out / base
+        if copy_image:
+            work_image = tmp / base
+            shutil.copyfile(image, work_image)
+        if sha256(work_image) != image_digest:
+            raise PipelineError("作業用画像と元画像が一致しません。保存が終わってからやり直してください")
+        gray = _image_gray(work_image)
+        luma = view_luma(gray, layout["hit_view"] or [0.0, 0.0, 1.0, 1.0])
+        values = hooks_values(layout, image_size, out_size, luma)
+        texts = {SPEC: json.dumps(spec_data(layout, base, out_size, out_fps, image_size), ensure_ascii=False, indent=2) + "\n",
+                 TIMELINE: json.dumps(timeline_data(layout, out_size, out_fps), ensure_ascii=False, indent=2) + "\n",
+                 HOOKS: hooks_source(layout, image_size, out_size, luma),
+                 PLAN: plan_text(layout, image_size, out_size, out_fps, (image_text or str(image), out_text or str(out)), base,
+                                 values)}
+        for name, text in texts.items():
+            (tmp / name).write_text(text, encoding="utf-8", newline="\n")
+        files = {name: _digest(text) for name, text in texts.items()}
+        files[base] = image_digest
+        record = {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args, "files": files,
+                  "preview": prior_preview}
+        atomic_json(tmp / RECORD, record)
+        # Validate the files before replacing any part of the last usable project.
+        from .sequence_spec import load_timeline
+        load_timeline(tmp / TIMELINE)
+        if sha256(image) != image_digest:
+            raise PipelineError("作業中に入力画像が変わりました。保存が終わってからやり直してください")
+    return record
+
+
+def _run_quick_render(out, out_arg, image, image_size, out_size, out_fps, layout, progress, summary):
+    from ..gate import flashes
+    from . import quick_check, sequence
+
+    result = sequence.render_run(out / TIMELINE, None, 0.0, None, 1.0, False, _render_progress(progress), False, out / HOOKS)
+    video = Path(result["video"])
+    # 手で直した timeline や再利用した run でも、実際の描画に使った出力値で確かめる
+    check_size = tuple(result["size"])
+    check_fps, check_seconds = result["interval"]["fps"], result["interval"]["duration"]
+    atomic_json(out / INSPECT, inspect_data(dict(layout, seconds=check_seconds), _relative(video, out), check_fps))
+    summary["render"] = {"video": result["video"], "technical_pass": result["technical_pass"], "reused": result["reused"],
+                         "seconds": result.get("seconds"), "warnings": result["warnings"]}
+    report, _ = flashes.run(video)                 # mv gate flashes と同じ（報告は動画の横の *_flash_report）
+    check_layout = dict(layout, keys=_shot_keys(out, layout), seconds=check_seconds)
+    if check_layout["keys"] != layout["keys"] or (check_size, check_fps, check_seconds) != (tuple(out_size), out_fps, layout["seconds"]):
+        check_layout["edge"] = edge_times(check_layout, image_size, check_size, check_fps)   # 手で直したカメラ・出力で数え直す
+    summary["check"] = quick_check.run(out, check_layout, image, image_size, check_size, check_fps, video, report)
+    summary["next"] = [f"{quick_check.CHECK_IMAGE} を見る（直すなら {PLAN} の表のとおり引数を変えて --render。"
+                       f"任意: uv run mv inspect check {out_arg}/{INSPECT} --brief）"]
+
+
 def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None, fps=None, zoom=None, impact_at=None,
         preview=False, render=False, force=False, progress=None, image_text=None, out_text=None, focus_radius=None, argv_text=None):
     """一式を書き（か、同じ引数なら今のファイルを使い）、頼まれたら下見と本番を描く。本番の後は確認の画像と要約（quick_check）も
@@ -569,8 +660,7 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
         raise PipelineError(f"画像として読めません: {image.name}: {error}") from error
     out.mkdir(parents=True, exist_ok=True)
     image_digest = sha256(image)
-    record_path = out / RECORD
-    record = _read_record(record_path)
+    record = _read_record(out / RECORD)
     # None は下見を一度も作っていない出力先。同名の画像を勝手に上書きしない。
     # 下見の記録がない旧 quick.json では、既存の画像を初回だけ描いて照合キーを補う。
     prior_preview = record.get("preview", {}) if record is not None else None
@@ -578,39 +668,11 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
     if (preview or refresh) and (out / PREVIEW).is_file() and image.samefile(out / PREVIEW):
         raise PipelineError(f"{PREVIEW} を書くと入力の画像を上書きします。別の出力先を指定してください")
     same_image = record is not None and record.get("image_sha256") == image_digest
-    # 引数は前の呼び出しの値を引き継ぎ、書いたものだけ置き換える（点は "none" で外す。山場を外せば山場の秒も外す）。絵が違えば引き継がない
-    args = dict(record.get("args", {})) if same_image else {}
     given = {"focus": focus, "path": path, "impact": impact, "size": size, "seconds": seconds, "fps": fps, "zoom": zoom,
              "impact_at": impact_at, "focus_radius": focus_radius}
-    for name, value in given.items():
-        if value is None:
-            continue
-        if value == CLEAR:
-            args.pop(name, None)
-            if name == "impact":
-                args.pop("impact_at", None)
-        else:
-            args[name] = [list(v) for v in value] if name == "path" else list(value) if isinstance(value, tuple) else value
-    _check_args(args)
+    args = _merge_quick_args(record, same_image, given)
     base = "image" + extension
-    if same_image and args == record.get("args") and not force:
-        made = "kept"
-    else:
-        if record is None:
-            stray = [name for name in (SPEC, TIMELINE, HOOKS, PLAN, base) if (out / name).is_file()]
-        else:
-            stray = _edited(out, record, [base])
-        # PNG → JPEG → 元の PNG など、既存の写しが今回の入力と同じなら上書きは発生しない。
-        if base in stray and sha256(out / base) == image_digest:
-            stray.remove(base)
-        if stray and not force:
-            what = "手で直したファイル" if record is not None else "mv fx quick の記録の無いファイル"
-            advice = ("使う画像を入力にして別の出力先を指定してください。--force は手編集も含めて一式を上書きします。"
-                      if base in stray else "今のファイルで描くなら点や大きさの指定を外して呼び直し、作り直すなら --force を付けてください")
-            raise input_error(f"{out} に{what}があります（{'・'.join(stray)}）。{advice}",
-                              id="output", kind="output", status="blocked", path=out, field="out",
-                              code="OUTPUT_CONFLICT", allow_resume=False, evidence={"files": stray})
-        made = "written"
+    made = _resolve_quick_made(out, record, same_image, args, base, image_digest, force)
     point = lambda name: None if args.get(name) is None else tuple(args[name])  # noqa: E731
     line = None if args.get("path") is None else (tuple(args["path"][0]), tuple(args["path"][1]))
     out_size = tuple(args["size"]) if args.get("size") else default_size(image_size)
@@ -619,37 +681,8 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
                      args.get("zoom"), args.get("impact_at"),
                      FOCUS_RADIUS if args.get("focus_radius") is None else float(args["focus_radius"]), out_fps)
     if made == "written":
-        copy_image = not (out / base).is_file() or sha256(out / base) != image_digest
-        targets = [out / name for name in (SPEC, TIMELINE, HOOKS, PLAN, RECORD)]
-        if copy_image:
-            targets.insert(0, out / base)
-        with stage_outputs(targets, prefix=".quick-") as tmp:
-            work_image = out / base
-            if copy_image:
-                work_image = tmp / base
-                shutil.copyfile(image, work_image)
-            if sha256(work_image) != image_digest:
-                raise PipelineError("作業用画像と元画像が一致しません。保存が終わってからやり直してください")
-            gray = _image_gray(work_image)
-            luma = view_luma(gray, layout["hit_view"] or [0.0, 0.0, 1.0, 1.0])
-            values = hooks_values(layout, image_size, out_size, luma)
-            texts = {SPEC: json.dumps(spec_data(layout, base, out_size, out_fps, image_size), ensure_ascii=False, indent=2) + "\n",
-                     TIMELINE: json.dumps(timeline_data(layout, out_size, out_fps), ensure_ascii=False, indent=2) + "\n",
-                     HOOKS: hooks_source(layout, image_size, out_size, luma),
-                     PLAN: plan_text(layout, image_size, out_size, out_fps, (image_text or str(image), out_text or str(out)), base,
-                                     values)}
-            for name, text in texts.items():
-                (tmp / name).write_text(text, encoding="utf-8", newline="\n")
-            files = {name: _digest(text) for name, text in texts.items()}
-            files[base] = image_digest
-            record = {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args, "files": files,
-                      "preview": prior_preview}
-            atomic_json(tmp / RECORD, record)
-            # Validate the files before replacing any part of the last usable project.
-            from .sequence_spec import load_timeline
-            load_timeline(tmp / TIMELINE)
-            if sha256(image) != image_digest:
-                raise PipelineError("作業中に入力画像が変わりました。保存が終わってからやり直してください")
+        record = _write_quick_project(
+            out, image, image_digest, image_size, out_size, out_fps, layout, base, args, prior_preview, image_text, out_text)
     from . import sequence
     timeline = sequence.load_timeline(out / TIMELINE)
 
@@ -670,23 +703,7 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
     if preview or refresh:
         summary["preview"] = _sync_preview(out, layout, timeline, record, preview, progress)
     if render:
-        from ..gate import flashes
-        from . import quick_check
-        result = sequence.render_run(out / TIMELINE, None, 0.0, None, 1.0, False, _render_progress(progress), False, out / HOOKS)
-        video = Path(result["video"])
-        # 手で直した timeline や再利用した run でも、実際の描画に使った出力値で確かめる
-        check_size = tuple(result["size"])
-        check_fps, check_seconds = result["interval"]["fps"], result["interval"]["duration"]
-        atomic_json(out / INSPECT, inspect_data(dict(layout, seconds=check_seconds), _relative(video, out), check_fps))
-        summary["render"] = {"video": result["video"], "technical_pass": result["technical_pass"], "reused": result["reused"],
-                             "seconds": result.get("seconds"), "warnings": result["warnings"]}
-        report, _ = flashes.run(video)                 # mv gate flashes と同じ（報告は動画の横の *_flash_report）
-        check_layout = dict(layout, keys=_shot_keys(out, layout), seconds=check_seconds)
-        if check_layout["keys"] != layout["keys"] or (check_size, check_fps, check_seconds) != (tuple(out_size), out_fps, layout["seconds"]):
-            check_layout["edge"] = edge_times(check_layout, image_size, check_size, check_fps)   # 手で直したカメラ・出力で数え直す
-        summary["check"] = quick_check.run(out, check_layout, image, image_size, check_size, check_fps, video, report)
-        summary["next"] = [f"{quick_check.CHECK_IMAGE} を見る（直すなら {PLAN} の表のとおり引数を変えて --render。"
-                           f"任意: uv run mv inspect check {out_arg}/{INSPECT} --brief）"]
+        _run_quick_render(out, out_arg, image, image_size, out_size, out_fps, layout, progress, summary)
     summary["elapsed_s"] = round(time.monotonic() - began, 1)
     append_log(out, summary, argv_text, summary["elapsed_s"])
     return summary

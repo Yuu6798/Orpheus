@@ -122,48 +122,7 @@ def _review_notes(data, shots, starts):
     return result
 
 
-def check(ledger, board):
-    require(format_name(board) == SCHEMA, "絵コンテの形式を確認してください")
-    world = ledger.snapshot(board.get("world"))
-    timing = board.get("music")
-    require(isinstance(timing, dict), "音楽の解析記録がありません")
-    music.validate(timing)
-    data = board.get("brief")
-    brief.validate(data, world, timing)
-    entities = indexed(world["entities"], "entities")
-    assets = indexed(world["assets"], "assets")
-    panels = indexed(data["panels"], "panels")
-    allocation = indexed(board.get("panels"), "panels")
-    shots = indexed(board.get("shots"), "shots")
-    n = timing["frames"]
-    require(list(allocation) == list(panels), "パネル順や件数が元の指定と異なります")
-    findings = []
-    used = {}
-
-    def present(key):
-        try:
-            blob_path(ledger.root, assets[key])
-            return True
-        except (PipelineError, OSError):
-            return False
-
-    # Batch the selected images, never all assets in the ledger. Keep these
-    # checks local to this invocation and emit any errors in shot order below.
-    shot_assets = (shot.get("asset") for shot in shots.values())
-    selected_ids = dict.fromkeys(
-        key for key in shot_assets if isinstance(key, str) and key in assets and clips.usable(assets[key])
-    )
-    files = dict(zip(selected_ids, map_assets(present, selected_ids), strict=True))
-
-    def add(status, code, **details):
-        findings.append({"status": status, "code": code, **details})
-
-    if not intact(board):
-        add("error", "board_digest")
-    if "shot_count" in data and len(shots) != data["shot_count"]:
-        add("error", "shot_count", expected=data["shot_count"], actual=len(shots))
-    if data.get("pacing") and board.get("profile") not in planner.pacing.PROFILES:
-        add("error", "pacing_profile")
+def _check_panel_spans(data, timing, panels, allocation, n, add):
     previous = 0
     linked = lyric_evidence.collect(data, timing["fps"], n)
     for index, (key, span) in enumerate(allocation.items()):
@@ -188,109 +147,97 @@ def check(ledger, board):
     if previous != n:
         add("error", "panel_end", actual=previous, expected=n)
 
-    previous = 0
-    starts = set()
-    statuses = Counter()
-    directions, ordinals = {}, Counter()
-    for key, shot in shots.items():
-        lo = integer(shot.get("start"), key + ".start")
-        hi = integer(shot.get("end"), key + ".end")
-        pid = ident(shot.get("panel"))
-        require(pid in panels, f"{key}: 未知のパネル {pid}")
-        panel = panels[pid]
-        span = allocation[pid]
-        position = {"shot": key, "panel": pid, "start": lo, "end": hi}
 
-        def note(status, code, **kwargs):
-            add(status, code, **position, **kwargs)
+def _check_shot_timing_and_directives(key, shot, lo, hi, previous, n, panel, span, data, timing, directions, ordinals, note):
+    if lo != previous or not lo < hi <= n:
+        note("error", "coverage", expected_start=previous)
+    if not span["start"] <= lo < hi <= span["end"] or digest(panel) != shot.get("panel_digest"):
+        note("error", "panel_binding")
+    for field, f in (("start_sample", lo), ("end_sample", hi)):
+        sample = timing["samples"] if f == n else round(Fraction(f * timing["rate"], timing["fps"]))
+        if type(shot.get(field)) is not int or shot[field] != sample:
+            note("error", "sample_position", field=field, expected=sample, actual=shot.get(field))
+    ranges = brief.active(data, lo, hi)
+    if shot.get("ranges") != [r["id"] for r in ranges]:
+        note("error", "range_binding")
+    markers = [a for a in data.get("anchors", []) if a["frame"] == lo]
+    if shot.get("anchors") != [a["id"] for a in markers]:
+        note("error", "anchor_binding")
+    ranges += markers
+    pid = panel["id"]
+    for rule in ranges:
+        if "panel" in rule:
+            note(
+                "match" if rule["panel"] == pid else "error",
+                "cue_panel",
+                rule=rule["id"],
+                expected=rule["panel"],
+                actual=pid,
+                source=rule["intent"],
+            )
+    fixed_asset, move, fx = brief.constraints(panel, ranges)
+    if "director" in data or "cast" in panel:
+        directions[key] = direction.inspect(note, data, timing, panel, shot, ordinals[pid], fixed_asset)
+        ordinals[pid] += 1
+    if shot.get("move") not in MOVES or (hi - lo < 2 and shot.get("move") != "hold"):
+        note("error", "invalid_move")
+    if shot.get("fx") not in (*FX, *staging.names(data)):
+        note("error", "invalid_fx")
+    for field, value in (("asset", fixed_asset), ("move", move), ("fx", fx)):
+        if value is not None:
+            note(
+                "match" if value == shot.get(field) else "error",
+                "directive",
+                field=field,
+                expected=value,
+                actual=shot.get(field),
+                source=panel["intent"],
+                constraints=[r["id"] for r in ranges],
+            )
+    for hint in brief.tags(panel):
+        if hint not in brief.TAGS and hint not in brief.EFFECTS:
+            note("unknown", "unsupported_tag", tag=hint)
+    return ranges
 
-        if lo != previous or not lo < hi <= n:
-            note("error", "coverage", expected_start=previous)
-        if not span["start"] <= lo < hi <= span["end"] or digest(panel) != shot.get("panel_digest"):
-            note("error", "panel_binding")
-        for field, f in (("start_sample", lo), ("end_sample", hi)):
-            sample = timing["samples"] if f == n else round(Fraction(f * timing["rate"], timing["fps"]))
-            if type(shot.get(field)) is not int or shot[field] != sample:
-                note("error", "sample_position", field=field, expected=sample, actual=shot.get(field))
-        previous = hi
-        starts.add(lo)
-        ranges = brief.active(data, lo, hi)
-        if shot.get("ranges") != [r["id"] for r in ranges]:
-            note("error", "range_binding")
-        markers = [a for a in data.get("anchors", []) if a["frame"] == lo]
-        if shot.get("anchors") != [a["id"] for a in markers]:
-            note("error", "anchor_binding")
-        ranges += markers
-        for rule in ranges:
-            if "panel" in rule:
-                note(
-                    "match" if rule["panel"] == pid else "error",
-                    "cue_panel",
-                    rule=rule["id"],
-                    expected=rule["panel"],
-                    actual=pid,
-                    source=rule["intent"],
-                )
-        fixed_asset, move, fx = brief.constraints(panel, ranges)
-        if "director" in data or "cast" in panel:
-            directions[key] = direction.inspect(note, data, timing, panel, shot, ordinals[pid], fixed_asset)
-            ordinals[pid] += 1
-        if shot.get("move") not in MOVES or (hi - lo < 2 and shot.get("move") != "hold"):
-            note("error", "invalid_move")
-        if shot.get("fx") not in (*FX, *staging.names(data)):
-            note("error", "invalid_fx")
-        for field, value in (("asset", fixed_asset), ("move", move), ("fx", fx)):
-            if value is not None:
-                note(
-                    "match" if value == shot.get(field) else "error",
-                    "directive",
-                    field=field,
-                    expected=value,
-                    actual=shot.get(field),
-                    source=panel["intent"],
-                    constraints=[r["id"] for r in ranges],
-                )
-        for hint in brief.tags(panel):
-            if hint not in brief.TAGS and hint not in brief.EFFECTS:
-                note("unknown", "unsupported_tag", tag=hint)
-        status = shot.get("status")
-        require(status in ("accepted", "proposed", "unselected"), f"{key}: 採用状態が不正です")
-        statuses[status] += 1
-        aid = shot.get("asset")
-        if status == "accepted" and not (
-            isinstance(shot.get("take"), str)
-            and shot["take"].strip()
-            and isinstance(shot.get("note"), str)
-            and shot["note"].strip()
-        ):
-            note("error", "acceptance_record")
-        if (aid is None) != (status == "unselected"):
-            note("error", "selection_status")
-        roots = direction.references(panel, aid) if isinstance(aid, str) else list(panel.get("refs", []))
-        primary = None
-        if aid is None:
-            note("unknown", "missing_image")
-        elif ident(aid) not in assets or not clips.usable(assets[aid]):
-            note("error", "unknown_image", asset=aid)
-        else:
-            primary = assets[aid]
-            roots.insert(0, aid)
-            roots.extend(k for k in staging.dependencies(data, panel, aid, assets) if k not in roots)
-        if "clip" in shot:
-            clips.validate_shot(shot["clip"], primary, key, data)
-        refs = closure(assets, roots)
-        used[key] = (
-            closure(assets, roots, proofs=True) if any(assets[ref].get("depictions") for ref in refs) else refs
-        )
-        for asset_id in used[key]:
-            if asset_id not in files:
-                files[asset_id] = present(asset_id)
-            if not files[asset_id]:
-                note("error", "asset_digest", asset=asset_id)
-        selected = ([primary] if primary else []) + [assets[i] for i in refs if i != aid or not primary]
-        character_checks(note, world, entities, panel, primary, selected, ranges)
-    if previous != n:
-        add("error", "song_end", expected=n, actual=previous)
+
+def _check_shot_assets(key, shot, panel, data, world, entities, assets, ranges, statuses, files, present, used, note):
+    status = shot.get("status")
+    require(status in ("accepted", "proposed", "unselected"), f"{key}: 採用状態が不正です")
+    statuses[status] += 1
+    aid = shot.get("asset")
+    if status == "accepted" and not (
+        isinstance(shot.get("take"), str)
+        and shot["take"].strip()
+        and isinstance(shot.get("note"), str)
+        and shot["note"].strip()
+    ):
+        note("error", "acceptance_record")
+    if (aid is None) != (status == "unselected"):
+        note("error", "selection_status")
+    roots = direction.references(panel, aid) if isinstance(aid, str) else list(panel.get("refs", []))
+    primary = None
+    if aid is None:
+        note("unknown", "missing_image")
+    elif ident(aid) not in assets or not clips.usable(assets[aid]):
+        note("error", "unknown_image", asset=aid)
+    else:
+        primary = assets[aid]
+        roots.insert(0, aid)
+        roots.extend(k for k in staging.dependencies(data, panel, aid, assets) if k not in roots)
+    if "clip" in shot:
+        clips.validate_shot(shot["clip"], primary, key, data)
+    refs = closure(assets, roots)
+    used[key] = closure(assets, roots, proofs=True) if any(assets[ref].get("depictions") for ref in refs) else refs
+    for asset_id in used[key]:
+        if asset_id not in files:
+            files[asset_id] = present(asset_id)
+        if not files[asset_id]:
+            note("error", "asset_digest", asset=asset_id)
+    selected = ([primary] if primary else []) + [assets[i] for i in refs if i != aid or not primary]
+    character_checks(note, world, entities, panel, primary, selected, ranges)
+
+
+def _check_boundaries_and_clips(board, data, assets, shots, starts, n, add):
     for key, row in clips.plan(board, assets).items():
         shot = shots[key]
 
@@ -313,6 +260,74 @@ def check(ledger, board):
                 internal=inside,
                 source=row["intent"],
             )
+
+
+def check(ledger, board):
+    require(format_name(board) == SCHEMA, "絵コンテの形式を確認してください")
+    world = ledger.snapshot(board.get("world"))
+    timing = board.get("music")
+    require(isinstance(timing, dict), "音楽の解析記録がありません")
+    music.validate(timing)
+    data = board.get("brief")
+    brief.validate(data, world, timing)
+    entities = indexed(world["entities"], "entities")
+    assets = indexed(world["assets"], "assets")
+    panels = indexed(data["panels"], "panels")
+    allocation = indexed(board.get("panels"), "panels")
+    shots = indexed(board.get("shots"), "shots")
+    n = timing["frames"]
+    require(list(allocation) == list(panels), "パネル順や件数が元の指定と異なります")
+    findings, used = [], {}
+
+    def present(key):
+        try:
+            blob_path(ledger.root, assets[key])
+            return True
+        except (PipelineError, OSError):
+            return False
+
+    # Batch the selected images, never all assets in the ledger. Keep these
+    # checks local to this invocation and emit any errors in shot order below.
+    selected_ids = dict.fromkeys(
+        key
+        for shot in shots.values()
+        if isinstance(key := shot.get("asset"), str) and key in assets and clips.usable(assets[key])
+    )
+    files = dict(zip(selected_ids, map_assets(present, selected_ids), strict=True))
+
+    def add(status, code, **details):
+        findings.append({"status": status, "code": code, **details})
+
+    if not intact(board):
+        add("error", "board_digest")
+    if "shot_count" in data and len(shots) != data["shot_count"]:
+        add("error", "shot_count", expected=data["shot_count"], actual=len(shots))
+    if data.get("pacing") and board.get("profile") not in planner.pacing.PROFILES:
+        add("error", "pacing_profile")
+    _check_panel_spans(data, timing, panels, allocation, n, add)
+
+    previous, starts, statuses, directions, ordinals = 0, set(), Counter(), {}, Counter()
+    for key, shot in shots.items():
+        lo = integer(shot.get("start"), key + ".start")
+        hi = integer(shot.get("end"), key + ".end")
+        pid = ident(shot.get("panel"))
+        require(pid in panels, f"{key}: 未知のパネル {pid}")
+        position = {"shot": key, "panel": pid, "start": lo, "end": hi}
+
+        def note(status, code, position=position, **kwargs):
+            add(status, code, **position, **kwargs)
+
+        ranges = _check_shot_timing_and_directives(
+            key, shot, lo, hi, previous, n, panels[pid], allocation[pid], data, timing, directions, ordinals, note
+        )
+        previous = hi
+        starts.add(lo)
+        _check_shot_assets(
+            key, shot, panels[pid], data, world, entities, assets, ranges, statuses, files, present, used, note
+        )
+    if previous != n:
+        add("error", "song_end", expected=n, actual=previous)
+    _check_boundaries_and_clips(board, data, assets, shots, starts, n, add)
     counts = Counter(item["status"] for item in findings)
     ready = bool(shots) and not counts["error"] and not counts["unknown"] and statuses["accepted"] == len(shots)
     return {

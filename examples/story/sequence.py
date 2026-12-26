@@ -33,7 +33,7 @@ def split(board, panel_id, first, last):
     require(len(part) >= 3, "A sequence needs a missing intermediate pose.")
     hits = [
         i
-        for i, (a, b) in enumerate(zip(shots, shots[1:]))
+        for i, (a, b) in enumerate(zip(shots[:-1], shots[1:], strict=True))
         if a["panel"] == b["panel"] == panel_id and a["asset"] == first and b["asset"] == last
     ]
     require(len(hits) == 1, "There must be exactly one direct transition.")

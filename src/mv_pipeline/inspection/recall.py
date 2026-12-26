@@ -216,7 +216,7 @@ def _coverage(report: dict[str, Any], eligible: list[tuple[int, dict[str, Any]]]
         if not (_number(fps) and fps > 0 and _number(frames) and frames > 0):
             continue                                  # 静止画は時刻で照らせない
         duration = frames / fps
-        def spans(cue_free: bool) -> list[tuple[float, float]]:
+        def spans(cue_free: bool, fps=fps, duration=duration, clip=clip) -> list[tuple[float, float]]:
             return [(max(0.0, event["frames"][0] / fps - tolerance), min(duration, event["frames"][1] / fps + tolerance))
                     for _, event in eligible if event.get("clip") == clip.get("id") and not (cue_free and event.get("cues"))]
         every, no_cues = _union(spans(False)), _union(spans(True))

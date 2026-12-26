@@ -106,7 +106,7 @@ def _rank(rhythm, panel, positions, spacing, score, advice):
         hi = native + min(radius, (right - native - spacing) // 2)
         window = range(lo, hi + 1)
 
-        def value(f):
+        def value(f, left=left, right=right, goal=goal):
             pair = ((f - left - avg) / avg) ** 2 + ((right - f - avg) / avg) ** 2
             displacement = ((f - goal) / avg) ** 2
             return float(score[f]) - DURATION * pair - DISTANCE * displacement, -abs(f - goal), -f
@@ -120,7 +120,7 @@ def _rank(rhythm, panel, positions, spacing, score, advice):
 def subdivide(data, rhythm, spans, points, fixed, keep, total, advice):
     intervals = []
     i = 0
-    for left, right in zip(points, points[1:]):
+    for left, right in zip(points[:-1], points[1:], strict=True):
         if left == spans[i]["end"]:
             i += 1
         size = right - left

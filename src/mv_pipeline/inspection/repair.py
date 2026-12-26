@@ -385,24 +385,13 @@ def _check_overlaps(steps):
                     raise PipelineError(f"{other} と {step['segment']} が同じコマ {frame} を直します。--only で分けて実行してください")
 
 
-def run(plan_path, out=None, *, sets=None, files=None, only=None, program=None, allow_send=False, apply=False, render=False, crf=CRF, progress=None):
-    say = progress or (lambda message: None)
-    if not 0 <= crf <= 51:
-        raise PipelineError(f"--crf は 0〜51 にしてください: {crf}")
-    plan, report, folder, clips = load(plan_path)
-    sets, files = _pairs(sets, "--set"), _pairs(files, "--with")
-    adapter = external.load(program, "補修のプログラム", WHERE, 3600) if program else None
+def _prepare_steps(plan, report, clips, sets, files, only, adapter, spec_path):
     known = {segment["id"] for segment in plan["segments"]}
     unknown = sorted({*sets, *files, *(only or ())} - known)
     if unknown:
         raise PipelineError(f"計画に無い区間です: {', '.join(unknown)}（ある区間: {', '.join(sorted(known)) or 'なし'}）")
     segments = {s["id"]: s for s in plan["segments"] if not only or s["id"] in only}
     steps = [choose(s, sets.get(i), files.get(i), adapter) for i, s in segments.items()]
-    spec_path = next((Path(c["spec"]) for c in clips.values() if c.get("spec")), None)
-    if spec_path:
-        spec_path = (Path(report["config"]).parent / spec_path).resolve()          # 絶対パスならそのまま
-    if render and not spec_path:
-        raise PipelineError("--render は dance の spec の検品だけで使えます")
     for step in steps:
         clip = clips[step["clip"]]
         if spec_path and step["method"] in ("decimate", "trim"):
@@ -416,31 +405,10 @@ def run(plan_path, out=None, *, sets=None, files=None, only=None, program=None, 
             anchors = [anchor["frame"] for anchor in segments[step["segment"]]["anchors"].values() if anchor]
             if dirty := sorted(unclean(report, step["clip"]) & set(anchors)):
                 step["unclean_anchors"] = dirty
-    active = [s for s in steps if s["method"] != "none"]
-    if any(s["method"] == "program" for s in active):
-        repair_frames.references(report)            # 検品した時と違う設定画を渡さない（見るだけの時にも止める）
-    _check_overlaps(active)
-    summary = {"schema_version": REPAIR_SCHEMA, "status": "preview", "plan": str(folder / "fix_plan.json"), "steps": steps,
-               "changed": sorted({s["clip"] for s in active}), "not_done": [s["segment"] for s in steps if s["method"] == "none"],
-               "note": "直ったかは判定しない。書いた後の設定でもう一度検品し、目でも見る"}
-    if adapter:
-        summary["program"] = external.record(adapter)
-    for step in active:
-        rest = untouched(step, report)
-        if rest:
-            step["events_left"] = rest
-    if not apply:
-        summary["next"] = "内容でよければ、同じ引数に --apply を足す" if active else "自動で選べる手当てがありません（--set・--with・--program で選ぶ）"
-        return summary
-    if not active:
-        raise PipelineError("実行する手当てがありません。--set・--with・--program で選んでください")
-    if any(s["method"] == "program" for s in active):
-        external.require_send(adapter, allow_send, "補修のプログラム", "元のコマと設定画")
-    out = Path(out).resolve() if out else folder.resolve().parent / "inspect_repair"
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        raise PipelineError(f"--out は、無いか空のフォルダーにしてください（上書きしません）: {out}")
-    if spec_path and any(s["method"] != "hold" for s in active) and not out.is_relative_to(spec_path.parent):
-        raise PipelineError(f"dance の spec から使う画像は、spec のフォルダーの中に置く必要があります。--out を {spec_path.parent} の中にしてください")
+    return segments, steps
+
+
+def _apply_repairs(summary, active, clips, segments, files, adapter, spec_path, report, allow_send, out, crf, say):
     out.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(dir=out.parent, prefix=".inspect-repair-"))
     try:
@@ -475,6 +443,47 @@ def run(plan_path, out=None, *, sets=None, files=None, only=None, program=None, 
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    return outputs, spec_copy
+
+
+def run(plan_path, out=None, *, sets=None, files=None, only=None, program=None, allow_send=False, apply=False, render=False, crf=CRF, progress=None):
+    say = progress or (lambda message: None)
+    if not 0 <= crf <= 51:
+        raise PipelineError(f"--crf は 0〜51 にしてください: {crf}")
+    plan, report, folder, clips = load(plan_path)
+    sets, files = _pairs(sets, "--set"), _pairs(files, "--with")
+    adapter = external.load(program, "補修のプログラム", WHERE, 3600) if program else None
+    spec_path = next((Path(c["spec"]) for c in clips.values() if c.get("spec")), None)
+    if spec_path:
+        spec_path = (Path(report["config"]).parent / spec_path).resolve()          # 絶対パスならそのまま
+    if render and not spec_path:
+        raise PipelineError("--render は dance の spec の検品だけで使えます")
+    segments, steps = _prepare_steps(plan, report, clips, sets, files, only, adapter, spec_path)
+    active = [s for s in steps if s["method"] != "none"]
+    if any(s["method"] == "program" for s in active):
+        repair_frames.references(report)            # 検品した時と違う設定画を渡さない（見るだけの時にも止める）
+    _check_overlaps(active)
+    summary = {"schema_version": REPAIR_SCHEMA, "status": "preview", "plan": str(folder / "fix_plan.json"), "steps": steps,
+               "changed": sorted({s["clip"] for s in active}), "not_done": [s["segment"] for s in steps if s["method"] == "none"],
+               "note": "直ったかは判定しない。書いた後の設定でもう一度検品し、目でも見る"}
+    if adapter:
+        summary["program"] = external.record(adapter)
+    for step in active:
+        if rest := untouched(step, report):
+            step["events_left"] = rest
+    if not apply:
+        summary["next"] = "内容でよければ、同じ引数に --apply を足す" if active else "自動で選べる手当てがありません（--set・--with・--program で選ぶ）"
+        return summary
+    if not active:
+        raise PipelineError("実行する手当てがありません。--set・--with・--program で選んでください")
+    if any(s["method"] == "program" for s in active):
+        external.require_send(adapter, allow_send, "補修のプログラム", "元のコマと設定画")
+    out = Path(out).resolve() if out else folder.resolve().parent / "inspect_repair"
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise PipelineError(f"--out は、無いか空のフォルダーにしてください（上書きしません）: {out}")
+    if spec_path and any(s["method"] != "hold" for s in active) and not out.is_relative_to(spec_path.parent):
+        raise PipelineError(f"dance の spec から使う画像は、spec のフォルダーの中に置く必要があります。--out を {spec_path.parent} の中にしてください")
+    outputs, spec_copy = _apply_repairs(summary, active, clips, segments, files, adapter, spec_path, report, allow_send, out, crf, say)
     if spec_copy:
         summary["spec"] = write_new(*spec_copy)
     summary.update(_recheck(report, folder, out, spec_copy, outputs, clips))

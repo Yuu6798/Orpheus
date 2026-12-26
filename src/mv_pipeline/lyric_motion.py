@@ -107,7 +107,7 @@ class LyricMotion:
             raise ValueError("size と spacing は正の値を指定してください")
         widths = self.sizes
         if vertical and self._kinds:
-            widths = tuple(s * (SIDE_ADVANCE if kind == "side" else 1) for s, kind in zip(self.sizes, self._kinds))
+            widths = tuple(s * (SIDE_ADVANCE if kind == "side" else 1) for s, kind in zip(self.sizes, self._kinds, strict=True))
         self._half = sum(widths) * spacing / 2
         if not math.isfinite(self._half) or self._half == 0:
             raise ValueError("size と spacing による行幅が範囲外です")
@@ -117,6 +117,33 @@ class LyricMotion:
             offsets.append((advance + width / 2) * spacing - self._half)
             advance += width
         self._offsets = tuple(offsets)
+
+    def _apply_mode(self, i, x, y, angle, scale, width, offset, age, amount, leave, decay, wave, pulse):
+        mode = self.mode
+        if mode == "float":
+            return x, y + width * .48 * amount + 7 * wave - width * .24 * leave, angle + amount * 7, scale
+        if mode == "rain":
+            return x, y + width * (-.76 * amount + .28 * leave) + age * 8, angle, scale
+        if mode == "surge":
+            return (x - width * .98 * amount, y + width * .37 * amount + 10 * wave - leave * width * .27,
+                    angle - 17 * amount + 2 * wave, scale + .08 * decay - .05 * leave)
+        if mode == "breath":
+            return x + amount * width * .1, y - age * 6, angle, 1 - .36 * amount + .03 * math.sin(age * 3)
+        if mode == "impact":
+            return (x, y + amount * width * .35 - leave * width * .23, angle + amount * 11,
+                    1 + .4 * amount + .14 * decay + .012 * pulse)
+        if mode == "spark":
+            return (x + math.sin(age * 5) * width * .075, y - age * 19, angle + amount * 19,
+                    1 - .81 * amount + .05 * math.sin(age * 5))
+        if mode == "split":
+            return (x + amount * width * (-.68 if i % 2 else .68),
+                    y + amount * width * (-.21 if i % 2 else .24) + wave * 5, angle, scale)
+        if mode == "tune":
+            return (x + .24 * width * amount, y + width * .44 * amount + .0004 * offset ** 2,
+                    -offset * .042 + angle + amount * 17, scale)
+        if mode == "echo":
+            return x, y, angle, 1 + .25 * decay + .04 * pulse - amount * .36
+        return x, y, angle, scale
 
     def sample(self, t: float) -> tuple[Glyph, ...]:
         """秒 t に描く文字。残像があれば該当する本文の直前に入る。"""
@@ -157,44 +184,10 @@ class LyricMotion:
                 y -= offset * math.sin(theta)
             if self.arc:
                 y += self.arc * (offset / self._half) ** 2
-
-            if self.mode == "float":
-                y += width * .48 * amount + 7 * wave - width * .24 * leave
-                angle += amount * 7
-            elif self.mode == "rain":
-                y += width * (-.76 * amount + .28 * leave) + age * 8
-            elif self.mode == "surge":
-                x -= width * .98 * amount
-                y += width * .37 * amount + 10 * wave - leave * width * .27
-                scale += .08 * decay - .05 * leave
-                angle += -17 * amount + 2 * wave
-            elif self.mode == "breath":
-                scale = 1 - .36 * amount + .03 * math.sin(age * 3)
-                y -= age * 6
-                x += amount * width * .1
-            elif self.mode == "impact":
-                scale = 1 + .4 * amount + .14 * decay + .012 * pulse
-                y += amount * width * .35 - leave * width * .23
-                angle += amount * 11
-            elif self.mode == "spark":
-                scale = 1 - .81 * amount + .05 * math.sin(age * 5)
-                y -= age * 19
-                x += math.sin(age * 5) * width * .075
-                angle += amount * 19
-            elif self.mode == "split":
-                x += amount * width * (-.68 if i % 2 else .68)
-                y += amount * width * (-.21 if i % 2 else .24) + wave * 5
-            elif self.mode == "tune":
-                angle = -offset * .042 + angle + amount * 17
-                y += width * .44 * amount + .0004 * offset ** 2
-                x += .24 * width * amount
-            elif self.mode == "echo":
-                scale = 1 + .25 * decay + .04 * pulse - amount * .36
-
+            x, y, angle, scale = self._apply_mode(i, x, y, angle, scale, width, offset, age, amount, leave, decay, wave, pulse)
             if self.vertical and self._kinds:
                 dx, dy, turn = _VERTICAL.get(self._kinds[i], (0, 0, 0))
                 x, y, angle = x + dx * width, y + dy * width, angle + turn
-
             opacity = smoothstep((age + .135) / .13) * (1 - leave)
             size = width * scale
             if self.trail and self.mode in ("surge", "impact", "echo") and decay > .06:

@@ -67,19 +67,7 @@ def _tag_chars(tags: list[str]) -> int:
     return sum(len(tag) + (2 if " " in tag else 0) for tag in tags) + max(0, len(tags) - 1)
 
 
-def _checks(meta: dict, video: Path, thumbnail: Path | None, captions: list[Path], now: datetime) -> tuple[list[dict], dict]:
-    from PIL import Image
-
-    rows: list[dict] = []
-
-    def problem(name, bad, detail):
-        rows.append({"id": name, "status": "problem" if bad else "ok", "detail": detail})
-
-    def confirm(name, detail):
-        rows.append({"id": name, "status": "confirm", "detail": detail})
-
-    youtube = meta["platform"] != "other"
-    limits = {**(YOUTUBE if youtube else {}), **meta.get("limits", {})}
+def _check_video(meta: dict, video: Path, limits: dict, youtube: bool, problem, confirm) -> tuple[dict, float]:
     streams = probe.inspect(video, decoded_size=True)
     seconds = float(video_seconds(video))
     width, height = streams["video"]["width"], streams["video"]["height"]
@@ -98,7 +86,10 @@ def _checks(meta: dict, video: Path, thumbnail: Path | None, captions: list[Path
         problem("shorts.shape", width > height or seconds > 180, f"{width}x{height}・{seconds:.2f} 秒（正方形か縦長で 3 分以内）")
     elif youtube and width <= height and seconds <= 180:
         confirm("shorts.shape", f"{width}x{height}・{seconds:.2f} 秒は Shorts として扱われます")
+    return facts, seconds
 
+
+def _check_metadata(meta: dict, limits: dict, youtube: bool, now: datetime, problem, confirm) -> None:
     title, text, tags = meta["title"], meta.get("description", ""), meta.get("tags", [])
     for name, value, count, key in (("title", title, len(title), "title_chars"), ("description", text, len(text), "description_chars"),
                                     ("tags", " ".join(tags), _tag_chars(tags), "tags_chars")):
@@ -126,6 +117,22 @@ def _checks(meta: dict, video: Path, thumbnail: Path | None, captions: list[Path
             if key not in meta:
                 confirm(key, f"{label}が書かれていません")
 
+
+def _checks(meta: dict, video: Path, thumbnail: Path | None, captions: list[Path], now: datetime) -> tuple[list[dict], dict]:
+    from PIL import Image
+
+    rows: list[dict] = []
+
+    def problem(name, bad, detail):
+        rows.append({"id": name, "status": "problem" if bad else "ok", "detail": detail})
+
+    def confirm(name, detail):
+        rows.append({"id": name, "status": "confirm", "detail": detail})
+
+    youtube = meta["platform"] != "other"
+    limits = {**(YOUTUBE if youtube else {}), **meta.get("limits", {})}
+    facts, seconds = _check_video(meta, video, limits, youtube, problem, confirm)
+    _check_metadata(meta, limits, youtube, now, problem, confirm)
     if thumbnail is not None:
         try:
             with Image.open(thumbnail) as image:

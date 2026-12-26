@@ -181,7 +181,7 @@ def write_metrics(path, features, fps, palettes=(), thresholds=None, times=None)
                          "reference_missing", "reference_extra"])
         for i in range(features.count):
             structure = features.diffs(i - 1, i)[1] if i else math.nan
-            pick = (lambda f: f(i - 1, i)) if i else (lambda f: math.nan)
+            pick = (lambda f, i=i: f(i - 1, i)) if i else (lambda f: math.nan)
             writer.writerow([features.frame(i), _num(video.seconds(features.frame(i), fps, times) if fps else math.nan, 4), _num(features.luma[i]),
                              _num(features.fdiff[i]), _num(structure), int(bool(features.present[i])), _num(features.area[i]),
                              _num(features.centroid[i, 0]), _num(features.centroid[i, 1]), _num(features.body[i]), int(features.components[i]),
@@ -291,59 +291,35 @@ def comparison_text(comparison):
             f"今回未検出 {n['no_longer_reported']} 件")
 
 
-def markdown(report, plan):
-    lines = [f"# 生成動画の検品: {OVERALL[report['overall']]}（要確認 {report['summary']['events']} 件）", "",
-             f"- 設定: `{report['config']}`（sha256 {report['config_sha256'][:12]}…）",
-             *([f"- 実行: `{report['run']['id']}`（{report['run']['started_at']} 〜 {report['run']['finished_at']}。入力の sha256 は "
-                "`inspect_report.json` の `run.inputs`、実行ごとの記録は `inspect_runs.json`）"] if report.get("run") else []),
-             "- **検出が無いことは合格ではありません。** 異常かどうか・採否は人が見て決めます（数値は動画から測った値、VLM の指摘は推定）。",
-             "- しきい値はどれも仮の値です（`docs/inspect.md`）。コマ番号は 0 始まりで、表の範囲は終わりのコマを含みます。",
-             *([f"- **演出の時刻**（`cues`）と重なる出来事 {report['summary']['cues']['events_with_cue']} 件・重ならない出来事 "
-                f"{report['summary']['cues']['events_without_cue']} 件"
-                + (f"・演出の時刻を渡していないクリップの出来事 {report['summary']['cues']['events_unchecked']} 件"
-                   if report['summary']['cues']['events_unchecked'] else "")
-                + "。演出との重なりだけで異常は除外しません。未説明の信号を含む出来事を先に見てください。"]
-               if report["summary"].get("cues") else []),
-             ""]
-    if "comparison" in report:
-        delta = report["comparison"]
-        lines += [f"## {comparison_text(delta)}", "",
-                  "同じクリップの同じコマ範囲で信号等を比較。区間がずれると別件です。今回未検出でも解消したとは限りません。", ""]
-        added = set(delta["added"])
-        changed = {pair["current"] for pair in delta["changed"]}
-        for event in report["events"]:
-            if event["id"] in added or event["id"] in changed:
-                kind = "追加" if event["id"] in added else "変更"
-                lines.append(f"- {kind} {event['id']}（{_frames_text(event['frames'])}）{_evidence_links(event)}")
-        lines.append("")
-    first = review_first(report["events"], thresholds=report.get("thresholds"))
-    missing = sum(e.get("cue_context", {}).get("status") != "expected" for e in report["events"])
-    lines += ["## 先に見る出来事", "", f"未説明の信号を含む {missing} 件のうち {len(first)} 件（最大 {REVIEW_FIRST_LIMIT} 件）。"
-              "既存信号の閾値比（止まりは保持コマ数÷検出下限、設定画の色の欠けは欠落度）が大きい順の閲覧用一覧で、異常の確定や品質評価ではありません。"
-              "全件は下の時刻順の表に残します。", ""]
-    if first:
-        lines += ["| ID | クリップ | コマ | 未説明の信号 | 内容 | 証拠 |", "| --- | --- | --- | --- | --- | --- |"]
-        for event in first:
-            lines.append(f"| {event['id']} | {event['clip']} | {_frames_text(event['frames'])} | {_unexplained(event)} | "
-                         f"{_cell(event['summary'])} | {_evidence_links(event)} |")
-    else:
-        lines.append("該当する出来事はありません。演出と整合する候補も下の全件表で要確認のままです。")
-    lines += _cued_section(report)
-    if any(e.get("evidence_frames") for e in report["events"]):
-        lines += ["", "証拠の crop は元解像度から余白つきで切り出し、長辺1280以下に縮小しています（小さい領域は拡大しません）。"
-                  "全画面は長辺640以下。元の箱・画素数・縮小率・sha256 は JSON の `evidence_frames` にあります。"]
-    if report.get("manual_sheets"):
-        lines += ["", "## 未実施の検査を目視する", "",
-                  "出来事が0件でも、見ていない検査があります。各クリップの検査区間を6等分したコマと動きの大きい最大2コマを並べました。"
-                  "シートのSは等分、Mは動きの山。秒と元動画は隣のJSONで確認できます。"
-                  "抜き出したコマの閲覧用で、区間全体の確認や検出性能を保証しません。", "",
-                  "| クリップ | 未実施の検査 | コマ数 | 目視シート | コマと出所の記録 |", "| --- | --- | --- | --- | --- |"]
-        for item in report["manual_sheets"]:
-            skipped = "・".join(SKIP_LABELS.get(check, check) for check in item["skipped"])
-            lines.append(f"| {item['clip']} | {skipped} | {item['frames']} | [開く]({item['path']}) | [JSON]({item['record']}) |")
-    lines += ["", "## 検査の範囲", "",
-              "| クリップ | 見た範囲 | 連続性 | 動作 | 形状 | 衣装 | その他 | 設定画との重なり（中央値・最小） | 見ていない検査 |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+def _md_event_row(event):
+    others = [CATEGORY_LABELS[c] for c in event["categories"] if c != event["category"]]
+    kind = CATEGORY_LABELS[event["category"]] + (f"（ほかに {'・'.join(others)}）" if others else "")
+    remarks = list(dict.fromkeys(s["detail"] for s in event["signals"] if s["check"] == "vlm" and s["detail"] != event["summary"]))
+    colored = {}                     # 色を書く信号（設定画の色の欠け・設定画に無い色）は、ほかの信号でも色と比べた設定画を出す
+    for signal in event["signals"]:
+        if signal.get("color") and signal["detail"] != event["summary"]:
+            found = colored.setdefault(signal["label"], {"colors": {}, "references": {}})
+            found["colors"][signal["color"]] = True
+            if signal.get("reference"):
+                found["references"][signal["reference"]] = True
+    colors = "".join(f"（{'同じ検査のほかの色' if label == event['label'] else label}: {'・'.join(found['colors'])}"
+                     + (f"。{'・'.join(found['references'])} と照合" if found["references"] else "") + "）"
+                     for label, found in colored.items())
+    checks = sorted({s["label"] for s in event["signals"] if not (remarks and s["check"] == "vlm")} - {event["label"]} - set(colored))
+    detail = (f"{event['label']}: {event['summary']}" + colors
+              + (f"（ほかの信号: {'・'.join(checks)}）" if checks else "") + "".join(f"（VLM の指摘: {remark}）" for remark in remarks))
+    if event.get("cues"):                  # 演出の時刻と重なる（出来事は消さない。同じ時の崩れもありうる）
+        detail += f"（演出の時刻と重なる: {cues.text(event['cues'])}）"
+    if event.get("cue_context"):
+        detail += f"（未説明の信号: {_unexplained(event)}）"
+    return (f"| {event['id']} | {_frames_text(event['frames'])} | {_seconds_text(event['t'])} | {kind} | {_cell(detail)} | "
+            f"{EVIDENCE[event['evidence']]} | {_cell(_where(event))} | {_evidence_links(event, all_frames=True)} |")
+
+
+def _md_clips_and_events(report):
+    lines = ["", "## 検査の範囲", "",
+             "| クリップ | 見た範囲 | 連続性 | 動作 | 形状 | 衣装 | その他 | 設定画との重なり（中央値・最小） | 見ていない検査 |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for clip in report["clips"]:
         counts = clip["by_category"]
         ref = clip.get("reference") or {}
@@ -361,53 +337,12 @@ def markdown(report, plan):
             lines.append("見つけた所はありません（見た検査の範囲で）。")
             continue
         lines += ["| ID | コマ | 秒 | 分類 | 内容 | 根拠 | 直す場所 | 証拠 |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
-        for event in events:
-            others = [CATEGORY_LABELS[c] for c in event["categories"] if c != event["category"]]
-            kind = CATEGORY_LABELS[event["category"]] + (f"（ほかに {'・'.join(others)}）" if others else "")
-            remarks = list(dict.fromkeys(s["detail"] for s in event["signals"] if s["check"] == "vlm" and s["detail"] != event["summary"]))
-            colored = {}                     # 色を書く信号（設定画の色の欠け・設定画に無い色）は、ほかの信号でも色と比べた設定画を出す
-            for signal in event["signals"]:
-                if signal.get("color") and signal["detail"] != event["summary"]:
-                    found = colored.setdefault(signal["label"], {"colors": {}, "references": {}})
-                    found["colors"][signal["color"]] = True
-                    if signal.get("reference"):
-                        found["references"][signal["reference"]] = True
-            colors = "".join(f"（{'同じ検査のほかの色' if label == event['label'] else label}: {'・'.join(found['colors'])}"
-                             + (f"。{'・'.join(found['references'])} と照合" if found["references"] else "") + "）"
-                             for label, found in colored.items())
-            checks = sorted({s["label"] for s in event["signals"] if not (remarks and s["check"] == "vlm")} - {event["label"]} - set(colored))
-            detail = (f"{event['label']}: {event['summary']}" + colors
-                      + (f"（ほかの信号: {'・'.join(checks)}）" if checks else "") + "".join(f"（VLM の指摘: {remark}）" for remark in remarks))
-            if event.get("cues"):                  # 演出の時刻と重なる（出来事は消さない。同じ時の崩れもありうる）
-                detail += f"（演出の時刻と重なる: {cues.text(event['cues'])}）"
-            if event.get("cue_context"):
-                detail += f"（未説明の信号: {_unexplained(event)}）"
-            lines.append(f"| {event['id']} | {_frames_text(event['frames'])} | {_seconds_text(event['t'])} | {kind} | {_cell(detail)} | "
-                         f"{EVIDENCE[event['evidence']]} | {_cell(_where(event))} | {_evidence_links(event, all_frames=True)} |")
-    if report["unused"]:
-        lines += ["", "## 出力に出ない区間で見つけたもの", "",
-                  f"dance の spec では使っていない元のコマで {len(report['unused'])} 件見つけました（一覧は inspect_report.json の unused）。"]
-    lines += ["", "## 修正計画（提案。何も実行していません）", ""]
-    if not plan["segments"]:
-        lines.append("区間はありません。")
-    else:
-        lines += ["区間ごとに前後のコマ（anchors）と生成の素性（origin）を `fix_plan.json` に書きました。`mv inspect repair` に渡すと、使う手当てを見てから、部分だけ直した写しを作れます（docs/inspect.md）。", "",
-                  "| 区間 | クリップ | 生成し直す元のコマ | 前後のコマ | 出来事 | 手当ての候補 |", "| --- | --- | --- | --- | --- | --- |"]
-        for segment in plan["segments"]:
-            anchors = "・".join(f"{side} {segment['anchors'][side]['frame']}" for side in ("before", "after") if segment["anchors"][side]) or "—"
-            actions = "・".join(a["kind"] for a in segment["actions"])
-            lines.append(f"| {segment['id']} | {segment['clip']} | {_frames_text(segment['source_frames'])} | {anchors} | "
-                         f"{'・'.join(segment['events'])} | {actions} |")
-    if report["skipped"]:
-        lines += ["", "## 見ていない検査（未実施は合格ではありません）", ""]
-        lines += [f"- {s['clip']}: {SKIP_LABELS.get(s['check'], s['check'])} — {s['reason']}" for s in report["skipped"]]
-    missing = report.get("extras", {}).get("not_run", [])
-    if missing:
-        lines += ["", f"任意の検査のうち、設定の `extras` に無い {'・'.join(SKIP_LABELS[name] for name in missing)} は動かしていません。"]
-    if report.get("notes"):
-        lines += ["", "## 注意", ""] + [f"- {note}" for note in report["notes"]]
-    vlm = report["vlm"]
-    lines += ["", "## VLM", "", f"- 状態: {vlm['status']}"]
+        lines.extend(_md_event_row(event) for event in events)
+    return lines
+
+
+def _md_vlm_section(vlm):
+    lines = ["", "## VLM", "", f"- 状態: {vlm['status']}"]
     if vlm.get("coverage"):
         coverage = vlm["coverage"]
         lines.append(f"- 選択コマの確認状況: 依頼 {coverage['requested']}・確認 {coverage['reviewed']}・未確認 {coverage['unreviewed']}"
@@ -432,17 +367,100 @@ def markdown(report, plan):
                      f"・キャッシュの読み出し {usage.get('cache_read_input_tokens', 0):,}・出力 {usage.get('output_tokens', 0):,}"
                      "（料金はモデルの料金表で計算する）")
     lines += [f"- 注意: {w}" for w in vlm.get("warnings", [])]
-    if report["references"]:
-        lines += ["", "## 設定画", "",
-                  "色を取った画素は `references/` の画像で確かめてください（左が切り出した設定画、右が色を取った画素。市松模様は背景として除いた所）。"
-                  "設定画が複数なら、欠けと余りはコマごとにいちばんよく説明する 1 枚と比べます。", ""]
-        for ref in report["references"]:
-            colors = "・".join(f"{c['hex']}（{c['share']:.0%}）" for c in ref["colors"])
-            note = "（縁の色から切り抜いた推定）" if ref["estimated"] else ""
-            image = f"・`{ref['cutout']}`" if ref.get("cutout") else ""
-            lines.append(f"- {ref['label']}{note}{image}: 人物として使った画素 {ref['foreground_share']:.0%}。主な色 {colors}")
-        for clip in report["clips"]:
-            if (clip.get("extras") or {}).get("reference_shape"):
-                from .reference_shape import text as shape_text
-                lines.append(f"- {clip['id']} の形: {shape_text(clip['extras']['reference_shape'])}")
+    return lines
+
+
+def _md_references_section(report):
+    if not report["references"]:
+        return []
+    lines = ["", "## 設定画", "",
+             "色を取った画素は `references/` の画像で確かめてください（左が切り出した設定画、右が色を取った画素。市松模様は背景として除いた所）。"
+             "設定画が複数なら、欠けと余りはコマごとにいちばんよく説明する 1 枚と比べます。", ""]
+    for ref in report["references"]:
+        colors = "・".join(f"{c['hex']}（{c['share']:.0%}）" for c in ref["colors"])
+        note = "（縁の色から切り抜いた推定）" if ref["estimated"] else ""
+        image = f"・`{ref['cutout']}`" if ref.get("cutout") else ""
+        lines.append(f"- {ref['label']}{note}{image}: 人物として使った画素 {ref['foreground_share']:.0%}。主な色 {colors}")
+    for clip in report["clips"]:
+        if (clip.get("extras") or {}).get("reference_shape"):
+            from .reference_shape import text as shape_text
+            lines.append(f"- {clip['id']} の形: {shape_text(clip['extras']['reference_shape'])}")
+    return lines
+
+
+def markdown(report, plan):
+    lines = [f"# 生成動画の検品: {OVERALL[report['overall']]}（要確認 {report['summary']['events']} 件）", "",
+             f"- 設定: `{report['config']}`（sha256 {report['config_sha256'][:12]}…）",
+             *([f"- 実行: `{report['run']['id']}`（{report['run']['started_at']} 〜 {report['run']['finished_at']}。入力の sha256 は "
+                "`inspect_report.json` の `run.inputs`、実行ごとの記録は `inspect_runs.json`）"] if report.get("run") else []),
+             "- **検出が無いことは合格ではありません。** 異常かどうか・採否は人が見て決めます（数値は動画から測った値、VLM の指摘は推定）。",
+             "- しきい値はどれも仮の値です（`docs/inspect.md`）。コマ番号は 0 始まりで、表の範囲は終わりのコマを含みます。",
+             *([f"- **演出の時刻**（`cues`）と重なる出来事 {report['summary']['cues']['events_with_cue']} 件・重ならない出来事 "
+                f"{report['summary']['cues']['events_without_cue']} 件"
+                + (f"・演出の時刻を渡していないクリップの出来事 {report['summary']['cues']['events_unchecked']} 件"
+                   if report['summary']['cues']['events_unchecked'] else "")
+                + "。演出との重なりだけで異常は除外しません。未説明の信号を含む出来事を先に見てください。"]
+               if report["summary"].get("cues") else []),
+             ""]
+    if "comparison" in report:
+        delta = report["comparison"]
+        lines += [f"## {comparison_text(delta)}", "",
+                  "同じクリップの同じコマ範囲で信号等を比較。区間がずれると別件です。今回未検出でも解消したとは限りません。", ""]
+        added, changed = set(delta["added"]), {pair["current"] for pair in delta["changed"]}
+        for event in report["events"]:
+            if event["id"] in added or event["id"] in changed:
+                kind = "追加" if event["id"] in added else "変更"
+                lines.append(f"- {kind} {event['id']}（{_frames_text(event['frames'])}）{_evidence_links(event)}")
+        lines.append("")
+    first = review_first(report["events"], thresholds=report.get("thresholds"))
+    missing = sum(e.get("cue_context", {}).get("status") != "expected" for e in report["events"])
+    lines += ["## 先に見る出来事", "", f"未説明の信号を含む {missing} 件のうち {len(first)} 件（最大 {REVIEW_FIRST_LIMIT} 件）。"
+              "既存信号の閾値比（止まりは保持コマ数÷検出下限、設定画の色の欠けは欠落度）が大きい順の閲覧用一覧で、異常の確定や品質評価ではありません。"
+              "全件は下の時刻順の表に残します。", ""]
+    if first:
+        lines += ["| ID | クリップ | コマ | 未説明の信号 | 内容 | 証拠 |", "| --- | --- | --- | --- | --- | --- |"]
+        lines.extend(
+            f"| {event['id']} | {event['clip']} | {_frames_text(event['frames'])} | {_unexplained(event)} | "
+            f"{_cell(event['summary'])} | {_evidence_links(event)} |"
+            for event in first
+        )
+    else:
+        lines.append("該当する出来事はありません。演出と整合する候補も下の全件表で要確認のままです。")
+    lines += _cued_section(report)
+    if any(e.get("evidence_frames") for e in report["events"]):
+        lines += ["", "証拠の crop は元解像度から余白つきで切り出し、長辺1280以下に縮小しています（小さい領域は拡大しません）。"
+                  "全画面は長辺640以下。元の箱・画素数・縮小率・sha256 は JSON の `evidence_frames` にあります。"]
+    if report.get("manual_sheets"):
+        lines += ["", "## 未実施の検査を目視する", "",
+                  "出来事が0件でも、見ていない検査があります。各クリップの検査区間を6等分したコマと動きの大きい最大2コマを並べました。"
+                  "シートのSは等分、Mは動きの山。秒と元動画は隣のJSONで確認できます。"
+                  "抜き出したコマの閲覧用で、区間全体の確認や検出性能を保証しません。", "",
+                  "| クリップ | 未実施の検査 | コマ数 | 目視シート | コマと出所の記録 |", "| --- | --- | --- | --- | --- |"]
+        for item in report["manual_sheets"]:
+            skipped = "・".join(SKIP_LABELS.get(check, check) for check in item["skipped"])
+            lines.append(f"| {item['clip']} | {skipped} | {item['frames']} | [開く]({item['path']}) | [JSON]({item['record']}) |")
+    lines += _md_clips_and_events(report)
+    if report["unused"]:
+        lines += ["", "## 出力に出ない区間で見つけたもの", "",
+                  f"dance の spec では使っていない元のコマで {len(report['unused'])} 件見つけました（一覧は inspect_report.json の unused）。"]
+    lines += ["", "## 修正計画（提案。何も実行していません）", ""]
+    if not plan["segments"]:
+        lines.append("区間はありません。")
+    else:
+        lines += ["区間ごとに前後のコマ（anchors）と生成の素性（origin）を `fix_plan.json` に書きました。`mv inspect repair` に渡すと、使う手当てを見てから、部分だけ直した写しを作れます（docs/inspect.md）。", "",
+                  "| 区間 | クリップ | 生成し直す元のコマ | 前後のコマ | 出来事 | 手当ての候補 |", "| --- | --- | --- | --- | --- | --- |"]
+        for segment in plan["segments"]:
+            anchors = "・".join(f"{side} {segment['anchors'][side]['frame']}" for side in ("before", "after") if segment["anchors"][side]) or "—"
+            actions = "・".join(a["kind"] for a in segment["actions"])
+            lines.append(f"| {segment['id']} | {segment['clip']} | {_frames_text(segment['source_frames'])} | {anchors} | "
+                         f"{'・'.join(segment['events'])} | {actions} |")
+    if report["skipped"]:
+        lines += ["", "## 見ていない検査（未実施は合格ではありません）", ""]
+        lines += [f"- {s['clip']}: {SKIP_LABELS.get(s['check'], s['check'])} — {s['reason']}" for s in report["skipped"]]
+    if missing_extras := report.get("extras", {}).get("not_run", []):
+        lines += ["", f"任意の検査のうち、設定の `extras` に無い {'・'.join(SKIP_LABELS[name] for name in missing_extras)} は動かしていません。"]
+    if report.get("notes"):
+        lines += ["", "## 注意", ""] + [f"- {note}" for note in report["notes"]]
+    lines += _md_vlm_section(report["vlm"])
+    lines += _md_references_section(report)
     return "\n".join(lines) + "\n"
