@@ -79,6 +79,8 @@ def _apply_github(path: str, result: dict[str, bool]) -> bool:
 def _apply_tools(path: str, result: dict[str, bool]) -> bool:
     if path.startswith("tools/terpsichore/"):
         _enable(result, "python", "python_terpsichore", "blender_vrm", "blender_terpsichore", "blender_daedalus")
+        if path == "tools/terpsichore/src/terpsichore/comparison.html":
+            _enable(result, "node", "render_smoke")
         if path.startswith("tools/terpsichore/src/") or path in {"tools/terpsichore/pyproject.toml", "tools/terpsichore/LICENSE"}:
             _enable(result, "distribution")
         if path in {"tools/terpsichore/pyproject.toml", "tools/terpsichore/uv.lock"}:
@@ -127,6 +129,8 @@ def _apply_src_and_assets(path: str, result: dict[str, bool]) -> bool:
         _enable(result, "python", "python_core_smokes", "python_desktop")
         if path.startswith(("examples/fx_mv/", "examples/lyric-motion/", "examples/story/")):
             _enable(result, "distribution")
+        if path.startswith("examples/lyric-motion/"):
+            _enable(result, "node", "render_smoke")
         if path.startswith("examples/workflow/"):
             _enable(result, "render_smoke")
         return True
@@ -145,6 +149,8 @@ def _apply_tests_docs_node(path: str, result: dict[str, bool]) -> bool:
         return True
     if path in NODE_FILES or path.startswith("renderer/") or path.startswith("tests/ui/"):
         _enable(result, "node", "render_smoke")
+        if path.endswith(".py"):
+            _enable(result, "python")
         return True
     if path.startswith("tests/"):
         _enable(result, "python", "python_desktop")
@@ -169,6 +175,8 @@ def classify(paths: list[str]) -> dict[str, bool]:
         )
         if not matched:
             return all_flags(True)
+        if path.endswith(".html"):
+            _enable(result, "node")
     return result
 
 

@@ -77,6 +77,20 @@ def test_ci_scope_isolates_terpsichore_daedalus_model3d_and_node():
     assert ui["node"] is True and ui["render_smoke"] is True
     assert ui["python"] is False and ui["distribution"] is False and ui["blender_vrm"] is False
 
+    comparison_html = scope_for("tools/terpsichore/src/terpsichore/comparison.html")
+    assert comparison_html["node"] is True and comparison_html["render_smoke"] is True
+    assert comparison_html["python_terpsichore"] is True and comparison_html["distribution"] is True
+
+    # tests/ui/scripts.test.mjs checks every tracked *.html page across the repo.
+    for html in ("Windows-Help.html", "tools/preview/compare.html", "tools/daedalus/src/daedalus/viewer/viewer.html"):
+        assert scope_for(html)["node"] is True, html
+
+    lyric_fixture = scope_for("examples/lyric-motion/timing.json")
+    assert lyric_fixture["node"] is True and lyric_fixture["render_smoke"] is True and lyric_fixture["distribution"] is True
+
+    e2e_py = scope_for("tests/ui/e2e/fixture.py")
+    assert e2e_py["python"] is True and e2e_py["node"] is True and e2e_py["render_smoke"] is True
+
 
 def test_ci_scope_fails_open_on_push_unknown_and_shared_files():
     assert all(scope_for(event="push").values())
