@@ -117,6 +117,29 @@ def test_only_frames_using_the_changed_input_are_rebuilt(character, tmp_path, ch
     assert contract.hashes(new) == contract.hashes(whole)
 
 
+def test_poses_with_the_same_numbers_but_different_memory_order_are_redrawn(character, tmp_path):
+    # Some NumPy builds sum the three terms of each rotation differently for
+    # C and Fortran arrays. At this Z16 boundary that can affect five pixels.
+    from scipy.spatial.transform import Rotation
+
+    contract.write(
+        character, dict(contract.read(character), depth_range_m=[0.0332708315340147, 0.14927083153401471])
+    )
+    np.savez(tmp_path / "take/acting.npz", weights=[[1.0, 0.0], [1.0, 0.0]])
+    matrix = np.eye(4)
+    matrix[:3, :3] = Rotation.from_rotvec([0.447, 0.1921, 0.335]).as_matrix()
+    poses = np.tile(matrix, (2, 3, 1, 1))
+    path = tmp_path / "take/poses.npz"
+    np.savez(path, matrices=poses, fps=[24, 1])
+    old, new, whole = [tmp_path / n for n in ("old", "reuse", "whole")]
+    build(character, old)
+    np.savez(path, matrices=np.asfortranarray(poses), fps=[24, 1])
+    build(character, whole)
+    assert build(character, new, old)["reused"] == 0
+    assert contract.hashes(new) == contract.hashes(whole)
+    assert build(character, tmp_path / "same", new)["reused"] == 2
+
+
 def test_only_prior_render_may_be_used_and_reference_cannot_be_overwritten(character, tmp_path):
     old = tmp_path / "old"
     build(character, old)

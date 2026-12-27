@@ -224,7 +224,8 @@ def sample(design):
     return dict(
         schema_version=np.array(STATIC),
         mu=mu,
-        rgb=rgba[:, :3],
+        # Match the layout of the separately saved RGB array when baking inline.
+        rgb=rgba[:, :3].copy(),
         opacity=opacity,
         normals=normal,
         tangent=tangent,

@@ -18,7 +18,12 @@ def _arrays(items):
     """Separate names, dtypes, shapes and bytes. Do not concatenate a whole baked character."""
     h = hashlib.sha256()
     for name, a in sorted(items.items()):
-        h.update(canonical([name, a.dtype.str, a.shape]).encode())
+        # Array order can change the reduction used by einsum, including
+        # which side of a Z16 rounding boundary a transformed point lands on.
+        # A row of morph weights is read one scalar at a time. Its stride
+        # can vary between inline and file inputs without affecting the math.
+        strides = a.strides if a.ndim > 1 and a.size else ()
+        h.update(canonical([name, a.dtype.str, a.shape, strides]).encode())
         h.update(b"\n")
         if a.size:
             h.update(memoryview(np.ascontiguousarray(a)).cast("B"))
