@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .contract import number, read, vector
+from .contract import number, read, shot_id, vector
 
 TILE = 8
 SUPPORT = 4.0  # Mahalanobis radii
@@ -27,6 +27,7 @@ class Camera:
     lens_mm: float | None
     source_frame: float | None = None
     sensor_height_mm: float | None = None
+    shot_id: int | str | None = None
 
     @property
     def seconds(self):
@@ -55,6 +56,7 @@ def _camera(row, size, fps, sensor_height):
         number(row["lens_mm"], "lens_mm", positive=True) if "lens_mm" in row else None,
         number(row.get("f", row["T"]), "camera f"),
         sensor_height,
+        shot_id(row),
     )
 
 

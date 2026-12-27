@@ -57,6 +57,12 @@ def exposure(data, shots, index, source, stage):
         return None
     current = shots[index]
     before, after = shots[max(0, index - 1)], shots[min(len(shots) - 1, index + 1)]
+    if before.shot_id != current.shot_id:
+        before = current
+    if after.shot_id != current.shot_id:
+        after = current
+    if before.T == after.T:
+        return None
 
     def centers(camera):
         return stage.mu if camera.T == current.T else source.at(camera.T).mu

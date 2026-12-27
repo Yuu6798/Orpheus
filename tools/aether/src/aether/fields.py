@@ -1,5 +1,7 @@
 """Analytic world-space FX. Frame time and point index are the only animation inputs."""
 
+from bisect import bisect_left
+
 import numpy as np
 
 from .contract import keys, number, vector
@@ -49,9 +51,15 @@ def _trail(i, time, speed, radius, height, sigma, duration, shots, camera):
     times = time - u * duration
     phi = 5.0 * times * speed
     points = np.column_stack([radius * np.cos(phi), radius * np.sin(phi), height * 0.5 * np.sin(0.62 * phi)])
-    # Sample the dancer's path at the emission time, so a moving character leaves its trail behind.
-    history = np.array([c.dancer for c in shots])
-    clock = [c.seconds for c in shots]
+    # Interpolate within this run only. Earlier uses of the same ID after
+    # another cut are unrelated. np.interp clamps to the first dancer position.
+    index = bisect_left(shots, camera.T, key=lambda c: c.T)
+    start = index
+    while start and shots[start - 1].shot_id == camera.shot_id:
+        start -= 1
+    segment = shots[start : index + 1]
+    history = np.array([c.dancer for c in segment])
+    clock = [c.seconds for c in segment]
     points += np.column_stack([np.interp(times, clock, x) for x in history.T]) - camera.dancer
     step = np.gradient(points, axis=0) if len(i) > 1 else np.zeros_like(points)
     cov = (sigma * (1 - 0.6 * u))[:, None, None] ** 2 * np.eye(3) + 0.55 * _outer(step)
