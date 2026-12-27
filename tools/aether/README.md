@@ -1,6 +1,6 @@
 # Aether
 
-Orpheus 用の CPU ガウシアン描画ツール（試作版、Apache-2.0）。Python 3.13 と uv 0.13.5 以上を使います。
+Orpheus 用の CPU ガウシアン描画ツール（試作版、PolyForm Strict License 1.0.0）。Python 3.13 と uv 0.13.5 以上を使います。
 本体・人物の制作ツールとは別の環境で動作します。受け渡しはファイルだけです。
 
 ## まず両方式を試す

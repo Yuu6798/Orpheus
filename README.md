@@ -1,7 +1,7 @@
 # Orpheus / オルフェウス
 
 [![CI](https://github.com/Yuu6798/Orpheus/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuu6798/Orpheus/actions/workflows/ci.yml)
-[![License Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![PolyForm Strict License 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-blue.svg)](LICENSE)
 
 **曲・歌詞・1 枚の絵から、手元のパソコンでミュージックビデオ（MP4）を作れます。**
 標準の試写と書き出しは端末内で完結します。未公開の音源・歌詞・イラストをクラウドや生成 AI に自動送信しません。
@@ -377,4 +377,4 @@ uv run --no-sync orpheus validate
 
 ## ライセンス
 
-このリポジトリのコードと資料は [Apache License 2.0](LICENSE) です。外部ツール・モデル・素材にはそれぞれの[利用条件](docs/dependencies.md)が適用されます。
+このリポジトリのコードと資料は [PolyForm Strict License 1.0.0](LICENSE) です。外部ツール・モデル・素材にはそれぞれの[利用条件](docs/dependencies.md)が適用されます。

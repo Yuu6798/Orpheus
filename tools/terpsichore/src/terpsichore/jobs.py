@@ -287,7 +287,7 @@ def recipe(job: Job, path: Path, audio=None):
         "config": {
             "tool": "terpsichore",
             "version": __version__,
-            "license": "Apache-2.0",
+            "license": "LicenseRef-PolyForm-Strict-1.0.0",
             "environment": version(),
             "argv": [
                 str(Path(sys.executable).absolute()),

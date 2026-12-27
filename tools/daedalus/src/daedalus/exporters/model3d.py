@@ -97,7 +97,13 @@ def recipe(spec, out):
         "{work}",
         design.context(),
     ]
-    config = dict(tool="daedalus", license="Apache-2.0", version=__version__, environment=environment(), argv=argv)
+    config = dict(
+        tool="daedalus",
+        license="LicenseRef-PolyForm-Strict-1.0.0",
+        version=__version__,
+        environment=environment(),
+        argv=argv,
+    )
     steps = [
         dict(
             id="character",
