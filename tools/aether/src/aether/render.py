@@ -14,10 +14,10 @@ from .stage_io import StageSource
 from .viewer.builder import build_viewer
 
 
-def _scene(data, static, track, camera, shots, stage):
+def _scene(data, static, track, camera, shots, stage, *, backend="numpy"):
     """Keep the deformed surface and its derivatives out of the rasterizer's working set."""
     light = probe(stage, camera, data.get("light_probe_radius_m", 3))
-    surface = deform(static, *track.at(camera.T))
+    surface = deform(static, *track.at(camera.T), backend=backend)
     char = illuminate(static, surface, camera, light, data.get("character_light"))
     effects = [
         field(config, camera, shots, static=static, positions=surface.mu) for config in data.get("fields", [])
@@ -25,7 +25,7 @@ def _scene(data, static, track, camera, shots, stage):
     return Gaussians.join(char, *effects, stage.cloud(camera)), surface.collapsed
 
 
-def render(design, folder, *, previous=None):
+def render(design, folder, *, previous=None, backend="numpy"):
     data = design.data
     static = load_npz(design.files[data["splats_static"]]) if "splats_static" in data else sample(design)
     track = motion(design, static)
@@ -37,7 +37,7 @@ def render(design, folder, *, previous=None):
         raise ValueError("render needs contiguous camera frames for dance finish")
     track.at(shots[-1].T)
     source = StageSource(design)
-    inputs = FrameInputs(data, static, shots)
+    inputs = FrameInputs(data, static, shots, backend)
     rows, beauty = [], []
     for camera in shots:
         stage = source.at(camera.T)
@@ -47,9 +47,9 @@ def render(design, folder, *, previous=None):
             beauty.append({k: hit[k] for k in ("T", "f", "file", "sha256", "bytes")})
             del stage
             continue
-        scene, collapsed = _scene(data, static, track, camera, shots, stage)
+        scene, collapsed = _scene(data, static, track, camera, shots, stage, backend=backend)
         del stage
-        rgb, depth = rasterize(scene, camera, **options(data))
+        rgb, depth = rasterize(scene, camera, backend=backend, **options(data))
         row = save_frame(folder, "frames_beauty", camera, rgb)
         beauty.append(row)
         z = save_frame(folder, "frames_depth", camera, depth)
@@ -75,6 +75,7 @@ def render(design, folder, *, previous=None):
         resolution=first.size,
         fps=first.fps,
         character_splats=len(static["mu"]),
+        backend=backend,
         morph_source=track.source,
         fields=[cfg["kind"] for cfg in data.get("fields", [])],
     )

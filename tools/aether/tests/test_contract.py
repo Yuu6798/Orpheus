@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,9 +102,17 @@ def test_snapshots_independent_and_existing_output_preserved(spec, tmp_path):
     assert (ref / "test.bin").read_bytes() == b"stage bytes"
 
 
-def test_failed_snapshot_is_not_published(spec, tmp_path):
+@pytest.mark.parametrize("change", ["snapshot", "extra", "removed", "original"])
+def test_failed_snapshot_is_not_published(spec, tmp_path, change):
     def bad(command, design, folder):
-        design.files["部屋.ply"].write_bytes(b"modified")
+        if change == "original":
+            (tmp_path / "部屋.ply").write_bytes(b"new input")
+        elif change == "extra":
+            (folder / "source" / "unexpected").write_bytes(b"added")
+        elif change == "removed":
+            design.files["部屋.ply"].unlink()
+        else:
+            design.files["部屋.ply"].write_bytes(b"modified")
         return {}
 
     with pytest.raises(ValueError, match="changed"):
@@ -122,6 +131,18 @@ def test_bad_json(spec, raw):
     spec.write_text(raw, encoding="utf-8")
     with pytest.raises(ValueError):
         contract.Design.load(spec, "stage")
+
+
+def test_missing_optional_backend_does_not_affect_default_and_cannot_publish(
+    character, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setitem(sys.modules, "numba", None)
+    assert cli.main(["render", str(character), str(tmp_path / "base")]) == 0
+    assert contract.read(tmp_path / "base/render.json")["backend"] == "numpy"
+    target = tmp_path / "fast"
+    assert cli.main(["render", str(character), str(target), "--backend", "numba"]) == 2
+    assert "--extra fast" in capsys.readouterr().err
+    assert not target.exists()
 
 
 def test_independence_and_commands():

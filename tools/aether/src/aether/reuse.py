@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .contract import canonical, digest, engine, environment, read, verify
+from .contract import backend_info, canonical, digest, engine, environment, read, verify
 
 
 def _key(value):
@@ -37,7 +37,7 @@ def _camera(camera):
 class FrameInputs:
     """Resolve files before hashing. A change to one row must not evict an entire clip."""
 
-    def __init__(self, data, static, shots):
+    def __init__(self, data, static, shots, backend):
         # These are consumed by the loaders. Hash their resolved values below.
         resolved = {"take", "bake", "splats_static", "morph_weights", "stage", "transform", "cameras"}
         settings = {k: v for k, v in data.items() if k not in resolved}
@@ -46,6 +46,7 @@ class FrameInputs:
             dict(
                 code=engine(),
                 environment=environment(),
+                backend=backend_info(backend),
                 settings=settings,
                 static=_arrays(static),
                 history=[_camera(c) for c in shots] if trail else None,

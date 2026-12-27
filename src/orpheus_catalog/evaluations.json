@@ -9371,6 +9371,33 @@
         "全ての動作でのめり込み解消や編集範囲の上限"
       ],
       "source": "docs/evaluations.md の「急な歩き出しの手前で髪と布の揺れを直す」"
+    },
+    {
+      "id": "eval.aether.numba.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "同じ画素と16bit深度を保ち、任意の高速版で人物の変形とタイル合成をどれだけ速くできるか",
+      "targets": ["aether.render"],
+      "design": "非公開の実キャラクター1体と合成の室内、効果の計2,923,795粒を1920×1080で描画。Ryzen AI 7 445でNumPy版（without）と6スレッドのNumba版（with）を1・45コマ目で交互に各3回実行。変形からPNG保存までの経過秒を比較した。",
+      "results": [
+        {"metric": "frame_1080_s", "label": "実キャラクターの1コマ、各6回", "unit": "seconds", "stat": "median", "with": 5.304406, "without": 21.761063, "ratio": 0.243757},
+        {"metric": "frame1_s", "label": "1コマ目、各3回", "unit": "seconds", "stat": "median", "with": 5.410593, "without": 17.867253, "ratio": 0.302822},
+        {"metric": "frame45_s", "label": "45コマ目、各3回", "unit": "seconds", "stat": "median", "with": 5.198219, "without": 25.515962, "ratio": 0.203724},
+        {"metric": "cli_cache_s", "label": "機械語のキャッシュありで1コマ目だけを別プロセスで描画", "unit": "seconds", "stat": "single", "with": 13.66, "without": 27.57, "ratio": 0.495466},
+        {"metric": "cli_cold_s", "label": "機械語のキャッシュを空にして1コマ目だけを別プロセスで描画", "unit": "seconds", "stat": "single", "with": 25.13, "without": 32.68, "ratio": 0.768972},
+        {"metric": "pixel_differences", "label": "高速版とNumPy版で色または16bit深度が異なった画素", "unit": "pixels", "stat": "single", "value": 0}
+      ],
+      "headline": "実キャラクターの 1 コマの中央値は 21.76 秒から 5.30 秒になり、色と深度が一致した。初回コンパイルを含む単発実行では 32.68 秒から 25.13 秒だった。",
+      "limitations": [
+        "同じWindows PCで他の処理も動いていた。中央値は読込・初回コンパイル・動画化を除く。別プロセスの計測は各1回。",
+        "実キャラクター1体の2コマ。合成の室内と効果を使った。"
+      ],
+      "not_measured": [
+        "異なるCPU、OS、GPUでの速度と完全一致",
+        "全ての入力で単発起動が半分以下になるか"
+      ],
+      "source": "docs/evaluations.md の「実キャラクターの描画時間と高速版の色と深度を比べる」"
     }
   ]
 }

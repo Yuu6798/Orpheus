@@ -72,6 +72,17 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 部位名は実際の素材に合わせます。変形後の部位の重心を追う円の中で、手前の光粒の不透明度を下げるため、深度も変わる場合があります。
 人物側のハイライトは設計書直下の `"character_light": {"highlight_knee": 0.85}` で圧縮できます。背景と光粒の明るさは保たれます。
 
+### 高速版を使う
+
+通常は NumPy で描きます。人物の変形と粒子の重ね合わせに Numba を使う場合は、次のように実行します。
+
+```sh
+uv sync --locked --project tools/aether --extra fast
+uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.json projects/aether-fast --backend numba
+```
+
+初回はコンパイルの時間が掛かります。再生成は `render.json` と `manifest.json` に記録した実装を使います。高速版で凍結した出力の復元時も `uv sync` に `--extra fast` を付けてください。
+
 ### 姿勢などを直したコマだけ描き直す
 
 ```sh

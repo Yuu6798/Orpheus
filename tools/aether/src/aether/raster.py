@@ -362,7 +362,15 @@ def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None, order=None
 
 
 def rasterize(
-    cloud, camera, *, depth_range_m=(0.1, 100), tau_occ=0.5, lens=None, background_rgb=(0, 0, 0), transparent=False
+    cloud,
+    camera,
+    *,
+    depth_range_m=(0.1, 100),
+    tau_occ=0.5,
+    lens=None,
+    background_rgb=(0, 0, 0),
+    transparent=False,
+    backend="numpy",
 ):
     """RGB8 and near-white Z16. Uncovered pixels have the far code (zero)."""
     width, height = camera.size
@@ -381,7 +389,14 @@ def rasterize(
             peak = np.max(rgb, initial=1)
     depth = np.zeros((height, width), dtype=np.uint16)
     tile = np.indices((TILE, TILE)).transpose(1, 2, 0)[:, :, ::-1] + 0.5
-    for x, y, ids in _tiles(uv, cov, camera.size):
+    tiles = _tiles(uv, cov, camera.size)
+    if backend == "numba" and rgb.dtype == np.float64 and 0 < 1 - tau_occ < 1 and np.max(alpha, initial=0) <= 1:
+        from .fast import draw
+
+        tiles = draw(
+            uv, cov, inverse, alpha, rgb, z, order, cloud.guards, background_rgb, tau_occ, near, far, frame, depth
+        )
+    for x, y, ids in tiles:
         h, w = min(TILE, height - y), min(TILE, width - x)
         pixels = tile[:h, :w].reshape(-1, 2) + [x, y]
         masks = [(g, m) for g in cloud.guards if (m := g.mask(pixels)) is not None]
