@@ -51,6 +51,8 @@ def test_reuse_copies_both_images_and_regenerates_every_index(character, tmp_pat
     "changed, hits",
     [
         ("camera", 1),
+        ("shot", 1),
+        ("trail_cut", 0),
         ("trail", 0),
         ("acting", 1),
         ("morph", 1),
@@ -67,17 +69,20 @@ def test_reuse_copies_both_images_and_regenerates_every_index(character, tmp_pat
 def test_only_frames_using_the_changed_input_are_rebuilt(character, tmp_path, changed, hits):
     old, new, whole = [tmp_path / n for n in ("old", "reuse", "whole")]
     data = contract.read(character)
-    if changed == "trail":
+    if changed in ("trail", "trail_cut"):
         data["fields"] = [dict(kind="ribbon_trail", count=3)]
     if changed == "background":
         shutil.copyfile(tmp_path / "bg.npz", tmp_path / "bg2.npz")
         data["stage"] = dict(frames=[dict(T=1, file="bg.npz"), dict(T=2, file="bg2.npz")])
     contract.write(character, data)
     build(character, old)
-    if changed in ("camera", "trail"):
+    if changed in ("camera", "trail", "shot", "trail_cut"):
         file = tmp_path / "cameras.json"
         shots = contract.read(file)
-        shots["frames"][0]["dancer"][0] += 0.01
+        if changed in ("shot", "trail_cut"):
+            shots["frames"][0]["shot_id"] = "a"
+        else:
+            shots["frames"][0]["dancer"][0] += 0.01
         contract.write(file, shots)
     elif changed == "acting":
         np.savez(tmp_path / "take/acting.npz", morph_track=[[0.2, 0], [0, 0]])
@@ -185,7 +190,7 @@ def test_reuse_a_slice_from_a_moved_freeze(character, tmp_path):
     assert [row["T"] for row in contract.read(new / "frames.json")["frames"]] == [2]
 
 
-@pytest.mark.parametrize("change", ["pose", "acting", "camera", "zoom", "shift", "stage"])
+@pytest.mark.parametrize("change", ["pose", "acting", "camera", "zoom", "shift", "stage", "before_cut"])
 def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path, change):
     old, new, whole = [tmp_path / n for n in ("old", "reuse", "whole")]
     data = contract.read(character)
@@ -194,6 +199,9 @@ def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path,
     cameras = tmp_path / "cameras.json"
     shots = contract.read(cameras)
     shots["frames"] = [dict(shots["frames"][0], T=i) for i in range(1, 5)]
+    if change == "before_cut":
+        for row in shots["frames"]:
+            row["x_shot_id"] = int(row["T"] > 2)
     contract.write(cameras, shots)
     poses = tmp_path / "take/poses.npz"
     track = contract.load_npz(poses)
@@ -208,7 +216,7 @@ def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path,
         weights = np.zeros((4, 2))
         weights[1, 1] = 0.9
         np.savez(tmp_path / "take/acting.npz", morph_track=weights)
-    elif change in ("camera", "zoom", "shift"):
+    elif change in ("camera", "zoom", "shift", "before_cut"):
         shots = contract.read(cameras)
         edit = shots["frames"][1]
         if change == "zoom":
@@ -227,12 +235,13 @@ def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path,
         np.savez(stage, T=[1, 2, 3, 4], **arrays)
 
     build(character, whole)
-    assert build(character, new, old)["reused"] == 1
+    expected = [1, 2] if change == "before_cut" else [1, 2, 3]
+    assert build(character, new, old)["reused"] == 4 - len(expected)
     assert contract.hashes(new) == contract.hashes(whole)
     assert build(character, tmp_path / "all", new)["reused"] == 4
     before, after = [contract.read(p / "render.json")["samples"] for p in (old, new)]
     changed = [a["T"] for a, b in zip(before, after, strict=True) if a["input_sha256"] != b["input_sha256"]]
-    assert changed == [1, 2, 3]
+    assert changed == expected
     if change in ("zoom", "shift"):
         # T=1 and T=3 keep their own camera. Only the exposure can change these pixels.
         for i in (0, 2):

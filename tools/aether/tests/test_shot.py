@@ -42,6 +42,15 @@ def test_compile_preserves_input_and_writes_a_portable_track(character, tmp_path
     assert a.read_bytes() == b.read_bytes()
 
 
+@pytest.mark.parametrize("identifier", [0, "entrance"])
+def test_shot_id_is_portable_on_each_row(character, tmp_path, identifier):
+    path = tmp_path / "portable.json"
+    assert cli.main(["shot", _spec(tmp_path, shot_id=identifier), str(path)]) == 0
+    rows = contract.read(path)["frames"]
+    assert all(r["x_shot_id"] == identifier and "shot_id" not in r for r in rows)
+    assert [c.shot_id for c in cameras(path)] == [identifier, identifier]
+
+
 @pytest.mark.parametrize("framing", FRAMINGS)
 @pytest.mark.parametrize("pitch", [-21, 0, 26])
 def test_asymmetric_margins_match_world_vertical_axis(character, tmp_path, framing, pitch):
@@ -93,6 +102,8 @@ def test_time_curve_and_pose_limit(character, tmp_path, ease, alpha):
     "override",
     [
         dict(accepted=True),
+        dict(shot_id=False),
+        dict(shot_id=None),
         dict(take="../take"),
         dict(unknown=1),
         dict(ease="typo"),

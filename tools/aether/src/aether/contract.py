@@ -81,6 +81,18 @@ def number(value, label, *, lower=None, upper=None, positive=False):
     return float(value)
 
 
+def shot_id(row):
+    """The portable camera schema reserves x_ for extensions."""
+    if "shot_id" in row and "x_shot_id" in row:
+        raise ValueError("specify only one of shot_id and x_shot_id")
+    for name in ("shot_id", "x_shot_id"):
+        if name in row:
+            if type(row[name]) not in (int, str):
+                raise ValueError("shot_id must be an integer or a string")
+            return row[name]
+    return None
+
+
 def vector(values, length, label, **limits):
     if not isinstance(values, list) or len(values) != length:
         raise ValueError(f"{label} must have {length} entries")

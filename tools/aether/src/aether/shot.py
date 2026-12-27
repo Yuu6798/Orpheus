@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .contract import _file, canonical, keys, load_npz, number, read, relative
+from .contract import _file, canonical, keys, load_npz, number, read, relative, shot_id
 from .deform import load_poses
 from .lighting import unit
 from .skin import array
@@ -116,6 +116,7 @@ def _settings(doc):
             "duration_s",
             "frames",
             "sensor_width_mm",
+            "shot_id",
             "ease",
             "keys",
         ),
@@ -140,6 +141,7 @@ def compile_shot(spec, target):
     path = Path(spec).resolve(strict=True)
     doc = read(path)
     sensor_w = _settings(doc)
+    identifier = shot_id(doc)
     take = relative(doc["take"]).as_posix()
     model = load_npz(_file(path.parent, f"{take}/model.npz"))
     xyz = array(model, "vertices", (len(model["vertices"]), 3))
@@ -162,7 +164,10 @@ def compile_shot(spec, target):
     frames = []
     for i in range(count):
         params = _interpolate(times, values, i / max(1, count - 1), doc.get("ease", "smoothstep"))
-        frames.append(_camera(i + 1, params, size, sensor_w, dancer))
+        row = _camera(i + 1, params, size, sensor_w, dancer)
+        if identifier is not None:
+            row["x_shot_id"] = identifier
+        frames.append(row)
     # The external camera schema only permits extension fields with an x_ prefix.
     output = dict(
         schema_version="model3d-cameras/0.1",
