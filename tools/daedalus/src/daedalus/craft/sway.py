@@ -216,7 +216,9 @@ def _each(value, n, what):
 class Sway:
     """The chains of one character, what they keep away from, and the way to solve them. Lengths in drawing pixels."""
 
-    def __init__(self, frame, limits=None, *, rate=120, rounds=3, settle=1.0, laps=1, wind=(0.0, 0.0)):
+    def __init__(
+        self, frame, limits=None, *, rate=120, rounds=3, settle=1.0, laps=1, wind=(0.0, 0.0), lookahead=None
+    ):
         """
         rate    ticks per second, spread evenly over the frames. Where limbs swing fast inside cloth, 240
         rounds  how often the rules are gone through in one tick. Neither of the two makes cloth harder or softer
@@ -224,7 +226,13 @@ class Sway:
         laps    for a clip that loops: go through it this many times and keep the last
         wind    metres per second of air across and backwards, one pair or one for each frame. `motion.gait` adds
                 a share of the speed by itself. With your own motion on the spot, give about a third of it here
+        lookahead   optional dict(limit_mm=0.5, lead_s=1.0, warmup_s=3.0) for one-pass, non-looping clips
         """
+        self.lookahead = None
+        if lookahead is not None:
+            from ..physics.lookahead import Options
+
+            self.lookahead = Options.parse(lookahead, laps)
         self.frame, self.limits, self.rate, self.rounds = frame, limits, rate, rounds
         self.settle, self.laps, self.wind = settle, laps, wind
         self.chains, self.bones, self.links = {}, [], []
@@ -424,12 +432,18 @@ class Sway:
         """
         if not self.bones:
             raise ValueError("no chain was declared")
-        solver = Solver(self, skeleton, fps)
         turn, place = body_of(skeleton, base)
         n = len(turn)
         way = np.zeros((n, 1, 3)) if way is None else np.asarray(way, float)[:, None]
         place = place - way
         air = np.broadcast_to(np.asarray(self.wind, float) + air, (n, 2))
+        if self.lookahead is not None:
+            from ..physics.lookahead import solve
+
+            out, report = solve(self, skeleton, fps, turn, place, air, self.lookahead)
+            out[..., :3, 3] += way
+            return out, report
+        solver = Solver(self, skeleton, fps)
         solver.reset(turn[0], place[0])
         order = [None] * round(self.settle * fps[0] / fps[1]) + [*range(n)] * self.laps
         out, notes, before = np.empty((n, len(self.bones), 4, 4)), [], (turn[0], place[0])
@@ -701,10 +715,12 @@ class Solver:
         self.old = self.x.copy()
         self.root = root
 
-    def frame(self, before, now, air):
+    def frame(self, before, now, air, *, drive=None):
         """From one frame of the body to the next. air: metres per second across and backwards."""
         flow = np.asarray(air, float) * self.dt
         for s in range(1, self.ticks + 1):
+            if drive is not None:
+                drive(s)
             u = s / self.ticks
             turn = Q.slerp(before[0], now[0], np.full(len(now[0]), u)) if s < self.ticks else now[0]
             self.tick(turn, before[1] + (now[1] - before[1]) * u, *flow)

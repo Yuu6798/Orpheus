@@ -1535,6 +1535,21 @@
    ]
   },
   {
+   "name": "lookahead-audit",
+   "role": "report",
+   "summary": "髪と布の先読みで見つけた貫通位置、補正前後の深さと残った箇所",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/physics/lookahead.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "lyric-timing",
    "role": "data",
    "summary": "歌詞の時刻の中間形式",

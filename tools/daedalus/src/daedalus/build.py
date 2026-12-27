@@ -233,6 +233,8 @@ def construct(design, folder):
         write(folder / "swing.json", film.drivers)
         np.savez(folder / "swing.npz", **{f"chain_{i}": p for i, p in enumerate(points)})
     if report:
+        if audit := report.pop("lookahead", None):
+            write(folder / "lookahead_audit.json", audit)
         write(folder / "sway.json", dict(report, accepted=False))
     layers = layer_report(mesh, config.get("layer_checks", []), transforms)
     write(folder / "layers.json", layers)

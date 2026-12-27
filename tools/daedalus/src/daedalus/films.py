@@ -109,7 +109,8 @@ def solved(film, skeleton, chains, **ways):
     """The chains through a motion once, in another way than they were told. A loop closes: it starts with its end."""
     long, lead = film.led() if film.closes else (film, 0)
     chains = copy(chains)
-    vars(chains).update(ways, laps=1)
+    # Auxiliary viewer loops have their own lead-in and never overwrite the main clip's audit.
+    vars(chains).update(ways, laps=1, lookahead=None)
     swayed, _ = chains.run(skeleton, long.base, long.fps, long.air, long.way)
     return swayed[lead:]
 

@@ -9315,6 +9315,34 @@
         "踊りや歩きと組み合わせたとき"
       ],
       "source": "docs/evaluations.md の「一作目の頭をまばたきさせ、髪を揺らす」"
+    },
+    {
+      "id": "eval.daedalus.sway_lookahead.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "危険な区間の設定だけを変え、めり込みと再計算の範囲をどこまで減らせるか",
+      "targets": ["workflow.daedalus"],
+      "design": "例題の人形の毛糸の髪と衣装など計153本の骨、30 fps、12秒の合成動作。3倍速で歩き出す箇所を2つ置いた。240 Hz、助走3秒と本体1秒で区切り、めり込みを測る。設定変更の前（without）と後（with）を比較。元の動作から穏やかな1秒を変えた場合と、歩き出す1秒を止めた場合を別々に試した。",
+      "results": [
+        {"metric": "inside_mm", "label": "髪と衝突形状のめり込み", "unit": "mm", "stat": "max", "with": 0.181172, "without": 6.469027, "ratio": 0.028006},
+        {"metric": "quiet_edit", "label": "穏やかな1秒を変更して行列が変わったコマ", "unit": "frames", "stat": "single", "value": 119},
+        {"metric": "burst_edit", "label": "歩き出す1秒を変更して行列が変わったコマ", "unit": "frames", "stat": "single", "value": 174},
+        {"metric": "burst_inside", "label": "歩き出す1秒を変更し、再度補正したあとのめり込み", "unit": "mm", "stat": "max", "value": 0.411253},
+        {"metric": "outside_span", "label": "各区間の外で行列が変わったコマ", "unit": "frames", "stat": "single", "value": 0},
+        {"metric": "chunk_displacement", "label": "補正を切り、通し計算と比較した鎖の先端の位置差", "unit": "mm", "stat": "max", "value": 0.112778},
+        {"metric": "chunk_rms", "label": "同じ比較での位置差の二乗平均平方根", "unit": "mm", "stat": "rms", "value": 0.00314}
+      ],
+      "headline": "最大のめり込みが 6.469 mm から 0.181 mm に減った。1 秒の編集で変わった行列は穏やかな区間で 119 コマ、歩き出しで 174 コマ。各 4 秒、6 秒の範囲の外で一致した。",
+      "limitations": [
+        "比較した値は衝突形状に対する測定値で、布の面全体や見た目の採否を表さない。",
+        "有限の助走と通し計算には差が残る。編集の影響範囲は試した2種類の結果。"
+      ],
+      "not_measured": [
+        "ループや蓄積する物理への適用",
+        "全ての動作でのめり込み解消や編集範囲の上限"
+      ],
+      "source": "docs/evaluations.md の「急な歩き出しの手前で髪と布の揺れを直す」"
     }
   ]
 }
