@@ -277,7 +277,9 @@ test("points replaced by another tab are not safe to close until a file holds th
   const asks = () => page.run(`!window.dispatchEvent(new Event("beforeunload", {cancelable: true}))`);
   const replace = () => page.run(`(() => { const key = Object.keys(localStorage).find(k => k.includes("${"f".repeat(64)}"));
     window.dispatchEvent(new StorageEvent("storage", {key, oldValue: "x", newValue: JSON.stringify({version: 1, state: []})})); })()`);
-  await until(() => page.run(`document.querySelector("video").readyState >= 1 && !document.querySelector("#edit").hidden`), "比較の動画");
+  // The page shows #edit and starts its first seek at the same moment, and #hide ignores a click until that seek is done.
+  await until(() => page.run(`document.querySelector("video").readyState >= 1 && !document.querySelector("#edit").hidden
+    && !document.querySelector("video").seeking`), "比較の動画");
   await page.run(`(() => { document.querySelector("#edit").open = true; document.querySelector("#hide").click(); })()`);
   assert.equal(await asks(), false);
   await replace();
