@@ -126,7 +126,7 @@ uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.
   unknown にし、観測にしない。REA の JS/TS 意味解析と 6.8 系 Python code object の構造解析は区別する。3D 専用の provider は無く、
   この CLI は保存済みの解析結果を変換する入口であり、REA 本体の解析実行や制作工程の自動回復は行わない。
 - 2026-11-03 の再構成の実験一式（Blockbench の原本・再構成コード・REA の生出力）は**リポジトリに入れない**。Blockbench 由来の部分が
-  GPL-3.0-or-later で、このリポジトリの LICENSE（Apache-2.0、2026-11-06 に決定）での配布と両立しないため。JSCAD（MIT）の原本出力の合成部品だけをテストに取り込んだ。
+  GPL-3.0-or-later で、このリポジトリの LICENSE（PolyForm Strict License 1.0.0）での配布と両立しないため。JSCAD（MIT）の原本出力の合成部品だけをテストに取り込んだ。
 
 ## 何人も同じ場面に置く（`scene.gather`）
 
@@ -220,4 +220,4 @@ VRM Add-on で動かす。今ある Blender の工程は 4.5.15 で確かめた�
 前半で作った .blend を後半に渡せる。版を変える場合は、各工程の実行記録と下見で確認する。
 
 **ライセンス**: VRM Add-on 4.10.5 のライセンス表記は MIT と GPL-3.0-or-later の両方（`blender_manifest.toml`）。model3d は外の道具として
-Blender の中で呼ぶだけで、アドオンのコードは写さない（このリポジトリは Apache-2.0）。アドオン本体もリポジトリに入れない。
+Blender の中で呼ぶだけで、アドオンのコードは写さない（このリポジトリは PolyForm Strict License 1.0.0）。アドオン本体もリポジトリに入れない。

@@ -7,7 +7,7 @@ name = "orpheus-daedalus"
 version = "0.1.0"
 description = "Deterministic local character construction and inspection for Orpheus"
 readme = "README.md"
-license = "Apache-2.0"
+license = "LicenseRef-PolyForm-Strict-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
