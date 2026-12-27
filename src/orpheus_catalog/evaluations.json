@@ -9198,19 +9198,24 @@
       "results": [
         {"metric": "frame_540_s", "label": "960×540 の 1 コマ（同じ設定で 9 回）", "unit": "seconds", "stat": "median", "with": 23, "without": 62.76, "ratio": 0.366},
         {"metric": "frame_1080_s", "label": "1920×1080 の 1 コマ（同じ設定で 6 回）", "unit": "seconds", "stat": "median", "with": 65.29, "without": 147.18, "ratio": 0.444},
+        {"metric": "stage_540_s", "label": "背景だけを描くコマンドの秒 / コマ（960×540、3 コマずつ 3 回）", "unit": "seconds", "stat": "median", "with": 3.90, "without": 4.95, "ratio": 0.788},
+        {"metric": "stage_1080_s", "label": "背景だけを描くコマンドの秒 / コマ（1920×1080、2 コマずつ 3 回）", "unit": "seconds", "stat": "median", "with": 11.22, "without": 12.67, "ratio": 0.886},
         {"metric": "full_540_s", "label": "通常密度で元の設定の 60 コマ、読込と封印込み", "unit": "seconds", "stat": "single", "value": 1289.69},
-        {"metric": "lit_540_s", "label": "光を調整した 60 コマ、読込と封印込み", "unit": "seconds", "stat": "single", "value": 1479.02},
+        {"metric": "lit_540_s", "label": "光を調整した 60 コマ（近平面 10 cm）、読込と封印込み", "unit": "seconds", "stat": "single", "value": 1479.02},
+        {"metric": "mist_540_s", "label": "光を調整した 60 コマ（近平面 3 cm）、読込と封印込み", "unit": "seconds", "stat": "single", "value": 1262.92},
         {"metric": "preview_540_s", "label": "元の照明で試写した 60 コマ、読込と封印込み", "unit": "seconds", "stat": "single", "value": 1261.85},
         {"metric": "identical_png", "label": "通常密度で色と深度の PNG が同一だった枚数（60 コマ × 2 種）", "unit": "count", "stat": "total", "value": 120},
         {"metric": "near_limit_frames", "label": "室内でカメラを 60 cm 前に進め、深度が全面 65535 のコマ（4 コマ中）", "unit": "count", "stat": "total", "with": 0, "without": 4, "ratio": 0},
-        {"metric": "red_limit_pixels", "label": "4 コマ目の赤が 255 の画素（画面全体、光の調整込み）", "unit": "pixels", "stat": "single", "with": 35017, "without": 416767, "ratio": 0.084},
+        {"metric": "red_limit_pixels", "label": "4 コマ目の赤が 255 の画素（画面全体、光を調整し近平面 10 cm）", "unit": "pixels", "stat": "single", "with": 35017, "without": 416767, "ratio": 0.084},
+        {"metric": "mist_red_limit_pixels", "label": "4 コマ目の赤が 255 の画素（画面全体、光を調整し近平面 3 cm）", "unit": "pixels", "stat": "single", "with": 33967, "without": 416767, "ratio": 0.082},
+        {"metric": "extra_white_frames", "label": "元より RGB すべてが 255 の画素が増えたコマ（3 cm と 10 cm の比較、60 コマ中）", "unit": "count", "stat": "total", "with": 8, "without": 17, "ratio": 0.471},
         {"metric": "head_red_limit_pixels", "label": "1 コマ目の頭頂で赤が 255 の画素（2,050 画素中、光の調整込み）", "unit": "pixels", "stat": "single", "with": 0, "without": 1653, "ratio": 0},
         {"metric": "preview_splats", "label": "低密度の試写での人物の粒子数（元の密度と比較）", "unit": "count", "stat": "single", "with": 2327010, "without": 2864010, "ratio": 0.813},
         {"metric": "preview_changed_pixels", "label": "試写で色が変わった画素（各コマ 518,400 画素中）", "unit": "pixels", "stat": "median", "value": 3442}
       ],
       "headline": "960×540 の 1 コマは中央値 62.76 秒から 23.00 秒になり、元の設定で全 60 コマの色と深度がバイト単位で一致した。カメラの直前を通る粒子を除くと、深度が全面で上限に張り付いた 4 コマが 0 コマになった。",
       "limitations": [
-        "同じ PC の別の処理で経過時間が大きく変動した。各コマの時間には入力の読込、封印、動画化を含まない。",
+        "同じ PC の別の処理で経過時間が大きく変動した。人物を含む 1 コマ単位の時間は読込と封印を除き、背景だけのコマンドと全編の時間は含む。どちらも動画化は除いた。",
         "1 体、1 カット。表情のモーフはない。室内は自作で、近接粒子の影響をカメラ移動で再現した。",
         "赤の上限には赤や黄の光も含む。調整と試写は任意で、画素や深度が変わる。"
       ],
