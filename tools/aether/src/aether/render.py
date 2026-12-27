@@ -8,6 +8,7 @@ from .deform import deform, illuminate, motion
 from .fields import field
 from .lighting import probe
 from .raster import Gaussians, cameras, options, rasterize
+from .reuse import FrameInputs
 from .stage import save_frame
 from .stage_io import StageSource
 from .viewer.builder import build_viewer
@@ -24,7 +25,7 @@ def _scene(data, static, track, camera, shots, stage):
     return Gaussians.join(char, *effects, stage.cloud(camera)), surface.collapsed
 
 
-def render(design, folder):
+def render(design, folder, *, previous=None):
     data = design.data
     static = load_npz(design.files[data["splats_static"]]) if "splats_static" in data else sample(design)
     track = motion(design, static)
@@ -36,14 +37,23 @@ def render(design, folder):
         raise ValueError("render needs contiguous camera frames for dance finish")
     track.at(shots[-1].T)
     source = StageSource(design)
+    inputs = FrameInputs(data, static, shots)
     rows, beauty = [], []
     for camera in shots:
-        scene, collapsed = _scene(data, static, track, camera, shots, source.at(camera.T))
+        stage = source.at(camera.T)
+        key = inputs.at(camera, track, stage)
+        if previous is not None and (hit := previous.copy(camera.T, key, folder)) is not None:
+            rows.append(hit)
+            beauty.append({k: hit[k] for k in ("T", "f", "file", "sha256", "bytes")})
+            del stage
+            continue
+        scene, collapsed = _scene(data, static, track, camera, shots, stage)
+        del stage
         rgb, depth = rasterize(scene, camera, **options(data))
         row = save_frame(folder, "frames_beauty", camera, rgb)
         beauty.append(row)
         z = save_frame(folder, "frames_depth", camera, depth)
-        rows.append(dict(row, depth=z["file"], count=len(scene.mu)))
+        rows.append(dict(row, depth=z["file"], count=len(scene.mu), input_sha256=key))
         if collapsed:
             rows[-1]["collapsed_tangents"] = collapsed
         del scene
@@ -80,4 +90,6 @@ def render(design, folder):
     )
     write(folder / "render.json", report)
     build_viewer(folder, report)
+    if previous is not None:
+        summary["reused"] = previous.copied
     return summary

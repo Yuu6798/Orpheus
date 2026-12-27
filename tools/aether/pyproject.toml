@@ -39,6 +39,7 @@ only-include = [
     "src/aether/materials.py",
     "src/aether/raster.py",
     "src/aether/render.py",
+    "src/aether/reuse.py",
     "src/aether/skin.py",
     "src/aether/stage.py",
     "src/aether/stage_io.py",

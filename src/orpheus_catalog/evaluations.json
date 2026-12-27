@@ -9227,6 +9227,34 @@
       "source": "docs/evaluations.md の「回り込むカメラで粒子の描画時間と手前の光を比べる」"
     },
     {
+      "id": "eval.aether.frame_reuse.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "室内での単色化を修正した後、入力が同じコマを再利用してフル描画と同じ結果が得られるか",
+      "targets": ["aether.stage", "aether.render"],
+      "design": "合成の室内の5視点を2種類のレンズ設定で比較。公式デモ16コマのうち5〜8コマ目だけ姿勢を変え、フル描画（without）と入力の一致するコマを再利用した描画（with）のコマンド全体を各1回測った。",
+      "results": [
+        {"metric": "flat_views", "label": "色と深度が各1値に潰れた室内の条件数（修正前と修正後）", "unit": "count", "stat": "single", "with": 0, "without": 10, "ratio": 0},
+        {"metric": "baseline_images", "label": "既定の公式デモと背景で変更前と一致した色と深度の画像", "unit": "count", "stat": "single", "value": 64},
+        {"metric": "reuse_s", "label": "公式デモの姿勢を4コマ変更し、フル描画と再利用を比較", "unit": "seconds", "stat": "single", "with": 5.323081, "without": 12.734964, "ratio": 0.417989},
+        {"metric": "reused_frames", "label": "同じ入力で再利用できたコマ", "unit": "frames", "stat": "single", "value": 12},
+        {"metric": "matching_files", "label": "再利用先とフル描画で一致したファイル", "unit": "count", "stat": "single", "value": 43},
+        {"metric": "reused_depth_mismatches", "label": "姿勢の配列順序を変更したときの1コマ目の深度不一致画素", "unit": "count", "stat": "single", "with": 0, "without": 5, "ratio": 0},
+        {"metric": "reuse_with_strides_s", "label": "配列の配置を含めた後の公式デモでフル描画と再利用を比較", "unit": "seconds", "stat": "single", "with": 7.597841, "without": 19.159495, "ratio": 0.396557}
+      ],
+      "headline": "単色に潰れた室内が 10 条件から 0 条件に減った。公式デモで 12 コマを再利用すると 12.73 秒から 5.32 秒になり、全 43 ファイルが一致した。",
+      "limitations": [
+        "合成素材、他の処理も動く同じPC、各1回の比較。",
+        "視野判定はカメラ面にかかる粒子が対象。意図的に手前を削る指定とは異なる結果になる。"
+      ],
+      "not_measured": [
+        "大規模な素材やネットワーク経由での再利用の効果",
+        "全ての光学条件での画面端の一致"
+      ],
+      "source": "docs/evaluations.md の「室内の投影と変わったコマだけを描き直した結果を確かめる」"
+    },
+    {
       "id": "eval.daedalus.worn_rings.2026-12-27",
       "date": "2026-12-27",
       "recorded_on": "2026-12-27",
