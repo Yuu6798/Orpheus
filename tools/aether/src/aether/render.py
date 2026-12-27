@@ -13,6 +13,17 @@ from .stage_io import StageSource
 from .viewer.builder import build_viewer
 
 
+def _scene(data, static, track, camera, shots, stage):
+    """Keep the deformed surface and its derivatives out of the rasterizer's working set."""
+    light = probe(stage, camera, data.get("light_probe_radius_m", 3))
+    surface = deform(static, *track.at(camera.T))
+    char = illuminate(static, surface, camera, light, data.get("character_light"))
+    effects = [
+        field(config, camera, shots, static=static, positions=surface.mu) for config in data.get("fields", [])
+    ]
+    return Gaussians.join(char, *effects, stage.cloud(camera)), surface.collapsed
+
+
 def render(design, folder):
     data = design.data
     static = load_npz(design.files[data["splats_static"]]) if "splats_static" in data else sample(design)
@@ -27,19 +38,15 @@ def render(design, folder):
     source = StageSource(design)
     rows, beauty = [], []
     for camera in shots:
-        stage = source.at(camera.T)
-        light = probe(stage, camera, data.get("light_probe_radius_m", 3))
-        surface = deform(static, *track.at(camera.T))
-        char = illuminate(static, surface, camera, light)
-        effects = [field(config, camera, shots) for config in data.get("fields", [])]
-        scene = Gaussians.join(char, *effects, stage.cloud(camera))
+        scene, collapsed = _scene(data, static, track, camera, shots, source.at(camera.T))
         rgb, depth = rasterize(scene, camera, **options(data))
         row = save_frame(folder, "frames_beauty", camera, rgb)
         beauty.append(row)
         z = save_frame(folder, "frames_depth", camera, depth)
         rows.append(dict(row, depth=z["file"], count=len(scene.mu)))
-        if surface.collapsed:
-            rows[-1]["collapsed_tangents"] = surface.collapsed
+        if collapsed:
+            rows[-1]["collapsed_tangents"] = collapsed
+        del scene
     write(
         folder / "frames.json",
         dict(
@@ -61,6 +68,8 @@ def render(design, folder):
         morph_source=track.source,
         fields=[cfg["kind"] for cfg in data.get("fields", [])],
     )
+    if "preview" in static:
+        summary["preview"] = True
     report = dict(
         schema_version="aether-render/0.1",
         accepted=False,

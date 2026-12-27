@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from aether import raster
 from aether.raster import BATCH, Camera, Gaussians, coc, project, rasterize
 
 
@@ -99,6 +100,48 @@ def test_batch_boundary():
     assert dep[0, 0] == round(65535 * 0.4)
 
 
+def test_clip_before_projection_is_per_camera_and_independent_of_depth_encoding():
+    c = camera()
+    # A dark, off-axis sample in the lens plane would overflow the perspective Jacobian.
+    g = cloud([1e-200, 0.4, 3], [1, 1, 1], np.eye(3))
+    g.mu[0, 0] = 1.5
+    lens = {"near_clip_m": 0.3, "aperture_f": 2.0}
+    with np.errstate(all="raise"):
+        col, z = rasterize(g, c, lens=lens, depth_range_m=(1, 5))
+    assert col[3, 4, 1] > 240 and z[3, 4] == 65535
+    # The same sample at 40 cm is now clipped, while the rear surface retains its original Z16.
+    col, z = rasterize(g, c, lens={"near_clip_m": 0.55}, depth_range_m=(1, 5))
+    assert col[3, 4].tolist() == [0, 0, 255] and z[3, 4] == 32768
+    other = replace(c, position=np.array([0, 0, 1.0]))
+    np.testing.assert_allclose(project(g, other, lens)[1], [1.4, 4.0])
+
+
+def test_near_fade_is_smooth_and_does_not_modify_the_source():
+    g = cloud([1.0], [1.0])
+    lens = {"near_clip_m": 1.0, "near_fade_m": 0.5}
+    values = []
+    for offset in [-0.125, 0, 0.125, 0.25, 0.375, 0.5, 0.625]:
+        c = replace(camera(), position=np.array([0, 0, offset]))
+        rgba, _ = rasterize(g, c, lens=lens, transparent=True)
+        values.append(int(rgba[3, 4, 3]))
+    assert values == [0, 0, 40, 128, 215, 255, 255]
+    assert g.opacity[0] == 1
+
+
+def test_culling_keeps_offscreen_ellipses_including_defocus():
+    c = replace(camera((16, 16)), lens_mm=200)
+    g = cloud([1, 1, 1], [1, 1, 1], np.eye(3))
+    # Centres at x=-5, x=20, x=208. Blue misses the image even with the aperture wide open.
+    g.mu[:, 0] = [-0.26, 0.24, 4]
+    g.cov[1:] *= 0.001
+    assert len(project(g, c, {})[0]) == 1
+    lens = {"aperture_f": 1.0}
+    np.testing.assert_array_equal(project(g, c, lens)[3], np.eye(3)[:2])
+    g.rgb[1, 1] = 1000
+    rgb, _ = rasterize(g, c, lens=lens)
+    assert rgb[8, 0, 0] > 0 and rgb[8, -1, 1] > 0 and not rgb[:, :, 2].any()
+
+
 def test_tiles_agree_with_scalar_reference():
     c = camera((21, 13))
     g = cloud([3.2, 2.5, 4, 3.2], [0.7, 0.9, 0.8, 0.5], np.eye(4, 3))
@@ -124,8 +167,6 @@ def test_tiles_agree_with_scalar_reference():
 
 
 def test_subdivided_tile_bins_keep_the_same_order(monkeypatch):
-    from aether import raster
-
     c = camera((27, 19))
     g = cloud([3, 2, 2, 4], [0.4, 0.3, 0.9, 0.1], np.eye(4, 3))
     g.cov[0] *= 1000
@@ -136,3 +177,73 @@ def test_subdivided_tile_bins_keep_the_same_order(monkeypatch):
     actual = rasterize(g, c)
     for x, y in zip(actual, expected, strict=True):
         np.testing.assert_array_equal(x, y)
+
+
+def test_batches_with_behind_and_offscreen_centres_keep_depth_ties(monkeypatch):
+    g = cloud([-2, 0.1, 2, 4, 3, 2, 2], [1] * 7, np.arange(21).reshape(-1, 3))
+    g.mu[4, 0] = -20
+    lens = {"near_clip_m": 0.2, "near_fade_m": 3}
+    expected = project(g, camera(), lens)
+    np.testing.assert_array_equal(expected[3], g.rgb[[2, 5, 6, 3]])
+    monkeypatch.setattr(raster, "PROJECT_BATCH", 2)
+    for a, b in zip(expected, project(g, camera(), lens), strict=True):
+        np.testing.assert_array_equal(a, b)
+    np.testing.assert_array_equal(g.opacity, np.ones(7))
+
+
+@pytest.mark.parametrize("limit", [1, 11, 500])
+def test_every_tile_receives_each_overlapping_sample_once_in_input_order(monkeypatch, limit):
+    monkeypatch.setattr(raster, "MAX_PAIRS", limit)
+    size = (43, 29)
+    i = np.arange(100)
+    uv = np.column_stack([(i * 17 % 71) - 10, (i * 23 % 51) - 15])
+    radii = np.column_stack([1 + i % 7, 1 + i % 5]).astype(float)
+    radii[::13] = 1000
+    cov = np.eye(2) * radii[:, :, None] ** 2
+    seen = {}
+    for x, y, ids in raster._tiles(uv, cov, size):
+        assert (x, y) not in seen
+        seen[x, y] = ids
+    for y in range(0, size[1], raster.TILE):
+        for x in range(0, size[0], raster.TILE):
+            extent = radii * raster.SUPPORT
+            overlap = (uv + extent > [x, y]) & (uv - extent < np.array([x, y]) + raster.TILE)
+            np.testing.assert_array_equal(seen[x, y], np.flatnonzero(overlap.all(axis=1)))
+
+
+def test_emitter_and_late_depth_crossing_behind_nearly_opaque_foreground():
+    g = cloud([1] * BATCH + [3], [0.04] * BATCH + [1], [[0, 0, 0]] * BATCH + [[30000, 0, 0]])
+    c = camera((1, 1))
+    for tau in (0.5, 1.0):
+        col, z = rasterize(g, c, tau_occ=tau, depth_range_m=(0, 5))
+        assert col[0, 0, 0] == round(min(1, 0.96**BATCH * 30000) * 255)
+        assert z[0, 0] == round((0.8 if tau == 0.5 else 0.4) * 65535)
+    g.rgb[-1] = 0
+    _, z = rasterize(g, c, tau_occ=1, depth_range_m=(0, 5))
+    assert z[0, 0] == round(0.4 * 65535)
+
+
+@pytest.mark.parametrize("transparent", [False, True])
+def test_dense_pixel_pruning_matches_full_batches_with_partial_tiles(monkeypatch, transparent):
+    n = BATCH * 4 + 7
+    i = np.arange(n)
+    g = cloud(1 + i / n, np.full(n, 0.4), np.column_stack([i % 17, i % 19, i % 29]) / 23)
+    g.mu[:, 0] = (i % 9 - 4) * 0.004
+    g.cov[:] *= 0.06
+    sizes = []
+    original = raster._alpha
+
+    def counted(pixels, *args):
+        sizes.append(len(pixels))
+        return original(pixels, *args)
+
+    monkeypatch.setattr(raster, "_alpha", counted)
+    opts = dict(background_rgb=[0.7, 0.5, 0.4], transparent=transparent)
+    actual = rasterize(g, camera((13, 9)), **opts)
+    pruned = sum(sizes)
+    sizes.clear()
+    monkeypatch.setattr(raster, "_unresolved", lambda color, *_: np.arange(len(color)))
+    expected = rasterize(g, camera((13, 9)), **opts)
+    assert (pruned == sum(sizes)) if transparent else (pruned < sum(sizes))
+    for a, b in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(a, b)

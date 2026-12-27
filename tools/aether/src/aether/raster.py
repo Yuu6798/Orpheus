@@ -1,6 +1,6 @@
 """CPU EWA splatting. Model3d cameras are camera-to-world, looking along local -Z."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -10,6 +10,7 @@ TILE = 8
 SUPPORT = 4.0  # Mahalanobis radii
 BATCH = 256
 MAX_PAIRS = 262144
+PROJECT_BATCH = 16384
 
 
 @dataclass(frozen=True)
@@ -83,15 +84,44 @@ def cameras(path, *, fallback_fps=30):
 
 
 @dataclass(frozen=True)
+class MoteGuard:
+    """A soft screen-space mask for a range of foreground light particles."""
+
+    start: int
+    stop: int
+    center: np.ndarray
+    depth: float
+    radius_px: float
+    fade_px: float
+    fade_m: float
+    strength: float
+
+    def mask(self, pixels):
+        radius = self.radius_px + self.fade_px
+        if np.any(np.abs(pixels[0] - self.center) > radius + TILE):
+            return None
+        distance = np.linalg.norm(pixels - self.center, axis=1)
+        t = np.clip((radius - distance) / self.fade_px, 0, 1)
+        return self.strength * t * t * (3 - 2 * t)
+
+
+@dataclass(frozen=True)
 class Gaussians:
     mu: np.ndarray
     cov: np.ndarray
     rgb: np.ndarray
     opacity: np.ndarray
+    guards: tuple[MoteGuard, ...] = ()
 
     @classmethod
     def join(cls, *groups):
-        return cls(*(np.concatenate([getattr(g, key) for g in groups]) for key in ("mu", "cov", "rgb", "opacity")))
+        offset, guards = 0, []
+        for group in groups:
+            for guard in group.guards:
+                guards.append(replace(guard, start=offset + guard.start, stop=offset + guard.stop))
+            offset += len(group.mu)
+        arrays = [np.concatenate([getattr(g, key) for g in groups]) for key in ("mu", "cov", "rgb", "opacity")]
+        return cls(*arrays, guards=tuple(guards))
 
 
 def coc(camera, z, lens):
@@ -108,97 +138,193 @@ def coc(camera, z, lens):
     return 0.5 * camera.focal * diameter * np.abs(z - camera.focus) / (z * camera.focus)
 
 
-def project(cloud, camera, lens):
-    """Screen centres, positive depths, 2D covariance, straight colour and optical opacity in stable depth order."""
-    local = (cloud.mu - camera.position) @ camera.basis
-    ids = np.flatnonzero((local[:, 2] > 0) & (cloud.opacity > 0))
-    ids = ids[np.argsort(local[ids, 2], kind="stable")]
-    z = local[ids, 2]
-    xy = local[ids, :2] / z[:, None]
+def _footprint(local, cov, opacity, camera, lens):
+    z = local[:, 2]
+    xy = local[:, :2] / z[:, None]
     uv = xy * camera.focal + camera.principal
     jac = np.empty((len(z), 2, 3))
     jac[:, :, :2] = np.eye(2)
     jac[:, :, 2] = -xy
     jac *= (camera.focal / z)[:, None, None]
-    world_jac = jac @ camera.basis.T
-    cov = world_jac @ cloud.cov[ids] @ world_jac.transpose(0, 2, 1)
-    det = cov[:, 0, 0] * cov[:, 1, 1] - cov[:, 0, 1] ** 2
+    # All rays share the same basis. Rotate their rows with a single matrix multiplication.
+    world_jac = (jac.reshape(-1, 3) @ camera.basis.T).reshape(-1, 2, 3)
+    cov = world_jac @ cov @ world_jac.transpose(0, 2, 1)
+    xx, yy = cov[:, 0, 0], cov[:, 1, 1]
+    det = xx * yy - cov[:, 0, 1] ** 2
     blur = coc(camera, z, lens) ** 2 + 0.3
-    cov[:, 0, 0] += blur
-    cov[:, 1, 1] += blur
-    opacity = cloud.opacity[ids]
+    xx += blur
+    yy += blur
     if "aperture_f" in lens:
-        blurred_det = cov[:, 0, 0] * cov[:, 1, 1] - cov[:, 0, 1] ** 2
+        blurred_det = xx * yy - cov[:, 0, 1] ** 2
         opacity = opacity * np.sqrt(np.maximum(0.0, det) / blurred_det)
-    rgb = cloud.rgb[ids]
-    if not all(np.isfinite(a).all() for a in (uv, cov, opacity, rgb)):
+    if "near_fade_m" in lens:
+        t = np.clip((z - lens["near_clip_m"]) / lens["near_fade_m"], 0, 1)
+        opacity = opacity * (t * t * (3 - 2 * t))
+    if not all(np.isfinite(a).all() for a in (uv, cov, opacity)):
         raise ValueError("non-finite projection")
-    return uv, z, cov, rgb, opacity
+    return uv, cov, opacity
 
 
-def _tile_batch(start, width, counts, nx):
+def project(cloud, camera, lens, *, return_order=False):
+    """Clip per view before dividing by Z. Sort only visible footprints, preserving input order at ties."""
+    n = len(cloud.mu)
+    near = lens.get("near_clip_m", 0)
+    limit = ((np.asarray(camera.size) + TILE - 1) // TILE) * TILE
+    centers = np.empty((n, 2))
+    depths = np.empty(n)
+    covariance = np.empty((n, 2, 2))
+    alpha = np.empty(n)
+    visible = np.zeros(n, bool)
+    if not np.isfinite(cloud.rgb).all():
+        raise ValueError("non-finite projection")
+    # Bound Jacobian scratch space and read consecutive covariance matrices before the depth sort.
+    for start in range(0, n, PROJECT_BATCH):
+        section = slice(start, start + PROJECT_BATCH)
+        local = (cloud.mu[section] - camera.position) @ camera.basis
+        valid = (local[:, 2] > 0) & (local[:, 2] >= near) & (cloud.opacity[section] > 0)
+        if not valid.any():
+            continue
+        if not valid.all():
+            section = start + np.flatnonzero(valid)
+            local = local[valid]
+        uv, cov, opacity = _footprint(local, cloud.cov[section], cloud.opacity[section], camera, lens)
+        # Include the full ellipse, CoC and pixel filter. Retain padded edge tiles for identical batches.
+        extent = SUPPORT * np.sqrt(cov.diagonal(axis1=1, axis2=2))
+        visible[section] = ((uv + extent > 0) & (uv - extent < limit)).all(axis=1)
+        centers[section], depths[section] = uv, local[:, 2]
+        covariance[section], alpha[section] = cov, opacity
+    ids = np.flatnonzero(visible)
+    order = ids[np.argsort(depths[ids], kind="stable")]
+    projected = centers[order], depths[order], covariance[order], cloud.rgb[order], alpha[order]
+    return (*projected, order) if return_order else projected
+
+
+def _tile_batch(samples, x0, y0, width, counts, nx):
+    """Expand a bounded set of boxes in stable depth order, then group by tile."""
     ids = np.repeat(np.arange(len(counts)), counts)
-    if not len(ids):
-        return
     index = np.arange(len(ids)) - (np.cumsum(counts) - counts)[ids]
     rows, columns = np.divmod(index, width[ids])
-    tile = (rows + start[ids, 1]) * nx + columns + start[ids, 0]
+    tile = (rows + y0[ids]) * nx + columns + x0[ids]
     order = np.argsort(tile, kind="stable")
-    tile, ids = tile[order], ids[order]
+    tile, ids = tile[order], samples[ids[order]]
     boundaries = np.r_[0, np.flatnonzero(np.diff(tile)) + 1, len(tile)]
     for a, b in zip(boundaries[:-1], boundaries[1:], strict=True):
         y, x = divmod(int(tile[a]), int(nx))
         yield x * TILE, y * TILE, ids[a:b]
 
 
+def _subset(ids, mask):
+    # Avoid retaining a copy per level for very large splats that span the entire image.
+    return ids if mask.all() else ids[mask]
+
+
 def _tiles(uv, cov, size):
-    """Bound the temporary list of splat/tile pairs, even when the camera enters a large splat."""
+    """Split only the parent's candidates. A splat straddling the cut belongs to both children."""
     extent = SUPPORT * np.sqrt(cov.diagonal(axis1=1, axis2=2))
     nx, ny = (np.asarray(size) + TILE - 1) // TILE
-    start = np.clip(np.floor((uv - extent) / TILE), 0, (nx, ny)).astype(np.int64)
-    end = np.clip(np.ceil((uv + extent) / TILE), 0, (nx, ny)).astype(np.int64)
-    bands = [(0, nx, 0, ny)]
+    x0, y0 = np.clip(np.floor((uv - extent) / TILE), 0, (nx, ny)).astype(np.int64).T
+    x1, y1 = np.clip(np.ceil((uv + extent) / TILE), 0, (nx, ny)).astype(np.int64).T
+    bands = [(0, nx, 0, ny, np.flatnonzero((x1 > x0) & (y1 > y0)))]
     while bands:
-        left, right, top, bottom = bands.pop()
-        lo = np.maximum(start, [left, top])
-        widths = np.maximum(0, np.minimum(end, [right, bottom]) - lo)
-        counts = widths[:, 0] * widths[:, 1]
-        if counts.sum() <= MAX_PAIRS:
-            yield from _tile_batch(lo, widths[:, 0], counts, nx)
-        elif bottom - top > 1:
+        left, right, top, bottom, ids = bands.pop()
+        if not len(ids):
+            continue
+        if bottom - top == right - left == 1:
+            yield int(left) * TILE, int(top) * TILE, ids
+            continue
+        if len(ids) <= MAX_PAIRS:
+            x, y = np.maximum(x0[ids], left), np.maximum(y0[ids], top)
+            widths = np.minimum(x1[ids], right) - x
+            counts = widths * (np.minimum(y1[ids], bottom) - y)
+            if counts.sum() <= MAX_PAIRS:
+                yield from _tile_batch(ids, x, y, widths, counts, nx)
+                continue
+        if bottom - top > 1:
             mid = (top + bottom) // 2
-            bands.extend([(left, right, mid, bottom), (left, right, top, mid)])
-        elif right - left > 1:
-            mid = (left + right) // 2
-            bands.extend([(mid, right, top, bottom), (left, mid, top, bottom)])
+            bands.append((left, right, mid, bottom, _subset(ids, y1[ids] > mid)))
+            bands.append((left, right, top, mid, _subset(ids, y0[ids] < mid)))
         else:
-            yield int(left) * TILE, int(top) * TILE, np.flatnonzero(counts)
+            mid = (left + right) // 2
+            bands.append((mid, right, top, bottom, _subset(ids, x1[ids] > mid)))
+            bands.append((left, mid, top, bottom, _subset(ids, x0[ids] < mid)))
 
 
-def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau):
+def _alpha(xy, uv, inverse, opacity):
+    dx = xy[None, :, 0] - uv[:, None, 0]
+    dy = xy[None, :, 1] - uv[:, None, 1]
+    a, b, c = inverse.T
+    # Reuse the distance buffer for alpha, retaining the same evaluation order.
+    q = a[:, None] * dx
+    q += b[:, None] * dy
+    q *= dx
+    dy *= dy
+    dy *= c[:, None]
+    q += dy
+    outside = q > SUPPORT**2
+    q *= -0.5
+    np.exp(q, out=q)
+    q *= opacity[:, None]
+    q[outside] = 0
+    return q
+
+
+def _unresolved(color, depth, transmission, peak, remaining):
+    """Keep pixels whose Z16 hit or rounded RGB8 can still change. Never truncate at a fixed opacity."""
+    # T_i * alpha_i = T_i - T_(i+1), so even with the background, the sum of all
+    # remaining weights is T. Double the HDR bound and allow rounding slack per term.
+    bound = 2 * np.minimum(1, transmission * peak) + 8 * (remaining + 1) * np.finfo(float).eps
+    low = np.rint(np.minimum(color, 1) * 255)
+    high = np.rint(np.minimum(color + bound[:, None], 1) * 255)
+    return np.flatnonzero((depth == 0) | (low != high).any(axis=1))
+
+
+def _protect(alpha, batch, order, z, active, masks):
+    source = order[batch]
+    for guard, mask in masks:
+        rows = (source >= guard.start) & (source < guard.stop) & (z[batch] < guard.depth)
+        if rows.any():
+            # Attenuate coverage before computing transmittance, including the
+            # defocused wings of off-axis motes. Leave every other layer intact.
+            t = np.minimum(1, (guard.depth - z[batch[rows]]) / guard.fade_m)
+            alpha[rows] *= 1 - (t * t * (3 - 2 * t))[:, None] * mask[active]
+
+
+def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None, order=None, masks=()):
     """Front-to-back transmittance, including threshold crossings at a batch boundary."""
     color = np.zeros((len(xy), 3))
     depth = np.zeros(len(xy))
     transmission = np.ones(len(xy))
+    active = slice(None)
     for start in range(0, len(ids), BATCH):
         batch = ids[start : start + BATCH]
-        dx = xy[None, :, 0] - uv[batch, None, 0]
-        dy = xy[None, :, 1] - uv[batch, None, 1]
-        a, b, c = inverse[batch].T
-        q = (a[:, None] * dx + b[:, None] * dy) * dx + c[:, None] * dy**2
-        alpha = np.where(q <= SUPPORT**2, np.exp(-0.5 * q) * opacity[batch, None], 0.0)
-        trans = np.empty((len(batch) + 1, len(xy)))
-        trans[0] = transmission
-        trans[1:] = 1 - alpha
+        alpha = _alpha(xy[active], uv[batch], inverse[batch], opacity[batch])
+        if masks:
+            _protect(alpha, batch, order, z, active, masks)
+        trans = np.empty((len(batch) + 1, alpha.shape[1]))
+        trans[0] = transmission[active]
+        np.subtract(1, alpha, out=trans[1:])
         np.cumprod(trans, axis=0, out=trans)
-        color += np.einsum("ij,ik->jk", trans[:-1] * alpha, rgb[batch])
-        crossed = (depth == 0) & (trans[-1] <= 1 - tau)
+        alpha *= trans[:-1]
+        # Contiguous channel rows allow vectorisation over pixels. Keep the original
+        # scalar reduction order for a single pixel, including a partial edge tile.
+        if alpha.shape[1] == 1:
+            color[active] += np.einsum("ij,ik->jk", alpha, rgb[batch])
+        else:
+            color[active] += np.einsum("ij,ki->jk", alpha, rgb[batch].T.copy())
+        hits = depth[active]
+        crossed = (hits == 0) & (trans[-1] <= 1 - tau)
         if crossed.any():
             first = np.argmax(trans[1:, crossed] <= 1 - tau, axis=0)
-            depth[crossed] = z[batch[first]]
-        transmission = trans[-1].copy()
-        if not transmission.any():
+            hits[crossed] = z[batch[first]]
+            depth[active] = hits
+        transmission[active] = trans[-1]
+        if not trans[-1].any():
             break
+        remaining = len(ids) - start - BATCH
+        if peak is not None and remaining > 0 and trans[-1].min() < 1 / 255:
+            active = _unresolved(color, depth, transmission, peak, remaining)
+            if not len(active):
+                break
     return color, depth, transmission
 
 
@@ -208,18 +334,25 @@ def rasterize(
     """RGB8 and near-white Z16. Uncovered pixels have the far code (zero)."""
     width, height = camera.size
     near, far = depth_range_m
-    uv, z, cov, rgb, alpha = project(cloud, camera, lens or {})
+    uv, z, cov, rgb, alpha, order = project(cloud, camera, lens or {}, return_order=True)
+    if not cloud.guards:
+        order = None
     xx, xy, yy = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 1]
     inverse = np.column_stack((yy, -2 * xy, xx)) / (xx * yy - xy**2)[:, None]
     frame = np.zeros((height, width, 4 if transparent else 3), dtype=np.uint8)
+    # The byte bound applies only to nonnegative, opaque output. Straight RGBA needs full coverage.
+    peak = None
     if not transparent:
         frame[:] = np.rint(np.asarray(background_rgb) * 255)
+        if np.min(rgb, initial=0) >= 0 and np.max(alpha, initial=0) <= 1:
+            peak = np.max(rgb, initial=1)
     depth = np.zeros((height, width), dtype=np.uint16)
     tile = np.indices((TILE, TILE)).transpose(1, 2, 0)[:, :, ::-1] + 0.5
     for x, y, ids in _tiles(uv, cov, camera.size):
         h, w = min(TILE, height - y), min(TILE, width - x)
         pixels = tile[:h, :w].reshape(-1, 2) + [x, y]
-        color, hit, trans = _composite(ids, pixels, uv, inverse, alpha, rgb, z, tau_occ)
+        masks = [(g, m) for g in cloud.guards if (m := g.mask(pixels)) is not None]
+        color, hit, trans = _composite(ids, pixels, uv, inverse, alpha, rgb, z, tau_occ, peak, order, masks)
         if transparent:
             coverage = 1 - trans
             straight = np.divide(color, coverage[:, None], out=np.zeros_like(color), where=coverage[:, None] > 0)

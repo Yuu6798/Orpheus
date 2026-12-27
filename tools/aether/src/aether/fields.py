@@ -4,7 +4,8 @@ import numpy as np
 
 from .contract import keys, number, vector
 from .lighting import unit
-from .raster import Gaussians
+from .raster import Gaussians, MoteGuard
+from .skin import array, names
 
 GOLDEN_ANGLE = np.pi * (3 - np.sqrt(5))
 # Default radius, height, standard deviation, peak opacity and RGB.
@@ -74,10 +75,48 @@ def _volume(n, phase, radius, height, sigma, mist):
     return points, cov, alpha
 
 
-def field(config, camera, shots):
+def _face_guard(settings, camera, static, positions, n):
+    """Track the deformed part in metres, independent of framing and the camera's focus target."""
+    keys(settings, ("part", "radius_m", "fade_m", "offset_m", "strength"), "face_guard")
+    part = settings.get("part")
+    if static is None or positions is None or not isinstance(part, str) or not part:
+        raise ValueError("face_guard needs a character and a part name")
+    labels = names(static, "part_names").tolist()
+    if part not in labels:
+        raise ValueError(f"unknown face_guard part: {part}")
+    indices = array(static, "part", (len(positions),), integer=True)
+    selected = (indices == labels.index(part)) & (static["feather"] == 0)
+    if not selected.any():
+        raise ValueError(f"no surface samples for face_guard part: {part}")
+    radius = number(settings.get("radius_m"), "face_guard.radius_m", positive=True)
+    fade = number(settings.get("fade_m", radius / 2), "face_guard.fade_m", positive=True)
+    strength = number(settings.get("strength", 1), "face_guard.strength", lower=0, upper=1)
+    offset = vector(settings.get("offset_m", [0, 0, 0]), 3, "face_guard.offset_m")
+    anchor = positions[selected].mean(axis=0) + offset
+    local = (anchor - camera.position) @ camera.basis
+    if local[2] <= 0 or strength == 0:
+        return ()
+    scale = camera.focal / local[2]
+    center = camera.principal + local[:2] * scale
+    return (MoteGuard(0, n, center, local[2], radius * scale, fade * scale, fade, strength),)
+
+
+def field(config, camera, shots, *, static=None, positions=None):
     keys(
         config,
-        ("kind", "count", "color", "radius_m", "height_m", "sigma_m", "opacity", "speed", "offset_m", "trail_s"),
+        (
+            "kind",
+            "count",
+            "color",
+            "radius_m",
+            "height_m",
+            "sigma_m",
+            "opacity",
+            "speed",
+            "offset_m",
+            "trail_s",
+            "face_guard",
+        ),
         "field",
     )
     kind = config["kind"]
@@ -88,6 +127,11 @@ def field(config, camera, shots):
     n = config.get("count", 128)
     if type(n) is not int or n < 1:
         raise ValueError("field.count must be a positive integer")
+    guards = ()
+    if "face_guard" in config:
+        if kind != "bokeh_motes":
+            raise ValueError("face_guard is only valid for bokeh_motes")
+        guards = _face_guard(config["face_guard"], camera, static, positions, n)
     r, h, s, a, rgb = DEFAULTS[kind]
     radius = number(config.get("radius_m", r), "radius_m", positive=True)
     height = number(config.get("height_m", h), "height_m", positive=True)
@@ -104,4 +148,4 @@ def field(config, camera, shots):
         points, cov, alpha = _trail(np.arange(n), time, speed, radius, height, sigma, duration, shots, camera)
     else:
         points, cov, alpha = _volume(n, time * speed, radius, height, sigma, kind == "mist_volume")
-    return Gaussians(points + center, cov, np.broadcast_to(color, (n, 3)), opacity * alpha)
+    return Gaussians(points + center, cov, np.broadcast_to(color, (n, 3)), opacity * alpha, guards)
