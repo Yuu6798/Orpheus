@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass, replace
 
 from .bake import sample
-from .contract import load_npz, write
+from .contract import load_npz, read, write
 from .deform import deform, illuminate, motion
 from .fields import field
 from .lighting import probe
@@ -15,6 +15,17 @@ from .shutter import CharacterShutter, exposure, stage_cloud
 from .stage import save_frame
 from .stage_io import StageSource
 from .viewer.builder import build_viewer
+from .wind import WindField
+
+
+class SceneMotion:
+    """Inputs shared by the film layer of a render and by sparse previews."""
+
+    def __init__(self, design, static, track, shots):
+        data = design.data
+        self.curves = CharacterShutter(data, static, track, shots)
+        self.wind_data = read(design.files[data["wind"]]) if "wind" in data else None
+        self.wind = WindField.parse(self.wind_data) if "wind" in data else None
 
 
 @dataclass(frozen=True)
@@ -27,7 +38,7 @@ class Layers:
 
 
 def _scene(
-    data, static, track, camera, shots, stage, shutter=None, *, layers=("film",), backend="numpy", motion_blur=None
+    data, static, track, camera, shots, stage, shutter=None, *, scene_motion, layers=("film",), backend="numpy"
 ):
     """Compute each requested layer once. Drop the surface derivatives before rasterization."""
     room = stage_cloud(stage, camera, shutter) if "scene" in layers or "film" in layers else None
@@ -43,12 +54,12 @@ def _scene(
     char = illuminate(static, surface, camera, light, data.get("character_light"), look=data.get("look"))
     if shutter is not None:
         char = shutter.character(char, static, track)
-    elif motion_blur is not None and (curve := motion_blur.at(camera.T)) is not None:
+    elif (curve := scene_motion.curves.at(camera.T)) is not None:
         char = replace(char, exposures=(curve,))
     effects = []
     for config in data.get("fields", []):
-        fx = field(config, camera, shots, static=static, positions=surface.mu)
-        effects.append(shutter.effect(fx, config, shots) if shutter is not None else fx)
+        fx = field(config, camera, shots, static=static, positions=surface.mu, wind=scene_motion.wind)
+        effects.append(shutter.effect(fx, config, shots, wind=scene_motion.wind) if shutter is not None else fx)
     film = Gaussians.join(char, *effects, room)
     return Layers(
         room if "scene" in layers else None, materials, film, surface.collapsed, light["rim_light"]["strength"]
@@ -75,19 +86,21 @@ def render(design, folder, *, previous=None, backend="numpy"):
     if shots[-1].T - first.T + 1 != len(shots):
         raise ValueError("render needs contiguous camera frames for dance finish")
     source = StageSource(design)
-    motion_blur = CharacterShutter(data, static, track, shots)
-    frame_inputs = FrameInputs(data, static, shots, backend)
+    scene_motion = SceneMotion(design, static, track, shots)
+    frame_inputs = FrameInputs(data, static, shots, backend, wind=scene_motion.wind_data)
     rows, beauty = [], []
     for index, camera in enumerate(shots):
         stage = source.at(camera.T)
         shutter = exposure(data, shots, index, source, stage)
-        key = frame_inputs.at(camera, track, stage, shutter, curve_open=camera.T in motion_blur.frames)
+        key = frame_inputs.at(camera, track, stage, shutter, curve_open=camera.T in scene_motion.curves.frames)
         if previous is not None and (hit := previous.copy(camera.T, key, folder)) is not None:
             rows.append(hit)
             beauty.append({k: hit[k] for k in ("T", "f", "file", "sha256", "bytes")})
             del stage, shutter
             continue
-        scene = _scene(data, static, track, camera, shots, stage, shutter, backend=backend, motion_blur=motion_blur)
+        scene = _scene(
+            data, static, track, camera, shots, stage, shutter, backend=backend, scene_motion=scene_motion
+        )
         del stage, shutter
         rgb, depth = rasterize(scene.film, camera, backend=backend, **options(data))
         row = save_frame(folder, "frames_beauty", camera, rgb)
@@ -119,8 +132,8 @@ def render(design, folder, *, previous=None, backend="numpy"):
         morph_source=track.source,
         fields=[cfg["kind"] for cfg in data.get("fields", [])],
     )
-    if motion_blur.angle:
-        summary["motion_blur"] = dict(shutter_angle_deg=motion_blur.angle)
+    if scene_motion.curves.angle:
+        summary["motion_blur"] = dict(shutter_angle_deg=scene_motion.curves.angle)
     if "preview" in static:
         summary["preview"] = True
     report = dict(

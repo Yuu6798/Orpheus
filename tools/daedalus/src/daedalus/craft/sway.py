@@ -27,6 +27,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial.transform import Rotation
 
+from ..physics.wind import WindField
 from ..rig import quaternion as Q
 from ..rig.skeleton import Skeleton
 
@@ -217,7 +218,17 @@ class Sway:
     """The chains of one character, what they keep away from, and the way to solve them. Lengths in drawing pixels."""
 
     def __init__(
-        self, frame, limits=None, *, rate=120, rounds=3, settle=1.0, laps=1, wind=(0.0, 0.0), lookahead=None
+        self,
+        frame,
+        limits=None,
+        *,
+        rate=120,
+        rounds=3,
+        settle=1.0,
+        laps=1,
+        wind=(0.0, 0.0),
+        lookahead=None,
+        wind_field=None,
     ):
         """
         rate    ticks per second, spread evenly over the frames. Where limbs swing fast inside cloth, 240
@@ -226,8 +237,10 @@ class Sway:
         laps    for a clip that loops: go through it this many times and keep the last
         wind    metres per second of air across and backwards, one pair or one for each frame. `motion.gait` adds
                 a share of the speed by itself. With your own motion on the spot, give about a third of it here
+        wind_field   optional wind-field/0.1 in world coordinates. Added to wind and air on each tick.
         lookahead   optional dict(limit_mm=0.5, lead_s=1.0, warmup_s=3.0) for one-pass, non-looping clips
         """
+        self.wind_field = WindField.parse(wind_field) if wind_field is not None else None
         self.lookahead = None
         if lookahead is not None:
             from ..physics.lookahead import Options
@@ -428,7 +441,7 @@ class Sway:
         fps   (numerator, denominator)
         air   metres per second on top of `wind`
         way   how far the whole figure has gone, (frames, 3). The chains hang as on the spot and are taken along, so
-              `wind` and `air` are all the air that they feel
+              they only feel the air in wind, air and wind_field. The field samples the full world position.
         """
         if not self.bones:
             raise ValueError("no chain was declared")
@@ -440,16 +453,25 @@ class Sway:
         if self.lookahead is not None:
             from ..physics.lookahead import solve
 
-            out, report = solve(self, skeleton, fps, turn, place, air, self.lookahead)
+            out, report = solve(self, skeleton, fps, turn, place, air, self.lookahead, way=way)
             out[..., :3, 3] += way
             return out, report
         solver = Solver(self, skeleton, fps)
         solver.reset(turn[0], place[0])
-        order = [None] * round(self.settle * fps[0] / fps[1]) + [*range(n)] * self.laps
+        settle = round(self.settle * fps[0] / fps[1])
+        order = [None] * settle + [*range(n)] * self.laps
         out, notes, before = np.empty((n, len(self.bones), 4, 4)), [], (turn[0], place[0])
+        origin = way[0]
         for step, i in enumerate(order):
             now = (turn[i or 0], place[i or 0])
-            solver.frame(before, now, (0.0, 0.0) if i is None else air[i])
+            solver.frame(
+                before,
+                now,
+                (0.0, 0.0) if i is None else air[i],
+                index=step - settle if i is None else i,
+                travel=(origin, way[i or 0]),
+            )
+            origin = way[i or 0]
             before = now
             if step >= len(order) - n:
                 out[i] = solver.matrices(*now)
@@ -497,6 +519,7 @@ class Solver:
     def __init__(self, sway, skeleton, fps):
         B, self.skeleton, self.rounds = sway.bones, skeleton, sway.rounds
         self.lim = sway.limits or Limits().scaled(sway.scale(skeleton))
+        self.wind_field = sway.wind_field
         self.ticks = max(1, round(sway.rate * fps[1] / fps[0]))
         self.dt = dt = fps[1] / fps[0] / self.ticks
         n, index = len(B), {name: i for i, name in enumerate(skeleton.names)}
@@ -715,7 +738,7 @@ class Solver:
         self.old = self.x.copy()
         self.root = root
 
-    def frame(self, before, now, air, *, drive=None):
+    def frame(self, before, now, air, *, drive=None, index=0, travel=None):
         """From one frame of the body to the next. air: metres per second across and backwards."""
         flow = np.asarray(air, float) * self.dt
         for s in range(1, self.ticks + 1):
@@ -723,21 +746,36 @@ class Solver:
                 drive(s)
             u = s / self.ticks
             turn = Q.slerp(before[0], now[0], np.full(len(now[0]), u)) if s < self.ticks else now[0]
-            self.tick(turn, before[1] + (now[1] - before[1]) * u, *flow)
+            place = before[1] + (now[1] - before[1]) * u
+            if self.wind_field is None:
+                self.tick(turn, place, *flow)
+            else:
+                # The last tick of camera frame T ends at (T - 1) / fps.
+                time = ((index - 1) * self.ticks + s) * self.dt
+                origin = 0.0 if travel is None else travel[0] + (travel[1] - travel[0]) * u
+                self.tick(turn, place, *flow, time=time, origin=origin)
 
-    def tick(self, turn, place, side=0.0, wind=0.0):
+    def tick(self, turn, place, side=0.0, wind=0.0, *, time=0.0, origin=0.0):
         aim, root = self.aims(turn, place)
         way = Q.rotate(aim, self.d0)
         # What the body takes along at once. The rest of its move the chain has to follow
         start = self.x + (root - self.root)[self.first] * self.carry[:, None]
         still = self._lay(np.empty_like(self.x), root, way)
-        blow = math.hypot(wind, side)
-        thick = 1 + THICKER * blow / self.dt  # fast air brakes more, but does not push more
-        damp = self.damp**thick if blow else self.damp
-        x = start + (self.x - self.old) * damp[:, None]
-        if blow:  # the speed dies down to that of the air, and not to rest
-            x[:, 0] += side / thick * (1 - self.carry) * (1 - damp)
-            x[:, 1] += wind / thick * (1 - self.carry) * (1 - damp)
+        if self.wind_field is not None:
+            flow = self.wind_field.velocity(start + origin, time) * self.dt
+            flow[:, :2] += (side, wind)
+            thick = 1 + THICKER * np.linalg.norm(flow, axis=1) / self.dt
+            damp = self.damp**thick
+            x = start + (self.x - self.old) * damp[:, None]
+            x += flow / thick[:, None] * (1 - self.carry[:, None]) * (1 - damp[:, None])
+        else:
+            blow = math.hypot(wind, side)
+            thick = 1 + THICKER * blow / self.dt  # fast air brakes more, but does not push more
+            damp = self.damp**thick if blow else self.damp
+            x = start + (self.x - self.old) * damp[:, None]
+            if blow:  # the speed dies down to that of the air, and not to rest
+                x[:, 0] += side / thick * (1 - self.carry) * (1 - damp)
+                x[:, 1] += wind / thick * (1 - self.carry) * (1 - damp)
         self.root = root
         for k, b in enumerate(self.levels):
             h = root[b] if k == 0 else x[self.above[b]]

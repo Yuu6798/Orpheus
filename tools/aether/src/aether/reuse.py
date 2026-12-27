@@ -37,10 +37,12 @@ def _camera(camera):
 class FrameInputs:
     """Resolve files before hashing. A change to one row must not evict an entire clip."""
 
-    def __init__(self, data, static, shots, backend):
+    def __init__(self, data, static, shots, backend, *, wind=None):
         # These are consumed by the loaders. Hash their resolved values below.
         resolved = {"take", "bake", "splats_static", "morph_weights", "stage", "transform", "cameras"}
         settings = {k: v for k, v in data.items() if k not in resolved}
+        if wind is not None:
+            settings["wind"] = wind
         trail = any(isinstance(f, dict) and f.get("kind") == "ribbon_trail" for f in data.get("fields", []))
         self.common = _key(
             dict(

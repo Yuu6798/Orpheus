@@ -5459,6 +5459,22 @@
    ],
    "reads_older": false,
    "note": "mv handoff が読むのは 0.2。0.1 は scripts/video_gemini_omni が動画の隣に置く控えで、mv handoff には渡さない"
+  },
+  {
+   "name": "wind-field",
+   "role": "input",
+   "summary": "髪や布と空間の粒子に使う、世界座標の定常風・突風・進行波",
+   "note": "Aether でも tools/aether/src/aether/wind.py から同じ JSON を読む。例は docs/aether.md を参照。",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/daedalus/src/daedalus/physics/wind.py"
+   ]
   }
  ],
  "unversioned": [
