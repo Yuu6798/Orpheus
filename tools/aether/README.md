@@ -42,14 +42,17 @@ Pop-Location
 
 | コマンド | 処理 |
 | --- | --- |
+| `aether demo DIR` | 合成素材を作り、背景・ベイク・一括描画の検証と再生成を実行 |
+| `aether shot SHOT CAMERAS` | [画角と余白](#カメラと試写)から新しいカメラ表を 1 ファイルに出力 |
 | `aether stage SPEC DIR` | 背景の RGB、16 bit 遮蔽深度、照明と要素表を出力 |
 | `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
+| `aether preview SPEC DIR` | [代表コマ](#カメラと試写)の背景・塗膜・合成結果と確認用の一覧を出力 |
 | `aether render SPEC DIR [--reuse PREVIOUS]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
 | `aether replay SPEC DIR NEW` | DIR と同じ工程を NEW で再実行し、マニフェストも含む全ファイルを比較 |
 | `aether freeze SPEC DIR BUNDLE` | 再生成が一致したときだけ、実装・依存ロック・入力・出力をまとめて保存 |
 
-各工程の `manifest.json`（`aether-manifest/0.1`）は、その工程が読む入力と実装の SHA-256、Python・OS・CPU 種別・ライブラリの版と依存ロックの SHA-256、環境情報自体の SHA-256、これらをまとめた `context_sha256` と全出力の SHA-256 を記録します。
+`stage`・`bake`・`preview`・`render` の各工程の `manifest.json`（`aether-manifest/0.1`）は、その工程が読む入力と実装の SHA-256、Python・OS・CPU 種別・ライブラリの版と依存ロックの SHA-256、環境情報自体の SHA-256、これらをまとめた `context_sha256` と全出力の SHA-256 を記録します。
 入力の控えは `source/spec.json` とその横の相対パスに残ります。同じ実装・環境での再生成を照合します。
 他の CPU や OS での浮動小数点演算・PNG 圧縮のバイト一致は保証しません。
 技術検査の結果と作品の採否は別です。マニフェストとレポートの `accepted` は常に `false`。

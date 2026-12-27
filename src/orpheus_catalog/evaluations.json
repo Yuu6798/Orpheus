@@ -9266,6 +9266,13 @@
         {"metric": "preview_png_match", "label": "カラーと深度の PNG が両方とも本描画と一致した代表コマ", "unit": "frames", "stat": "count", "value": 4, "n": 4},
         {"metric": "mask_area", "label": "代表コマで塗膜のアルファが 128 以上の画素", "unit": "pixels", "stat": "count", "value": 222079},
         {"metric": "mask_high", "label": "同じ範囲で RGB のどれかが 254 以上の画素", "unit": "pixels", "stat": "count", "with": 1069, "without": 16362},
+        {"metric": "frame30_keepout", "label": "30 コマ目の塗膜内で 254 以上の画素、光粒の保護範囲だけを切り替えて比較", "unit": "pixels", "stat": "count", "with": 1009, "without": 9772},
+        {"metric": "frame30_rolloff", "label": "30 コマ目の同じ範囲で、明部の圧縮だけを切り替えて比較", "unit": "pixels", "stat": "count", "with": 1009, "without": 3372},
+        {"metric": "frame30_ink", "label": "30 コマ目の同じ範囲で、主線だけを切り替えて比較", "unit": "pixels", "stat": "count", "with": 1009, "without": 1018},
+        {"metric": "frame30_shutter", "label": "30 コマ目の同じ範囲で、動きぼかしだけを切り替えて比較", "unit": "pixels", "stat": "count", "with": 1009, "without": 1042},
+        {"metric": "reused_unchanged", "label": "180 度のシャッターで同じ入力を再利用できたコマ", "unit": "frames", "stat": "count", "value": 60, "n": 60},
+        {"metric": "reused_camera_edit", "label": "30 コマ目だけカメラを X 方向に 0.025 m 移した後に再利用できたコマ", "unit": "frames", "stat": "count", "value": 57, "n": 60},
+        {"metric": "redrawn_png_match", "label": "描き直した 29〜31 コマ目でカラーと深度が再利用なしの試写と一致", "unit": "frames", "stat": "count", "value": 3, "n": 3},
         {"metric": "full_high", "label": "60 コマの画面全体で RGB のどれかが 254 以上の画素", "unit": "pixels", "stat": "count", "with": 2852085, "without": 3100420},
         {"metric": "depth_near", "label": "60 コマの画面全体で深度が 65500 以上の画素", "unit": "pixels", "stat": "count", "with": 0, "without": 0}
       ],
@@ -9273,7 +9280,7 @@
       "limitations": [
         "人物 1 体、姿勢 60 コマ、2 秒。カメラは静止時の高さを基準にした。表情のモーフはない。",
         "人物の塗膜から決めた範囲には手前の柱や光粒も映る。254 以上の判定には色の付いた光も含む。",
-        "複数の設定を一緒に変えた。試写とのバイト一致は指定した 4 コマと同じ描画倍率に限る。"
+        "個別の切り替えは 1・30・60 コマ目で確認した。各効果の差は足し合わせられない。試写と比較したのは等倍の代表 4 コマとカメラ修正後の 3 コマに限る。"
       ],
       "not_measured": ["別の人物や室内での効果", "1920×1080 の全編", "映像の採否"],
       "source": "docs/evaluations.md の「回り込みの試写と本描画を同じコマで比べる」"
