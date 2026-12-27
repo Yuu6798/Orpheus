@@ -27,6 +27,7 @@
   * 指各 15 本（`.L` / `.R`）: `Thumb1..3`, `Index1..3`, `Middle1..3`, `Ring1..3`, `Little1..3`
   * 自動補助骨 16 本（`helpers: true` 既定）: `{Forearm|Shin}.{L|R}.{f25|f50|f75|twist}`。`"full"` は 78 本で、`{UpperArm|Thigh}.{L|R}.{f25|f50|f75|t0|t33|t67}`・`Forearm.{L|R}.{t33|t67|t100}`・`{Hand|Foot}.{L|R}.f50`・指の `.f50` が付く。`false` で無し
 * **`pose` と `motion`**: `pose` は `"pose"`・`"step"`・`"tour"`（13 の姿勢を順に。`motion` があると、そちらが使われる）。`motion` は `{"file": 登録名, "fps": [n, d]}` か `{"fps": [n, d], "gait": ["stand", "start", "walk", "faster", "run", "slower", "stop"] の並び}`。並びの代わりに `{"order": [...], "travel": bool, "walk": {変える値}}` も書ける。
+* **`motions`**: ビューアーだけに足す動き。`[{"label": ボタンの文字, "gait"・"file"・"pose" のどれか 1 つ, "fps": [n, d]}, …]`。書いた順にボタンが並ぶ（`fps` は `pose` とは書けない）。`motion` にも `label` を書ける。
   * `rig.bindings`（ワイルドカード可、例 `"horn.*": "Head"`）と `frame.part(..., shares=...)` は**同じ部品名で両方指定不可**（ワイルドカードに当たるだけなら `shares` を使う）。`rig.crown_row`（頭頂行）と `rig.joints`（`{"JointName": [across, forward, row]}` 全身シート画素）で関節位置を上書き可能。
   * **`Piece.line` / `Frame.part`**: `Piece(..., line=per_point_1d_or_scalar)` は頂点数 `len(piece.points)` と同長の 1D 配列またはスカラーを受け取り、`Frame.part` が自動で分割頂点へ転写する。
   * **`Cloth` の `paint(t)` に渡る `t`（`texels` 辞書）のキー**: `t["p"]` `(h,w,3)` craft 座標、`t["n"]` `(h,w,3)` 法線、`t["u"]`・`t["v"]` `(h,w)` 展開 UV `[0..1]`、`t["s"]` `(h,w)` 横方向実長。`cloth.form(t, dark)` や `cloth.lengths(t, middle)` にそのまま渡せる。

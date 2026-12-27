@@ -1,19 +1,23 @@
-"""The tour through the postures that show where a figure breaks, and the pictures of a build without a browser."""
+"""The tour through the postures that show where a figure breaks, the motions that the viewer offers, and the pictures of
+a build without a browser."""
 
 import base64
 import json
 import re
+from dataclasses import dataclass
 
 import numpy as np
 import pytest
 from PIL import Image
 
+from daedalus import films
 from daedalus.build import build
-from daedalus.contract import read, write
+from daedalus.contract import Design, read, write
 from daedalus.coords import Coords
 from daedalus.craft.posing import MAIN, SIGN, Poser
 from daedalus.craft.tries import TRIES, tour
 from daedalus.craft.viewing import Viewing, main
+from daedalus.physics.motion import ACTOR
 from daedalus.rig.skeleton import humanoid
 from daedalus.verify import verify
 
@@ -161,14 +165,71 @@ def boxes(tmp_path_factory):
     return folder / "take"
 
 
+def shown(take):
+    """What the viewer of a take was given."""
+    (text,) = re.findall(r'id="data"[^>]*>([^<]+)<', (take / "viewer.html").read_text("utf-8"))
+    return json.loads(base64.b64decode(text))
+
+
 def test_the_viewer_offers_the_postures_in_their_order(boxes):
-    page = (boxes / "viewer.html").read_text("utf-8")
-    (text,) = re.findall(r'id="data"[^>]*>([^<]+)<', page)
-    data = json.loads(base64.b64decode(text))
+    (film,) = shown(boxes)["films"]
     marks = read(boxes / "playback.json")["marks"]
-    assert data["marks"] == [[m["label"], m["frame"]] for m in marks]
+    assert film["marks"] == [[m["label"], m["frame"]] for m in marks]
     assert [m["name"] for m in marks] == list(TRIES)
-    assert page.count('id="marks"') == 1
+    assert (boxes / "viewer.html").read_text("utf-8").count('id="marks"') == 1
+
+
+def test_more_motions_go_into_the_viewer_and_nowhere_else(boxes, tmp_path):
+    more = [{"label": "歩く", "gait": ["walk"], "fps": [12, 1]}, {"label": "足踏み", "pose": "step"}]
+    build(spec_of(tmp_path, motions=more), tmp_path / "take")
+    assert verify(tmp_path / "take", tmp_path / "spec.json")["technical_pass"]
+    alone, many = shown(boxes), shown(tmp_path / "take")
+    assert [film["label"] for film in many["films"]] == ["確認ポーズ", "歩く", "足踏み"]
+    listed = read(tmp_path / "take" / "motions.json")["motions"]
+    assert [(m["label"], m["source"], m["fps"]) for m in listed] == [
+        ("歩く", "gait", [12, 1]),
+        ("足踏み", "step", [30, 1]),
+    ]
+    assert [film["count"] for film in many["films"][1:]] == [m["frames"] for m in listed]
+    assert many["films"][:1] == alone["films"] and many["breath"] == alone["breath"]
+    names = {p.name for p in boxes.iterdir()}
+    assert {p.name for p in (tmp_path / "take").iterdir()} == names | {"motions.json"}
+    for name in names - {"viewer.html", "manifest.json", "source"}:
+        assert (boxes / name).read_bytes() == (tmp_path / "take" / name).read_bytes(), name
+
+
+def test_one_of_the_motions_can_come_from_a_file(tmp_path):
+    skeleton = humanoid(Coords(0.005, 346), {})
+    rest = np.array([skeleton.rest[skeleton.index(k)] for k in ACTOR])
+    clip: dict = dict(points=np.stack([rest] * 3), rotations=np.broadcast_to(np.eye(3), (3, len(rest), 3, 3)))
+    parent = np.minimum(np.arange(len(rest)), 1) - 1
+    np.savez(tmp_path / "stay.npz", fps=[24, 1], names=np.array(ACTOR), rest=rest, parent=parent, **clip)
+    more = [{"label": "動かない", "file": "stay"}]
+    design = Design.load(spec_of(tmp_path, files={"stay": "stay.npz"}, motions=more))
+    (film,) = films.others(design, skeleton, None)
+    assert (film.label, film.source, film.fps) == ("動かない", "actor", (24, 1))
+    assert np.allclose(film.base, np.eye(4))
+
+
+@pytest.mark.parametrize(
+    "motions, message",
+    [
+        ({"run": {"gait": ["run"]}}, "motions must be a list"),
+        (["run"], "motions[0] needs a label and one of gait, file and pose"),
+        ([{"label": "a", "gait": ["run"], "pose": "step"}], "motions[0] needs a label and one of"),
+        ([{"label": "a", "gait": ["run"], "speed": 2}], "motions[0] needs a label and one of"),
+        ([{"label": "a", "pose": "tour", "fps": [30, 1]}], "fps, but not with pose"),
+        ([{"gait": ["run"]}], "motions[0] needs a label, the text of its button"),
+        ([{"label": 3, "pose": "step"}], "motions[0] needs a label, the text of its button"),
+    ],
+)
+def test_a_motion_that_says_too_much_or_too_little_stops(motions, message):
+    @dataclass
+    class Asked:
+        data: dict
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        list(films.others(Asked({"motions": motions}), None, None))
 
 
 def test_pictures_go_along_with_a_figure_that_walks_away(tmp_path):
@@ -181,8 +242,7 @@ def test_pictures_go_along_with_a_figure_that_walks_away(tmp_path):
         spec.write_text(json.dumps({k: v for k, v in read(spec).items() if k != "pose"}), encoding="utf-8")
         build(spec, tmp_path / name / "take")
         takes.append(tmp_path / name / "take")
-        (text,) = re.findall(r'id="data"[^>]*>([^<]+)<', (takes[-1] / "viewer.html").read_text("utf-8"))
-        assert json.loads(base64.b64decode(text))["away"] is travel
+        assert shown(takes[-1])["films"][0]["away"] is travel
     here, away = map(Viewing, takes)
     last = len(here.matrices) - 1
     assert np.abs(away.matrices[last, 0, 1, 3] - here.matrices[last, 0, 1, 3]) > 1

@@ -38,8 +38,9 @@ input[type=checkbox]:checked:before{left:18px}select{width:100%;min-width:0;padd
 #vowels{margin-top:8px;gap:4px}#vowels button{flex:1;padding:5px 0}#gazeBox label{white-space:nowrap;height:26px}
 #amount{min-width:42px;text-align:right}.bar{gap:8px}.quiet{font-size:12px}footer{padding:0 28px;border-top:1px solid var(--line);background:var(--paper);gap:18px}
 footer input{flex:1}#play{min-width:81px}#clock{min-width:85px;text-align:center}#motion{font-weight:600;white-space:nowrap}#numbers{padding-left:20px;border-left:1px solid var(--line);white-space:nowrap}#scrub{accent-color:var(--accent)}
+#films{display:flex;gap:4px;flex:none;max-width:45%;overflow-x:auto}footer button{flex:none;white-space:nowrap}#marks{width:auto;flex:0 1 150px;min-width:80px}
 @media(max-width:940px){#numbers,#status,.tag,#total{display:none}main{grid-template-columns:minmax(0,1fr) 255px}aside{padding:16px}nav button{padding:5px 10px}}
-@media(max-width:670px){body{height:auto;min-height:100vh;display:block}header{padding:12px 14px}h1{font-size:16px}h1 span,#motion,#saveText{display:none}main{display:block}#desk{height:65dvh;min-height:395px}aside{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-bottom:90px}aside section+section{margin-top:0;border:none;padding-top:0}.modes{grid-template-columns:1fr}footer{padding:12px;position:fixed;bottom:0;left:0;right:0;gap:6px;z-index:4}#tip{font-size:11px}#play{min-width:60px}#clock{font-size:10px;min-width:68px}nav button{padding:5px 9px}}
+@media(max-width:670px){body{height:auto;min-height:100vh;display:block}header{padding:12px 14px}h1{font-size:16px}h1 span,#motion,#saveText{display:none}main{display:block}#desk{height:65dvh;min-height:395px}aside{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-bottom:90px}aside section+section{margin-top:0;border:none;padding-top:0}.modes{grid-template-columns:1fr}footer{padding:12px;position:fixed;bottom:0;left:0;right:0;gap:6px;z-index:4}#tip{font-size:11px}#play{min-width:60px}#clock{font-size:10px;min-width:68px}nav button{padding:5px 9px}footer.many{flex-wrap:wrap}.many #films{order:-1;width:100%;max-width:none}.many #marks{width:auto;flex:1 1 90px}main:has(+.many) aside{padding-bottom:140px}}
 [hidden]{display:none!important}
 .primary:hover{background:var(--teal);color:white}
 dialog{background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:14px;padding:20px}
@@ -81,6 +82,8 @@ dialog .row{flex-wrap:wrap}dialog .row h2{margin-bottom:0}dialog .row select{wid
 <label class="switch" id="swingBox" hidden>揺れ物理<input type="checkbox" id="swing" checked></label>
 <label class="switch" id="followBox" hidden>光がついて来る<input type="checkbox" id="follow" checked></label>
 <label class="switch" id="duskBox" hidden>夕暮れ<input type="checkbox" id="dusk"></label>
+<label class="switch">息づかい<input type="checkbox" id="breath"></label>
+<label class="switch">自動回転<input type="checkbox" id="spin"></label>
 </section>
 <section>
 <h2><small>03</small>設定画を重ねる</h2>
@@ -100,7 +103,7 @@ dialog .row{flex-wrap:wrap}dialog .row h2{margin-bottom:0}dialog .row select{wid
 </aside>
 </main>
 <footer>
-<button id="play" class="primary">▶ 再生</button><span id="motion"></span>
+<button id="play" class="primary">▶ 再生</button><span id="motion"></span><div id="films" role="group" aria-label="動き" hidden></div>
 <select id="marks" aria-label="姿勢" hidden><option value="">姿勢を選ぶ</option></select>
 <input type="range" id="scrub" aria-label="フレーム" min="0" value="0">
 <output id="clock"></output><button id="bind">基本姿勢</button>
@@ -847,12 +850,19 @@ async function init(){
   const light=data.coarse&&buffer(decode(data.coarse.faces,Uint32Array),gl.ELEMENT_ARRAY_BUFFER);
   const whole=buffer(indices,gl.ELEMENT_ARRAY_BUFFER);
   gl.bindVertexArray(null);
-  const stride=data.bones.length*16, sway=data.sway, frames=data.count;
-  const track=sway?chains.carried(decode(data.track),stride,frames,sway):decode(data.track);
-  const headDelta=decode(data.headDelta);
-  let simulated=data.drivers.length?swingTrack(track,stride,data.drivers):track;
-  if(sway)simulated=chains.solved(simulated,stride,frames,sway,decode(sway.turns,Int16Array),decode(sway.places),decode(sway.rest));
-  $("swingBox").hidden=!data.drivers.length&&!data.sway;
+  const stride=data.bones.length*16;
+  /** A motion is unpacked when it is first shown: `stiff` with hair and cloth firm on the body, `swung` with their sway. */
+  function unpacked(film){
+    if(film.stiff)return film;
+    const {count,drivers,sway}=film, full=body=>sway?chains.carried(decode(body),stride,count,sway):decode(body);
+    film.stiff=full(film.track);
+    film.swung=film.loose?full(film.loose):drivers.length?swingTrack(film.stiff,stride,drivers):film.stiff;
+    if(sway)film.swung=chains.solved(film.swung,stride,count,sway,decode(sway.turns,Int16Array),decode(sway.places),decode(sway.rest));
+    film.head=decode(film.headDelta);
+    return film;
+  }
+  let film=unpacked(data.films[0]);
+  $("swingBox").hidden=!data.films.some(f=>f.drivers.length||f.sway);
   $("swing").onchange=()=>{lastPose=null;draw()};
   const rest=new Float32Array(stride);
   for(let i=0;i<stride;i+=16)for(let j=0;j<4;j++)rest[i+j*5]=1;
@@ -924,9 +934,6 @@ async function init(){
   data.bones.forEach((part,i)=>$("joint").add(new Option(part,i)));
   $("joint").value=Math.max(0,data.bones.indexOf("Forearm.L"));
   $("total").textContent=count.toLocaleString()+" VERTS  /  "+(indices.length/3).toLocaleString()+" TRIS";
-  $("motion").textContent=data.motion;
-  $("numbers").textContent=data.bones.length+" BONES · "+data.fps.toFixed(2)+" FPS";
-  $("scrub").max=data.count-1;
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
   let dirty=true, lastPose=null, corrected=null, lastPart=null, lastFace=null;
@@ -949,17 +956,34 @@ async function init(){
       gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,first*4);
     }
   }
+  // Standing and breathing: how much of it there is (0 to 1), how long it has gone on, and the posture of the moment
+  let calm=0, beat=0, breaths=0;
+  const living=new Float32Array(stride);
+  const free=()=>pose<0&&!playing&&!+$("opacity").value;
+  const moving=()=>playing||$("spin").checked||calm>0||$("breath").checked&&free();
+  /** It comes in slowly and goes out quickly. A motion or a drawing that needs the posture has it at once. */
+  function breathe(dt){
+    const on=free()&&$("breath").checked;
+    if(!on&&!calm)return false;
+    calm=!free()?0:on?Math.min(1,calm+dt/1.5):Math.max(0,calm-dt/.4);
+    breaths+=dt;beat++;
+    const {count,fps,swung,stiff}=unpacked(data.breath), much=calm*calm*(3-2*calm);
+    chains.between($("swing").checked?swung:stiff,stride,count,breaths*fps,living);
+    for(let j=0;j<stride;j++)living[j]=rest[j]+much*(living[j]-rest[j]);
+    return true;
+  }
   function draw(){
     layer=0;render();
-    if(finish&&!playing)wake();
+    if(finish||moving())wake();
   }
   function render(){
     const frame=data.views[view],size=frame.size,scale=frame.scale||1;
     const selected=+$("part").value;
-    const current=$("swing").checked?simulated:track;
-    const matrices=pose<0?rest:current.subarray(stride*pose,stride*(pose+1));
-    if(lastPose!==pose||corrected!==$("jacobian").checked||lastPart!==selected||lastFace!==face.shape){
-      skinFrame(matrices);dirty=true;lastPose=pose;corrected=$("jacobian").checked;lastPart=selected;
+    const alive=calm&&free(), posture=alive?-1-beat:pose;
+    const current=$("swing").checked?film.swung:film.stiff;
+    const matrices=alive?living:pose<0?rest:current.subarray(stride*pose,stride*(pose+1));
+    if(lastPose!==posture||corrected!==$("jacobian").checked||lastPart!==selected||lastFace!==face.shape){
+      skinFrame(matrices);dirty=true;lastPose=posture;corrected=$("jacobian").checked;lastPart=selected;
       lastFace=face.shape;
     }
     const cos=Math.cos(angle),sin=Math.sin(angle),cosT=Math.cos(tilt),sinT=Math.sin(tilt);
@@ -967,13 +991,13 @@ async function init(){
     const shift=(size[0]*.5-frame.origin[0])*unit/scale;
     const center=[right[0]*shift,right[1]*shift,height-(size[1]*.5-frame.origin[1])*unit/scale];
     if(frame.follow_head&&pose>=0){
-      for(let i=0;i<3;i++)center[i]+=headDelta[3*pose+i];
+      for(let i=0;i<3;i++)center[i]+=film.head[3*pose+i];
     }
     const span=size.map(v=>v*unit/(scale*zoom));
     const hips=data.hips; // the shadows are drawn around the body, which goes where the hips go
     const anchor=[0,1,2].map(i=>matrices[i]*hips[0]+matrices[4+i]*hips[1]+matrices[8+i]*hips[2]+matrices[12+i]
         -hips[i]+(i===2?height*.5:0));
-    if(data.away&&!frame.follow_head)for(let i=0;i<2;i++)center[i]+=anchor[i]; // goes along through the room
+    if(film.away&&!frame.follow_head)for(let i=0;i<2;i++)center[i]+=anchor[i]; // goes along through the room
     const camera=$("ortho").checked?0:height*1.7, pixel=span[1]/canvas.height, still=finish&&finishing.nudge(layer);
     if(finish&&!layer){
       const suns=$("follow").checked?lights.map(v=>finishing.around(v,angle)):lights, body=axis=>finishing.reach(room,matrices,axis);
@@ -981,7 +1005,7 @@ async function init(){
       held={suns,maps:suns.map(v=>finishing.lightBox(v,body,corners,texels,tall/1.6))};dirty=true;
     }
     if(finish)for(let i=0;i<3;i++)center[i]+=pixel*(right[i]*still[0]+up[i]*still[1]);
-    const suns=finish?held.suns:lights, rough=!!light&&playing&&pixel>.00035*tall/1.6;
+    const suns=finish?held.suns:lights, rough=!!light&&moving()&&pixel>.00035*tall/1.6;
     const lightMaps=finish?held.maps.flatMap(m=>m.matrix):lights.flatMap(v=>lightMap(v,anchor,height*.72));
     gl.bindVertexArray(scene);
     gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
@@ -1040,7 +1064,7 @@ async function init(){
       integer(main,"pass",2);triangles();gl.disable(gl.BLEND);
     }
     if(finish)pictures.close(layer++);
-    $("clock").textContent=(pose<0?"—":pose+1)+" / "+data.count;
+    $("clock").textContent=(pose<0?"—":pose+1)+" / "+film.count;
     $("scrub").value=Math.max(0,pose);
     const error=gl.getError();
     if(error!==gl.NO_ERROR)throw Error("WebGL 2 rendering error "+error+" at frame "+pose);
@@ -1059,16 +1083,38 @@ async function init(){
     $("opacity").value=value;$("sheet").style.opacity=value/100;$("amount").value=value+"%";
   }
   // One booking for playback and faces. A second one would draw every frame twice.
-  let request=0;
+  let request=0, last=0;
   const wake=()=>{if(!request)request=requestAnimationFrame(tick)};
   face.onwake=wake;
   function stop(){
     playing=false;$("play").textContent="▶ 再生";
   }
+  function start(){
+    overlay();playing=true;paused=performance.now()-Math.max(0,pose)*1000/film.fps;
+    $("play").textContent="Ⅱ 停止";wake();
+  }
+  /** Another motion, from its beginning. */
+  function choose(i){
+    film=unpacked(data.films[i]);lastPose=null;
+    [...$("films").children].forEach((b,k)=>active(b,k===i));
+    $("motion").textContent=film.label;$("scrub").max=film.count-1;
+    $("numbers").textContent=data.bones.length+" BONES · "+film.fps.toFixed(2)+" FPS";
+    $("marks").options.length=1;
+    for(const [text,at] of film.marks||[])$("marks").add(new Option(text,at));
+    $("marks").hidden=!film.marks;
+  }
+  if(data.films.length>1){
+    $("motion").hidden=true;$("films").hidden=false;document.querySelector("footer").classList.add("many");
+    data.films.forEach((f,i)=>{
+      const b=document.createElement("button");b.textContent=f.label;$("films").append(b);
+      b.onclick=()=>{choose(i);pose=-1;start()};
+    });
+  }
+  choose(0);
   function camera(name){
     if(!data.views[name])return;
     view=name;angle=({front:0,portrait:0,left:Math.PI/2,face:Math.PI/2,right:-Math.PI/2,back:Math.PI,oblique:Math.PI/4,oblique_right:-Math.PI/4})[name];tilt=0;zoom=1;
-    $("ortho").checked=true;
+    $("ortho").checked=true;$("spin").checked=false;
     const ref=data.sheets[name];
     $("opacity").disabled=!ref;
     if(ref)$("sheet").src="data:image/png;base64,"+ref;
@@ -1080,11 +1126,20 @@ async function init(){
   for(const b of document.querySelectorAll("[data-view]")){
     b.hidden=!data.views[b.dataset.view];b.onclick=()=>camera(b.dataset.view);
   }
-  $("reset").onclick=()=>{stop();pose=-1;overlay();face.rest();$("part").value=-1;$("modes").children[0].click();camera(view)};
+  $("reset").onclick=()=>{stop();pose=-1;overlay();face.rest();$("breath").checked=false;$("part").value=-1;$("modes").children[0].click();camera(view)};
   $("opacity").oninput=e=>{stop();pose=-1;overlay(+e.target.value);camera(view)};
   for(const key of ["shadow","jacobian","outline","ortho","part","joint","follow","dusk"]){
     $(key).onchange=()=>{if(key==="ortho")overlay();$("desk").classList.toggle("dusk",$("dusk").checked);dirty=true;draw()};
   }
+  $("spin").onchange=()=>{
+    if($("spin").checked){overlay();for(const b of document.querySelectorAll("[data-view]"))active(b,false)}
+    draw();
+  };
+  $("breath").onchange=()=>{ // eyes that never blink would look dead beside it
+    if($("breath").checked)overlay();
+    if(!$("blinkBox").hidden&&$("blink").checked!==$("breath").checked)$("blink").click();
+    draw();
+  };
   let drag;
   canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,tilt]};
   canvas.onpointermove=e=>{
@@ -1096,25 +1151,25 @@ async function init(){
   canvas.onwheel=e=>{e.preventDefault();overlay();zoom=Math.min(6,Math.max(.25,zoom*Math.exp(-e.deltaY*.0015)));draw()};
   $("bind").onclick=()=>{stop();pose=-1;draw()};
   $("scrub").oninput=e=>{stop();overlay();pose=+e.target.value;draw()};
-  for(const [text,at] of data.marks||[])$("marks").add(new Option(text,at));
-  $("marks").hidden=!data.marks;
   $("marks").onchange=e=>{if(e.target.value){stop();overlay();pose=+e.target.value;draw()}};
   function tick(t){
     request=0;
+    const dt=Math.min(.05,Math.max(0,(t-last)*.001));last=t;
     let changed=false;
     if(playing){
-      const next=Math.floor(Math.max(0,t-paused)*.001*data.fps)%data.count;
+      const next=Math.floor(Math.max(0,t-paused)*.001*film.fps)%film.count;
       if(next!==pose){pose=next;changed=true}
     }
+    if($("spin").checked&&!drag){angle+=dt*Math.PI/6;changed=true}
+    if(breathe(dt))changed=true;
     if(face.step(t*.001))changed=true;
     if(changed)draw();
-    else if(finish&&!playing&&layer<pictures.most)render();
-    if(playing||face.alive||finish&&layer<pictures.most)wake();
+    else if(finish&&!moving()&&layer<pictures.most)render();
+    if(moving()||face.alive||finish&&layer<pictures.most)wake();
   }
   $("play").onclick=()=>{
-    if(playing){stop();if(finish)draw();return;}
-    overlay();playing=true;paused=performance.now()-Math.max(0,pose)*1000/data.fps;
-    $("play").textContent="Ⅱ 停止";wake();
+    if(!playing)return start();
+    stop();if(finish)draw();
   };
   document.addEventListener("keydown",e=>{
     if(e.target.matches("input,select,button"))return;
@@ -1142,7 +1197,7 @@ async function init(){
   if(location.hash==="#proof"){
     const proof={image:capture()};
     function sample(){
-      pose=Math.floor(data.count/3);draw();
+      pose=Math.floor(film.count/3);draw();
       gl.bindVertexArray(null);
       const result=[];
       for(const source of [pos,nor]){

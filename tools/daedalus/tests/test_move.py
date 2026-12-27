@@ -79,11 +79,12 @@ def test_the_viewer_carries_the_chains(doll):
     page = (doll / "viewer.html").read_text(encoding="utf8")
     (text,) = re.findall(r'<script id="data"[^>]*>([^<]+)</script>', page)
     data = json.loads(base64.b64decode(text))
-    assert data["motion"] == "歩きと走り" and data["count"] == 114
-    assert len(data["bones"]) == 283 and data["sway"]
+    (film,) = data["films"]
+    assert film["label"] == "歩きと走り" and film["count"] == 114
+    assert len(data["bones"]) == 283 and film["sway"] and data["breath"]["sway"]
 
 
 def test_a_gait_takes_its_own_settings_only(tmp_path):
     spec = spec_of(tmp_path, motion={"fps": [24, 1], "gait": ["stand"], "file": "dance.npz"})
-    with pytest.raises(ValueError, match="takes only gait and fps, not .'file'."):
+    with pytest.raises(ValueError, match="motion with a gait takes only gait, fps and label, not .'file'."):
         build(spec, tmp_path / "take")

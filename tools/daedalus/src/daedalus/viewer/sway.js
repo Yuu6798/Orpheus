@@ -28,3 +28,15 @@ function solved(track, stride, count, sway, turns, places, rest) {
   }
   return out;
 }
+
+/** A posture between the frames of a loop, on a smooth line through four of them. `at` counts in frames. */
+function between(track, stride, count, at, out) {
+  const i = Math.floor(at), s = at - i;
+  const shares = [((2 - s) * s - 1) * s / 2, ((3 * s - 5) * s * s + 2) / 2, ((4 - 3 * s) * s + 1) * s / 2, (s - 1) * s * s / 2];
+  out.fill(0);
+  shares.forEach((share, k) => {
+    const from = (i + k - 1 + count) % count * stride;
+    for (let j = 0; j < stride; j++) out[j] += share * track[from + j];
+  });
+  return out;
+}

@@ -13,7 +13,7 @@ uv run --no-sync daedalus verify ../../projects/doll/take --spec ../../projects/
 uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/doll/take ../../projects/doll/again
 ```
 
-`take/viewer.html` を WebGL2 対応のブラウザーで開きます。ネット接続は要りません。ドラッグで回転、ホイールで拡大、スペースで再生・停止、数字の 1〜8 で表示モードを選べます。設定画の濃さを変えると基本姿勢の正射影に戻ります。影や線、法線補正、揺れを切り替えて原因を切り分けてください。
+`take/viewer.html` を WebGL2 対応のブラウザーで開きます。ネット接続は要りません。ドラッグで回転、ホイールで拡大、スペースで再生・停止、数字の 1〜8 で表示モードを選べます。「息づかい」で立ち姿が息をし、「自動回転」で 12 秒に 1 周します。設定画の濃さを変えると基本姿勢の正射影に戻ります。影や線、法線補正、揺れを切り替えて原因を切り分けてください。
 
 - `demo` は合成設定画と目・まつ毛などの層マスクも生成します。`--detailed` で高精細塗膜、透かし模様、顔の起伏、自由曲線の髪、左右の斜めカメラを加えます。
 - ソース一式には小さな [設計書](examples/spec.json) と [組立コード](examples/build.py) もあります。`uv run --no-sync daedalus build examples/spec.json ../../projects/mini` で外部素材なしに組み立てられます。この例は紙の照合を省いています。
@@ -179,6 +179,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `weights` | 行と関節からの重み、下の面からの写し、脇の伸びのならし、束の骨 |
 | `sway` | 髪・袖・裾・飾りの揺れ。体と床に当たり、となりの鎖とそろい、手足は袖と裾の外へ出ない |
 | `gait`、`steps` | 床を押す力から解く、立つ・歩く・走ると、その間。すべらず、床にもぐらない足 |
+| `breath` | 立っている間の息づかい。胸・肩・頭がわずかに動き、そよ風が吹く。腰と脚は動かない |
 | `posing`、`tries` | 「腕を何度上げる」「足をどこに置く」からの姿勢。壊れる所を見る 13 の姿勢 |
 | `viewing` | 組んだ結果を、どの向き・どの姿勢でも描く。部品を隠す、色分けする、1 点に重なる部品を挙げる、1 コマだけ飛ぶ骨を探す（`python -m daedalus.craft.viewing`） |
 | `pieces`、`curves`、`raster`、`patch` | 点・四角形・絵の番地から部品への変換、曲線とむら、画素の計算、網目の張り直しと描いた線の消し込み |
@@ -235,6 +236,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 - `pose` は `pose`・`step`・`tour` です（`motion` があると、そちらが使われます）。確認用ポーズはビューアーで再生できます。`tour` は、腕・胴・脚を順に大きく動かす 13 の姿勢で、ビューアーの一覧から 1 つずつ選べます。
 - 揺れは 2 通りあります。設計書の `chains` は、鎖 1 本ずつの簡単な揺れです。120 Hz で解き、鎖ごとに `stiffness`、`drag`、`acceleration` を調整します。`chains` の `parent` と `capsules` の `bone` には、揺れない骨を指定します。となりの束とそろえる、裾に脚を通さない、髪を布の外に置くときは、組立コードで `ctx.sway` を使います（[手引き](../../docs/daedalus-craft.md#髪と布を揺らす)）。結果は `sway.json` に出ます。
 - `"motion": {"fps": [60, 1], "gait": ["stand", "start", "walk", "walk", "stop", "stand"]}` で、立つ・歩く・走ると、その間の動きを作ります（[手引き](../../docs/daedalus-craft.md#歩く走る止まる)）。結果は `gait.json` に出ます。
+- `"motions": [{"label": "走る", "gait": ["run", "run"]}]` のように足すと、ビューアーの下に動きのボタンが並びます（[手引き](../../docs/daedalus-craft.md#動きを切り替える)）。1 つに `gait`・`file`・`pose` のどれかを書きます。ほかの出力は、`motion` の 1 本だけです。
 - 本番の振付とリグ移植は Terpsichore 側で行います。`take/bind.npz` を Terpsichore の job の `inputs.bind` に指定できます。`map.json` は骨名の対応です。
 - 生成されたファイルを設計書のディレクトリに置き、`"files":{"dance":"target.npz"}` と `"motion":{"file":"dance","fps":[60000,1001]}` を指定します。`target.npz` は同じ bind で作り、生成時と同じフレームレートを明示します。Terpsichore の `motion.npz` と `motion.bvh` も直接読み込めます。動きを指定した GLB には振付を入れ、VRM は基本姿勢で出力します。
 
@@ -259,6 +261,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `faces.json`、`faces.png` | 表情の表（形の組み合わせ、時間、瞳の数）と、瞳・白目・頬の絵。表情がある設計だけ |
 | `skeleton.json`、`bind.npz`、`map.json`、`poses.npz` | 骨の階層と基本姿勢、振付の受け渡し、毎コマの変形行列 |
 | `sway.json`、`gait.json` | 揺れの報告（体にもぐった深さ、となりとの離れ、折れの角度、いちばん低い点）と、歩きの報告（足のすべり、床との離れ、ひざ、歩幅）。使った設計だけ |
+| `motions.json` | ビューアーに足した動きのボタンの文字・コマ数・出どころ。`motions` を書いた設計だけ |
 | `contact.json`、`layers.json`、`normals.json` | 足底、重ねた面の対応点、斜めの確認画像で見えた裏面 |
 | `viewer.html`、`clay_oblique*.png`、`*_over.png`、`notes.json` | オフラインの確認画面、無彩色の立体確認、設定画を登録した方向の重ね合わせと直す位置 |
 | `source/`、`manifest.json` | 入力のコピー、コード・入力・出力の SHA-256、環境と構造の記録 |

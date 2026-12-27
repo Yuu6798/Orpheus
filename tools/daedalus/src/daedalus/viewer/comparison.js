@@ -11,7 +11,7 @@
   camera("front");
   const pane=document.createElement("dialog");
   pane.setAttribute("aria-label","同枠比較");
-  pane.innerHTML=`<div class="row"><h2>同枠比較　/　${pose<0?"基本姿勢":(pose+1)+" / "+data.count+" コマ"}</h2><select aria-label="比較の方向"></select><button class="end">閉じる</button></div>
+  pane.innerHTML=`<div class="row"><h2>同枠比較　/　${pose<0?"基本姿勢":(pose+1)+" / "+film.count+" コマ"}</h2><select aria-label="比較の方向"></select><button class="end">閉じる</button></div>
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;text-align:center;margin:12px 0"></div>
     <p class="mono"></p><small>青は WebGL2 だけ、朱は EEVEE だけの画素です。色差は両方の不透明部で比較します。</small>`;
   const select=pane.querySelector("select");

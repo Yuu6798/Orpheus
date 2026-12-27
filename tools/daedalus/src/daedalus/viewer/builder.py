@@ -32,12 +32,6 @@ def picture(im):
     return encoded(out.getvalue())
 
 
-def label(motion):
-    if motion is None:
-        return "確認ポーズ"
-    return "歩きと走り" if isinstance(motion, dict) and "gait" in motion else "Terpsichore"
-
-
 def sway_track(sk, matrices):
     """Chain bones as turns in 16 bits and places. Four numbers for a turn say the same as nine, in a third of the room."""
     n = matrices.shape[1]
@@ -57,6 +51,29 @@ def sway_track(sk, matrices):
     )
 
 
+def played(sk, film):
+    """A motion as the viewer plays it: the bones of the body, and what swings by itself."""
+    n = 0 if film.swayed is None else film.swayed.shape[1]
+    head, body = sk.index("Head"), slice(len(sk.names) - n)
+    out = dict(
+        label=film.label,
+        track=pack(film.base[:, body].swapaxes(-1, -2)),
+        headDelta=pack(head_displacement(sk.rest[head], film.base[:, head])),
+        count=len(film.base),
+        fps=film.fps[0] / film.fps[1],
+        drivers=film.drivers,
+    )
+    if film.marks:
+        out["marks"] = [[m["label"], m["frame"]] for m in film.marks]
+    if film.report:
+        out["away"] = film.report["travel"]
+    if film.loose is not None:
+        out["loose"] = pack(film.loose[:, body].swapaxes(-1, -2))
+    if n:
+        out["sway"] = sway_track(sk, film.swayed)
+    return out
+
+
 def light_mesh(mesh, materials, maps, size):
     """Fewer triangles over the same points, part by part, for shadows and outlines while things move."""
     part = mesh["part"][mesh["faces"][:, 0]]
@@ -69,7 +86,8 @@ def light_mesh(mesh, materials, maps, size):
     return dict(faces=pack(faces, "<u4"), draws=draws)
 
 
-def write_viewer(folder, design, mesh, sk, track, fps, views, drivers, swayed=None):
+def write_viewer(folder, design, mesh, sk, views, films, breath):
+    """films: the motions that can be chosen, the main one first. breath: what is shown while none is played."""
     mats = read(folder / "materials.json")
     look = read(folder / "look.json")
     props = []
@@ -138,19 +156,15 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers, swayed=No
         names=mesh["part_names"].tolist(),
         bones=sk.names,
         coords=design.data["coords"],
-        track=pack((track if swayed is None else track[:, : -swayed.shape[1]]).swapaxes(-1, -2)),
-        headDelta=pack(head_displacement(sk.rest[head], track[:, head])),
+        films=[played(sk, film) for film in films],
+        breath=played(sk, breath),
         hips=sk.rest[0].tolist(),
-        count=len(track),
-        fps=fps,
         ink=look["ink"],
         lights=look["lights"],
         brow=look["brow"],
         views=views,
-        drivers=drivers,
         maps=[encoded((folder / path).read_bytes()) for path in maps],
         draws=draws,
-        motion=label(design.data.get("motion")),
     )
     if finished is not None:
         low, high = mesh["vertices"][:, 2].min(), mesh["vertices"][:, 2].max()
@@ -165,12 +179,6 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers, swayed=No
             data["gloss"] = picture(glossy)
         if finished["coarse_from"] is not None and len(mesh["faces"]) > finished["coarse_from"]:
             data["coarse"] = light_mesh(mesh, mats, maps, float(high - low) / 1.6)
-    if marks := read(folder / "playback.json").get("marks"):
-        data["marks"] = [[m["label"], m["frame"]] for m in marks]
-    if (folder / "gait.json").is_file():
-        data["away"] = read(folder / "gait.json")["travel"]
-    if swayed is not None:
-        data["sway"] = sway_track(sk, swayed)
     if (folder / "faces.json").is_file():
         sheet = folder / "faces.png"
         data["expressions"] = dict(
@@ -186,7 +194,7 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers, swayed=No
     swing = (ROOT / "swing.js").read_text("utf-8")
     template = template.replace("__SWING_TRACK__", f"(() => {{\n{swing}\nreturn swingTrack;\n}})()")
     sway = (ROOT / "sway.js").read_text("utf-8")
-    template = template.replace("__CHAINS__", f"(() => {{\n{sway}\nreturn {{carried, solved}};\n}})()")
+    template = template.replace("__CHAINS__", f"(() => {{\n{sway}\nreturn {{carried, solved, between}};\n}})()")
     finish = (ROOT / "finish.js").read_text("utf-8")
     names = "around, boxes, reach, seen, lightBox, nudge, line"
     template = template.replace("__FINISH__", f"(() => {{\n{finish}\nreturn {{{names}}};\n}})()")

@@ -93,6 +93,11 @@ def unread(picture: Image.Image, lines: Mapping[str, Any], near: float = 3, **dr
     return drawn(picture, **drawing) & away
 
 
+def _touching(a, b):
+    """Whether two boxes (left, top, right, bottom) share any room."""
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
 def overlay(
     picture: Image.Image,
     box: Sequence[float],
@@ -101,7 +106,7 @@ def overlay(
     step: int = 0,
     rest: bool = True,
 ) -> Image.Image:
-    """The same enlarged box with the read lines on it: a dot on each point, and the name beside the first.
+    """The same enlarged box with the read lines on it: a dot on each point, and the name beside the first that is free.
 
     The drawn lines that are still `unread` are pink. Look at them and read on, until only the short strands inside
     the locks are left. rest=False leaves them as they are, where only a few lines are wanted.
@@ -112,7 +117,7 @@ def overlay(
     if rest:
         missed = Image.fromarray(unread(picture, lines).astype(np.uint8) * 200)
         sheet.paste(PINK, (MARGIN, MARGIN), missed.resize(size, Image.Resampling.BILINEAR, box=area))
-    inked, font = sheet.copy(), ImageFont.load_default(12)
+    inked, font, names = sheet.copy(), ImageFont.load_default(12), []
     pen = ImageDraw.Draw(inked)
     for k, (name, line) in enumerate(lines.items()):
         points = line["points"] if isinstance(line, Mapping) else line
@@ -124,10 +129,13 @@ def overlay(
         pen.line(curve, fill=ink, width=2)
         for x, y in at:
             pen.ellipse((x - 3, y - 3, x + 3, y + 3), fill="white", outline=ink, width=2)
-        seen = [(x, y) for x, y in at if MARGIN <= x < sheet.width and MARGIN + 12 <= y < sheet.height]
+        seen = [(x + 6, y - 6) for x, y in at if MARGIN <= x < sheet.width and MARGIN + 12 <= y < sheet.height]
         if seen:
-            place = (seen[0][0] + 6, seen[0][1] - 6)
-            pen.text(place, name, fill=ink, font=font, anchor="ls", stroke_width=2, stroke_fill="white")
+            sizes = [pen.textbbox(place, name, font=font, anchor="ls", stroke_width=2) for place in seen]
+            free = [i for i, a in enumerate(sizes) if not any(_touching(a, b) for b in names)]
+            i = free[0] if free else 0
+            names.append(sizes[i])
+            pen.text(seen[i], name, fill=ink, font=font, anchor="ls", stroke_width=2, stroke_fill="white")
     sheet.paste(inked.crop((MARGIN, MARGIN, sheet.width, sheet.height)), (MARGIN, MARGIN))
     return sheet
 
