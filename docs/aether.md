@@ -42,7 +42,8 @@ uv run --no-sync --project tools/aether aether stage projects/aether-demo/spec.j
 `dance.json` に `depth_occlusion` を指定すると、両方の深度があるコマで人物の見える割合が距離差に応じて変わります。
 デモの `passes.json` と `dance.json` が設定例です。
 
-カメラ直前の床や壁が画面全体を覆うときは、設計書の `lens` に `"near_clip_m": 0.3, "near_fade_m": 0.1` などを加えます。
+カメラの真横や真下にあり、ぼけを含めても視野に届かない近接粒子は自動で除きます。
+さらにカメラの手前を横切る物を消したいときは、設計書の `lens` に `"near_clip_m": 0.3, "near_fade_m": 0.1` などを加えます。
 この例では各コマで 30 cm より近い粒子を除き、40 cm で元の不透明度に戻します。深度を記録する `depth_range_m` は変わりません。人物や霧にも効くため、実際の画角で距離を調整します。
 
 ## 人物の粒子を作る
