@@ -109,10 +109,10 @@ def coc(camera, z, lens):
 
 
 def project(cloud, camera, lens):
-    """Screen centres, positive depths, 2D covariance, straight colour and optical opacity in stable depth order."""
+    """Project visible footprints in stable depth order. Clip per view, before any division by Z."""
     local = (cloud.mu - camera.position) @ camera.basis
-    ids = np.flatnonzero((local[:, 2] > 0) & (cloud.opacity > 0))
-    ids = ids[np.argsort(local[ids, 2], kind="stable")]
+    near = lens.get("near_clip_m", 0)
+    ids = np.flatnonzero((local[:, 2] > 0) & (local[:, 2] >= near) & (cloud.opacity > 0))
     z = local[ids, 2]
     xy = local[ids, :2] / z[:, None]
     uv = xy * camera.focal + camera.principal
@@ -130,10 +130,18 @@ def project(cloud, camera, lens):
     if "aperture_f" in lens:
         blurred_det = cov[:, 0, 0] * cov[:, 1, 1] - cov[:, 0, 1] ** 2
         opacity = opacity * np.sqrt(np.maximum(0.0, det) / blurred_det)
-    rgb = cloud.rgb[ids]
-    if not all(np.isfinite(a).all() for a in (uv, cov, opacity, rgb)):
+    if "near_fade_m" in lens:
+        t = np.clip((z - near) / lens["near_fade_m"], 0, 1)
+        opacity *= t * t * (3 - 2 * t)
+    if not all(np.isfinite(a).all() for a in (uv, cov, opacity, cloud.rgb)):
         raise ValueError("non-finite projection")
-    return uv, z, cov, rgb, opacity
+    # The projected ellipse can enter the frame even when its centre is far outside it.
+    # Include CoC and the pixel filter. Keep the padded edge tiles for identical batch boundaries.
+    extent = SUPPORT * np.sqrt(cov.diagonal(axis1=1, axis2=2))
+    limit = ((np.asarray(camera.size) + TILE - 1) // TILE) * TILE
+    visible = np.flatnonzero(((uv + extent > 0) & (uv - extent < limit)).all(axis=1))
+    order = visible[np.argsort(z[visible], kind="stable")]
+    return uv[order], z[order], cov[order], cloud.rgb[ids[order]], opacity[order]
 
 
 def _tile_batch(start, width, counts, nx):

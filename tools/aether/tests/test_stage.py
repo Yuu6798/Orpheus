@@ -191,6 +191,11 @@ def test_invalid_cameras(tmp_path, times):
         {"tau_occ": 0},
         {"tau_occ": 1.1},
         {"lens": {"aperture_f": 0}},
+        {"lens": {"near_clip_m": -0.1}},
+        {"lens": {"near_clip_m": True}},
+        {"lens": {"near_clip_m": float("inf")}},
+        {"lens": {"near_fade_m": 0.2}},
+        {"lens": {"near_clip_m": 0.2, "near_fade_m": 0}},
         {"light_probe_radius_m": -1},
         {"accepted": True},
     ],
@@ -198,6 +203,39 @@ def test_invalid_cameras(tmp_path, times):
 def test_invalid_options(kwargs):
     with pytest.raises(ValueError):
         contract.validate(dict(schema_version=contract.SPEC, **kwargs))
+
+
+def test_stage_near_plane_with_a_fixed_cloud_and_a_moving_camera(tmp_path):
+    np.savez(
+        tmp_path / "room.npz",
+        positions=[[0, 0, -0.01], [0, 0, -3]],
+        opacity=[1.0, 1.0],
+        scales=[[0.1, 0.1, 0.1], [0.4, 0.4, 0.1]],
+        colors=[[0, 0, 0], [1, 1, 1]],
+    )
+    shots = record((1, 2, 3))
+    for row, dz in zip(shots["frames"], (0.0, 0.34, 0.5), strict=True):
+        row["matrix"][2][3] = dz
+    contract.write(tmp_path / "cameras.json", shots)
+    spec = tmp_path / "spec.json"
+    contract.write(
+        spec,
+        dict(
+            schema_version=contract.SPEC,
+            stage="room.npz",
+            cameras="cameras.json",
+            depth_range_m=[0.3, 5],
+            lens={"near_clip_m": 0.3, "near_fade_m": 0.1},
+        ),
+    )
+    ref = tmp_path / "stage"
+    assert cli.main(["stage", str(spec), str(ref)]) == 0
+    assert cli.main(["replay", str(spec), str(ref), str(tmp_path / "again")]) == 0
+    for t, expected in enumerate((255, 128, 0), 1):
+        with Image.open(ref / f"room/{t:04d}.png") as image:
+            assert abs(int(np.asarray(image)[6, 8, 0]) - expected) <= 1
+    with Image.open(ref / "room_depth/0001.png") as image:
+        assert image.getpixel((8, 6)) == round(65535 * 2 / 4.7)
 
 
 def test_single_point_dynamic_opacity_and_frame_mapping(tmp_path):

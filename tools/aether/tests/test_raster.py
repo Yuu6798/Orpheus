@@ -99,6 +99,48 @@ def test_batch_boundary():
     assert dep[0, 0] == round(65535 * 0.4)
 
 
+def test_clip_before_projection_is_per_camera_and_independent_of_depth_encoding():
+    c = camera()
+    # A dark, off-axis sample in the lens plane would overflow the perspective Jacobian.
+    g = cloud([1e-200, 0.4, 3], [1, 1, 1], np.eye(3))
+    g.mu[0, 0] = 1.5
+    lens = {"near_clip_m": 0.3, "aperture_f": 2.0}
+    with np.errstate(all="raise"):
+        col, z = rasterize(g, c, lens=lens, depth_range_m=(1, 5))
+    assert col[3, 4, 1] > 240 and z[3, 4] == 65535
+    # The same sample at 40 cm is now clipped, while the rear surface retains its original Z16.
+    col, z = rasterize(g, c, lens={"near_clip_m": 0.55}, depth_range_m=(1, 5))
+    assert col[3, 4].tolist() == [0, 0, 255] and z[3, 4] == 32768
+    other = replace(c, position=np.array([0, 0, 1.0]))
+    np.testing.assert_allclose(project(g, other, lens)[1], [1.4, 4.0])
+
+
+def test_near_fade_is_smooth_and_does_not_modify_the_source():
+    g = cloud([1.0], [1.0])
+    lens = {"near_clip_m": 1.0, "near_fade_m": 0.5}
+    values = []
+    for offset in [-0.125, 0, 0.125, 0.25, 0.375, 0.5, 0.625]:
+        c = replace(camera(), position=np.array([0, 0, offset]))
+        rgba, _ = rasterize(g, c, lens=lens, transparent=True)
+        values.append(int(rgba[3, 4, 3]))
+    assert values == [0, 0, 40, 128, 215, 255, 255]
+    assert g.opacity[0] == 1
+
+
+def test_culling_keeps_offscreen_ellipses_including_defocus():
+    c = replace(camera((16, 16)), lens_mm=200)
+    g = cloud([1, 1, 1], [1, 1, 1], np.eye(3))
+    # Centres at x=-5, x=20, x=208. Blue misses the image even with the aperture wide open.
+    g.mu[:, 0] = [-0.26, 0.24, 4]
+    g.cov[1:] *= 0.001
+    assert len(project(g, c, {})[0]) == 1
+    lens = {"aperture_f": 1.0}
+    np.testing.assert_array_equal(project(g, c, lens)[3], np.eye(3)[:2])
+    g.rgb[1, 1] = 1000
+    rgb, _ = rasterize(g, c, lens=lens)
+    assert rgb[8, 0, 0] > 0 and rgb[8, -1, 1] > 0 and not rgb[:, :, 2].any()
+
+
 def test_tiles_agree_with_scalar_reference():
     c = camera((21, 13))
     g = cloud([3.2, 2.5, 4, 3.2], [0.7, 0.9, 0.8, 0.5], np.eye(4, 3))

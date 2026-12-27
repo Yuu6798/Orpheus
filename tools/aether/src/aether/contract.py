@@ -125,7 +125,9 @@ def validate(data):
     number(data.get("light_probe_radius_m", 3), "light_probe_radius_m", positive=True)
     vector(data.get("background_rgb", [0, 0, 0]), 3, "background_rgb", lower=0, upper=1)
     lens = data.get("lens", {})
-    keys(lens, ("aperture_f", "sensor_width_mm"), "lens")
+    keys(lens, ("aperture_f", "sensor_width_mm", "near_clip_m", "near_fade_m"), "lens")
+    if "near_fade_m" in lens and "near_clip_m" not in lens:
+        raise ValueError("lens.near_fade_m requires lens.near_clip_m")
     for key, value in lens.items():
         number(value, f"lens.{key}", positive=True)
     for field in ("take", "cameras", "morph_weights", "splats_static"):
