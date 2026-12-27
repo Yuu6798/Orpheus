@@ -197,7 +197,7 @@ def _footprint(local, cov, opacity, camera, lens):
     return uv, cov, opacity
 
 
-def project(cloud, camera, lens, *, return_order=False):
+def project(cloud, camera, lens, *, return_order=False, stats=None):
     """Clip per view before dividing by Z. Sort only visible footprints, preserving input order at ties."""
     n = len(cloud.mu)
     near = lens.get("near_clip_m", 0)
@@ -207,6 +207,7 @@ def project(cloud, camera, lens, *, return_order=False):
     covariance = np.empty((n, 2, 2))
     alpha = np.empty(n)
     visible = np.zeros(n, bool)
+    in_front = near_clipped = 0
     if not np.isfinite(cloud.rgb).all():
         raise ValueError("non-finite projection")
     # Bound Jacobian scratch space and read consecutive covariance matrices before the depth sort.
@@ -214,6 +215,10 @@ def project(cloud, camera, lens, *, return_order=False):
         section = slice(start, start + PROJECT_BATCH)
         local = (cloud.mu[section] - camera.position) @ camera.basis
         valid = (local[:, 2] > 0) & (local[:, 2] >= near) & (cloud.opacity[section] > 0)
+        if stats is not None:
+            count = int(np.count_nonzero((local[:, 2] > 0) & (cloud.opacity[section] > 0)))
+            in_front += count
+            near_clipped += count - int(np.count_nonzero(valid))
         _clip_at_eye(valid, local, cloud.cov[section], camera, lens, limit)
         if not valid.any():
             continue
@@ -227,9 +232,23 @@ def project(cloud, camera, lens, *, return_order=False):
         centers[section], depths[section] = uv, local[:, 2]
         covariance[section], alpha[section] = cov, opacity
     ids = np.flatnonzero(visible)
+    if stats is not None:
+        stats.update(
+            total=n,
+            near_clipped=near_clipped,
+            frustum_culled=in_front - near_clipped - len(ids),
+            visible=len(ids),
+            behind_or_transparent=n - in_front,
+        )
     order = ids[np.argsort(depths[ids], kind="stable")]
     projected = centers[order], depths[order], covariance[order], cloud.rgb[order], alpha[order]
     return (*projected, order) if return_order else projected
+
+
+def project_with_stats(cloud, camera, lens):
+    """Expose exactly the same visibility decisions as the full rasterizer."""
+    stats = {}
+    return (*project(cloud, camera, lens, stats=stats), stats)
 
 
 def _tile_batch(samples, x0, y0, width, counts, nx):
@@ -362,12 +381,20 @@ def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None, order=None
 
 
 def rasterize(
-    cloud, camera, *, depth_range_m=(0.1, 100), tau_occ=0.5, lens=None, background_rgb=(0, 0, 0), transparent=False
+    cloud,
+    camera,
+    *,
+    depth_range_m=(0.1, 100),
+    tau_occ=0.5,
+    lens=None,
+    background_rgb=(0, 0, 0),
+    transparent=False,
+    stats=None,
 ):
     """RGB8 and near-white Z16. Uncovered pixels have the far code (zero)."""
     width, height = camera.size
     near, far = depth_range_m
-    uv, z, cov, rgb, alpha, order = project(cloud, camera, lens or {}, return_order=True)
+    uv, z, cov, rgb, alpha, order = project(cloud, camera, lens or {}, return_order=True, stats=stats)
     if not cloud.guards:
         order = None
     xx, xy, yy = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 1]

@@ -54,15 +54,24 @@ class FrameInputs:
         self._stage = None
         self._stage_key = None
 
-    def at(self, camera, track, stage):
+    def at(self, camera, track, stage, shutter=None):
         # StageSource reuses the object for static backgrounds. A weak reference lets it
         # release an animated background before loading the next one.
         if self._stage is None or self._stage() is not stage:
             self._stage = weakref.ref(stage)
             self._stage_key = _arrays(vars(stage))
-        matrices, morph = track.at(camera.T)
-        pose = _arrays(dict(matrices=matrices, morph=morph))
-        return _key([self.common, _camera(camera), pose, self._stage_key])
+
+        def pose(sample):
+            matrices, morph = track.at(sample.T)
+            return _arrays(dict(matrices=matrices, morph=morph))
+
+        frame = [self.common, _camera(camera), pose(camera), self._stage_key]
+        if shutter is not None:
+            # The exposure uses adjacent camera transforms, deformation and stage positions.
+            samples = ((shutter.before, shutter.previous_stage), (shutter.after, shutter.next_stage))
+            for neighbour, positions in samples:
+                frame.append([_camera(neighbour), pose(neighbour), _arrays({"mu": positions})])
+        return _key(frame)
 
 
 class Previous:

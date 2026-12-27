@@ -1,13 +1,13 @@
 """Frame-indexed sparse morphs, linear blend skinning and analytic tangent-plane covariance."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from .bake import STATIC
 from .contract import keys, load_npz, number, read
 from .lighting import unit
-from .materials import base_rgb, validate_matcaps
+from .materials import base_rgb, validate_ink, validate_matcaps
 from .raster import Gaussians
 from .skin import LEVELS, array, validate_skin
 
@@ -20,6 +20,7 @@ def validate_static(data, bones):
     n = len(data["mu"])
     validate_skin(data, n)
     validate_matcaps(data, n)
+    validate_ink(data, n)
     if data["joints"].max() >= bones or (data["gradient_extra"][:, 0] >= bones).any():
         raise ValueError("bone index outside poses")
     array(data, "mu", (n, 3))
@@ -89,16 +90,20 @@ class Motion:
         return self.poses[t - 1], self.weights[t - 1]
 
 
-def motion(design, static):
-    take = design.data["take"]
-    data = load_npz(design.files[f"{take}/poses.npz"])
+def load_poses(path):
+    data = load_npz(path)
     poses = data["matrices"]
     if poses.ndim != 4 or poses.shape[2:] != (4, 4) or not poses.shape[0] or not poses.shape[1]:
         raise ValueError("expected poses.matrices [frames, bones, 4, 4]")
     poses = array(data, "matrices", poses.shape)
     if not np.allclose(poses[:, :, 3, :], [0, 0, 0, 1], atol=1e-7):
         raise ValueError("expected affine pose matrices")
-    fps = _rate(data["fps"])
+    return poses, _rate(data["fps"])
+
+
+def motion(design, static):
+    take = design.data["take"]
+    poses, fps = load_poses(design.files[f"{take}/poses.npz"])
     validate_static(static, poses.shape[1])
     names = static["move_names"]
     if (acting := f"{take}/acting.npz") in design.files:
@@ -131,25 +136,32 @@ def _morph(data, weights):
     return rest
 
 
-def _differentials(data, transforms, rest):
-    mu, d_u, d_v = (np.empty_like(rest) for _ in range(3))
+def _skin(data, transforms, rest, *, differentials):
+    mu = np.empty_like(rest, dtype=float)
+    if differentials:
+        d_u, d_v = np.empty_like(mu), np.empty_like(mu)
+    attributes = ("weights", "aU", "aV") if differentials else ("weights",)
     # Bound the temporary (samples, influences, 3, 4) gather, without truncating blended joints.
     for start in range(0, len(rest), 8192):
         s = slice(start, start + 8192)
         # Discard only trailing padding. A zero weight can still have a non-zero one-ring derivative.
         lanes = data["weights"].shape[1]
-        while lanes > 1 and not any(data[key][s, lanes - 1].any() for key in ("weights", "aU", "aV")):
+        while lanes > 1 and not any(data[key][s, lanes - 1].any() for key in attributes):
             lanes -= 1
         matrices = transforms[data["joints"][s, :lanes], :3, :]
         q = np.einsum("nsij,nj->nsi", matrices[:, :, :, :3], rest[s]) + matrices[:, :, :, 3]
         shares = data["weights"][s, :lanes] / LEVELS
         mu[s] = np.einsum("ns,nsi->ni", shares, q)
+        if not differentials:
+            continue
         linear = np.einsum("ns,nsij->nij", shares, matrices[:, :, :, :3])
         tangent = data["tangent"][s]
         bitangent = np.cross(data["normals"][s], tangent)
         delta = q - mu[s, None, :]
         for out, axis, name in ((d_u, tangent, "aU"), (d_v, bitangent, "aV")):
             out[s] = np.einsum("nij,nj->ni", linear, axis) + np.einsum("ns,nsi->ni", data[name][s, :lanes], delta)
+    if not differentials:
+        return mu
     extra = data["gradient_extra"]
     if len(extra):
         owner = np.repeat(np.arange(len(rest)), data["gradient_range"][:, 1].astype(int))
@@ -158,6 +170,32 @@ def _differentials(data, transforms, rest):
         np.add.at(d_u, owner, extra[:, 1, None] * delta)
         np.add.at(d_v, owner, extra[:, 2, None] * delta)
     return mu, d_u, d_v
+
+
+def positions_only(data, transforms, weights=None):
+    """Skin neighbouring shutter samples without computing tangent frames or covariances."""
+    rest = data["mu"] if weights is None else _morph(data, weights)
+    mu = _skin(data, transforms, rest, differentials=False)
+    if not np.isfinite(mu).all():
+        raise ValueError("non-finite deformation")
+    return mu
+
+
+def apply_motion_blur(cloud, prev_mu, next_mu, camera, prev_cam, next_cam, shutter_angle_deg, step_frames):
+    """Integrate linear motion relative to the camera. A uniform segment adds d dᵀ / 12."""
+    if not shutter_angle_deg or not step_frames:
+        return cloud
+    scale = shutter_angle_deg / 360.0 / step_frames
+    cov = cloud.cov.astype(float, copy=True)
+    for start in range(0, len(cov), 16384):
+        s = slice(start, start + 16384)
+        before = (prev_mu[s] - prev_cam.position) @ prev_cam.basis
+        after = (next_mu[s] - next_cam.position) @ next_cam.basis
+        delta = ((after - before) * scale) @ camera.basis.T
+        cov[s] += (delta[:, :, None] * delta[:, None, :]) / 12
+    if not np.isfinite(cov).all():
+        raise ValueError("non-finite shutter covariance")
+    return replace(cloud, cov=cov)
 
 
 def _lbs_normals(data, transforms, mask):
@@ -180,7 +218,7 @@ def _lbs_normals(data, transforms, mask):
 
 def deform(data, transforms, weights=None):
     rest = data["mu"] if weights is None else _morph(data, weights)
-    mu, d_u, d_v = _differentials(data, transforms, rest)
+    mu, d_u, d_v = _skin(data, transforms, rest, differentials=True)
     cross = np.cross(d_u, d_v)
     collapsed = np.linalg.norm(cross, axis=1) < 1e-15
     normal = unit(cross)
@@ -205,7 +243,20 @@ def _roll_off(color, knee):
     color[high] *= (mapped / peak[high])[:, None]
 
 
-def illuminate(data, surface, camera, light, settings=None):
+def _trace_edges(data, color, base, gain, facing, look):
+    """Mix the material ink only on the grazing, unfeathered part of the surface."""
+    threshold = look.get("ink_threshold", 0.32) * np.sqrt(np.clip(data["line_width"], 0, 1))
+    ids = np.flatnonzero((threshold > facing) & (data["feather"] == 0))
+    t = 1 - facing[ids] / threshold[ids]
+    weight = (look["ink_strength"] * t * t * (3 - 2 * t))[:, None]
+    ink = base[ids] * 0.32
+    if "part_ink" in data:
+        traced = data["part_ink"][data["part"][ids]]
+        ink = np.where(traced[:, :1] >= 0, traced, ink)
+    color[ids] = color[ids] * (1 - weight) + (ink * gain[ids]) * weight
+
+
+def illuminate(data, surface, camera, light, settings=None, *, look=None):
     """Tint with the SH probe, and add light travelling from behind the dancer towards the lens."""
     view = unit(camera.position - surface.mu)
     source = np.array(light["backlight_direction"])
@@ -218,7 +269,20 @@ def illuminate(data, surface, camera, light, settings=None):
     forward = np.clip(-(view @ source), 0, 1) ** 6 * (data["feather"] > 0)
     settings = settings or {}
     scatter = (0.6 * settings.get("rim_gain", 1)) * rim + (0.45 * settings.get("forward_gain", 1)) * forward
-    color = base_rgb(data, surface.normal, camera) * gain + scatter[:, None] * back
+    base = base_rgb(data, surface.normal, camera)
+    look = look or {}
+    rolloff = look.get("highlight_rolloff", 0)
+    if rolloff:
+        luma = base @ np.array([0.2126, 0.7152, 0.0722])
+        scatter *= 1 - rolloff * 0.7 * np.clip((luma - 0.5) / 0.5, 0, 1)
+    color = base * gain + scatter[:, None] * back
+    if look.get("ink_strength", 0) and "line_width" in data:
+        _trace_edges(data, color, base, gain, facing, look)
+    if rolloff:
+        span = 0.22 * rolloff
+        knee = 1 - span
+        above = color > knee
+        color[above] = knee - span * np.expm1(-(color[above] - knee) / span)
     if "highlight_knee" in settings:
         _roll_off(color, settings["highlight_knee"])
     return Gaussians(surface.mu, surface.cov, color, data["opacity"])

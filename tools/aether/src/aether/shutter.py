@@ -1,0 +1,67 @@
+"""Shutter samples shared by the stage, the character and the procedural effects."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .deform import apply_motion_blur, positions_only
+from .fields import field
+from .raster import Camera
+
+
+@dataclass(frozen=True)
+class Exposure:
+    angle: float
+    current: Camera
+    before: Camera
+    after: Camera
+    previous_stage: np.ndarray
+    next_stage: np.ndarray
+
+    def blur(self, cloud, start, end):
+        return apply_motion_blur(
+            cloud, start, end, self.current, self.before, self.after, self.angle, self.after.T - self.before.T
+        )
+
+    def character(self, cloud, static, track):
+        def centers(camera):
+            if camera.T == self.current.T:
+                return cloud.mu
+            return positions_only(static, *track.at(camera.T))
+
+        return self.blur(cloud, centers(self.before), centers(self.after))
+
+    def effect(self, cloud, config, shots):
+        # A part-tracked guard acts on opacity in the final view, never on centre positions.
+        motion = {k: v for k, v in config.items() if k != "face_guard"}
+
+        def centers(camera):
+            if camera.T == self.current.T:
+                return cloud.mu
+            return field(motion, camera, shots).mu
+
+        return self.blur(cloud, centers(self.before), centers(self.after))
+
+
+def exposure(data, shots, index, source, stage):
+    angle = data.get("lens", {}).get("shutter_angle_deg", 0)
+    if not angle or len(shots) < 2:
+        return None
+    current = shots[index]
+    before, after = shots[max(0, index - 1)], shots[min(len(shots) - 1, index + 1)]
+
+    def centers(camera):
+        return stage.mu if camera.T == current.T else source.at(camera.T).mu
+
+    start, end = centers(before), centers(after)
+    # No point correspondence across births/deaths. Camera motion is still well-defined.
+    if start.shape != stage.mu.shape or end.shape != stage.mu.shape:
+        start = end = stage.mu
+    return Exposure(angle, current, before, after, start, end)
+
+
+def stage_cloud(stage, camera, shutter):
+    cloud = stage.cloud(camera)
+    if shutter is None:
+        return cloud
+    return shutter.blur(cloud, shutter.previous_stage, shutter.next_stage)

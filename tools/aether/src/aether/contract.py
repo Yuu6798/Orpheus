@@ -24,7 +24,7 @@ FREEZE = "aether-freeze/0.1"
 ENGINE = Path(__file__).resolve().parent
 PROJECT = ENGINE / "distribution" if (ENGINE / "distribution/uv.lock").is_file() else ENGINE.parents[1]
 META = ("LICENSE", "README.md", "pyproject.toml", "uv.lock")
-COMMANDS = ("stage", "bake", "render")
+COMMANDS = ("stage", "bake", "render")  # The three production steps exercised by demo.
 
 
 def canonical(data):
@@ -109,6 +109,7 @@ def validate(data):
             "tau_occ",
             "light_probe_radius_m",
             "character_light",
+            "look",
             "lens",
             "background_rgb",
             "take",
@@ -126,11 +127,18 @@ def validate(data):
     number(data.get("light_probe_radius_m", 3), "light_probe_radius_m", positive=True)
     vector(data.get("background_rgb", [0, 0, 0]), 3, "background_rgb", lower=0, upper=1)
     lens = data.get("lens", {})
-    keys(lens, ("aperture_f", "sensor_width_mm", "near_clip_m", "near_fade_m"), "lens")
+    keys(lens, ("aperture_f", "sensor_width_mm", "near_clip_m", "near_fade_m", "shutter_angle_deg"), "lens")
     if "near_fade_m" in lens and "near_clip_m" not in lens:
         raise ValueError("lens.near_fade_m requires lens.near_clip_m")
     for key, value in lens.items():
-        number(value, f"lens.{key}", positive=True)
+        if key == "shutter_angle_deg":
+            number(value, "lens.shutter_angle_deg", lower=0, upper=360)
+        else:
+            number(value, f"lens.{key}", positive=True)
+    look = data.get("look", {})
+    keys(look, ("ink_strength", "ink_threshold", "highlight_rolloff"), "look")
+    for key, value in look.items():
+        number(value, f"look.{key}", lower=0, upper=1, positive=key == "ink_threshold")
     light = data.get("character_light", {})
     keys(light, ("rim_gain", "forward_gain", "highlight_knee"), "character_light")
     for key, value in light.items():
@@ -142,6 +150,29 @@ def validate(data):
             relative(data[field])
     if not isinstance(data.get("bake", {}), dict) or not isinstance(data.get("fields", []), list):
         raise ValueError("expected a bake object and a fields list")
+
+
+def merge_overlay(base, overlay):
+    """Merge JSON objects in order. Arrays, including fields, are replaced as a unit."""
+    if not isinstance(overlay, dict):
+        raise ValueError("overlay must be a JSON object")
+    merged = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge_overlay(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _overlay_names(preview):
+    if preview is None:
+        return []
+    keys(preview, ("overlays", "frames", "select_t", "scale", "layers"), "preview")
+    names = preview["overlays"]
+    if not isinstance(names, list) or any(relative(n).name != n for n in names):
+        raise ValueError("expected overlay filenames")
+    return [f"aether-overlays/{i:04d}/{name}" for i, name in enumerate(names, 1)]
 
 
 def stage_files(data):
@@ -203,28 +234,49 @@ def _character_files(base, data, command):
 class Design:
     data: dict
     files: dict[str, Path]
+    preview: dict | None = None
 
     @classmethod
-    def load(cls, spec, command):
+    def load(cls, spec, command, *, preview=None, overlays=None):
         path = Path(spec).resolve(strict=True)
         data = read(path)
         validate(data)
-        if command not in COMMANDS:
+        if command not in COMMANDS and command != "preview":
             raise ValueError("invalid operation")
+        files = {"spec.json": path}
+        if (command == "preview") != (preview is not None):
+            raise ValueError("preview needs its own options")
+        overlay_names = _overlay_names(preview)
+        if overlays is None:
+            overlays = [_file(path.parent, name) for name in overlay_names]
+        for name, source in zip(overlay_names, overlays, strict=True):
+            files[name] = Path(source).resolve(strict=True)
+            data = merge_overlay(data, read(files[name]))
+            validate(data)
+        materials_only = False
+        if preview is not None:
+            layers = preview["layers"]
+            materials_only = layers == ["materials"]
+            command = "stage" if layers == ["scene"] else "render"
         needed = {"stage": {"cameras", "stage"}, "bake": {"take"}, "render": {"cameras", "stage", "take"}}
+        if materials_only:
+            needed["render"].remove("stage")
         if missing := sorted(needed[command] - data.keys()):
             raise ValueError(f"{command} requires spec keys: {missing}")
         names = []
         if command in ("stage", "render"):
-            names.extend((data["cameras"], *stage_files(data)))
+            names.append(data["cameras"])
+            if not materials_only:
+                names.extend(stage_files(data))
         if command in ("bake", "render"):
             names.extend(_character_files(path.parent, data, command))
-        files = {"spec.json": path}
         for name in names:
+            if preview is not None and relative(name).parts[0].casefold() == "aether-overlays":
+                raise ValueError("input name collision with preview overlays")
             files[name] = _file(path.parent, name)
         if len({n.casefold() for n in files}) != len(files) or path in list(files.values())[1:]:
             raise ValueError("input name collision")
-        return cls(data, files)
+        return cls(data, files, preview)
 
     def inputs(self):
         return {name: digest(path) for name, path in self.files.items()}
@@ -234,7 +286,7 @@ class Design:
             target = folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        return Design.load(folder / "spec.json", command)
+        return Design.load(folder / "spec.json", command, preview=self.preview)
 
 
 def engine():
@@ -266,6 +318,8 @@ def environment():
 
 def context(command, design):
     record = dict(command=command, inputs=design.inputs(), code=engine(), environment=environment())
+    if design.preview is not None:
+        record["preview"] = design.preview
     record["context_sha256"] = hashlib.sha256(canonical(record).encode()).hexdigest()
     return record
 
@@ -313,15 +367,16 @@ def destination(target):
             shutil.rmtree(work)
 
 
-def build(command, spec, target, produce):
-    original = Design.load(spec, command)
+def build(command, spec, target, produce, *, preview=None, overlays=None):
+    original = Design.load(spec, command, preview=preview, overlays=overlays)
     seal = context(command, original)
     with destination(target) as folder:
         snapshot = original.copy(folder / "source", command)
         if snapshot.data != original.data or seal != context(command, snapshot):
             raise ValueError("input changed during snapshot")
         result = produce(command, snapshot, folder)
-        if seal != context(command, Design.load(spec, command)) or seal != context(command, snapshot):
+        current = Design.load(spec, command, preview=preview, overlays=overlays)
+        if seal != context(command, current) or seal != context(command, snapshot):
             raise ValueError("input or engine changed during build")
         write(folder / "manifest.json", dict(schema_version=MANIFEST, accepted=False, files=hashes(folder), **seal))
     return dict(result, accepted=False)
@@ -346,6 +401,14 @@ def _record(folder, filename, version):
     return record
 
 
+def _replay_options(folder, record):
+    """Reuse the sealed ordered overlays even if the original edits have since moved."""
+    preview = record.get("preview")
+    names = _overlay_names(preview)
+    base = (folder / "source").resolve(strict=True)
+    return dict(preview=preview, overlays=[_file(base, name) for name in names])
+
+
 def verify(ref, spec=None):
     folder = Path(ref)
     frozen = (folder / "freeze.json").is_file()
@@ -358,11 +421,12 @@ def verify(ref, spec=None):
         folder /= "take"
     record = _record(folder, "manifest.json", MANIFEST)
     command = record["command"]
-    snapshot = Design.load(folder / "source/spec.json", command)
+    options = _replay_options(folder, record)
+    snapshot = Design.load(folder / "source/spec.json", command, **options)
     expected = context(command, snapshot)
     if diff := [k for k, value in expected.items() if record.get(k) != value]:
         raise ValueError(f"manifest mismatch: {diff}")
-    if spec is not None and Design.load(spec, command).inputs() != record["inputs"]:
+    if spec is not None and Design.load(spec, command, **options).inputs() != record["inputs"]:
         raise ValueError("input mismatch")
     return dict(technical_pass=True, accepted=False, operation=command, files=len(record["files"]), frozen=frozen)
 
@@ -372,7 +436,8 @@ def replay(spec, ref, target, produce):
     if Path(target).resolve().is_relative_to(Path(ref).resolve()):
         raise ValueError("replay output must be outside reference")
     original = Path(ref) / "take" if report["frozen"] else Path(ref)
-    build(report["operation"], spec, target, produce)
+    options = _replay_options(original, read(original / "manifest.json"))
+    build(report["operation"], spec, target, produce, **options)
     verify(target, spec)
     diff = changes(hashes(original), hashes(target))
     return dict(technical_pass=not diff, identical=not diff, changed=diff, accepted=False)

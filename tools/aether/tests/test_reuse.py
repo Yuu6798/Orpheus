@@ -183,3 +183,47 @@ def test_reuse_a_slice_from_a_moved_freeze(character, tmp_path):
     build(character, whole)
     assert contract.hashes(new) == contract.hashes(whole)
     assert [row["T"] for row in contract.read(new / "frames.json")["frames"]] == [2]
+
+
+@pytest.mark.parametrize("change", ["pose", "acting", "camera", "stage"])
+def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path, change):
+    old, new, whole = [tmp_path / n for n in ("old", "reuse", "whole")]
+    data = contract.read(character)
+    data["lens"] = {"shutter_angle_deg": 180}
+    contract.write(character, data)
+    cameras = tmp_path / "cameras.json"
+    shots = contract.read(cameras)
+    shots["frames"] = [dict(shots["frames"][0], T=i) for i in range(1, 5)]
+    contract.write(cameras, shots)
+    poses = tmp_path / "take/poses.npz"
+    track = contract.load_npz(poses)
+    track["matrices"] = np.repeat(track["matrices"][:1], 4, axis=0)
+    np.savez(poses, **track)
+    build(character, old)
+
+    if change == "pose":
+        track["matrices"][1, :, 0, 3] += 0.02
+        np.savez(poses, **track)
+    elif change == "acting":
+        weights = np.zeros((4, 2))
+        weights[1, 1] = 0.9
+        np.savez(tmp_path / "take/acting.npz", morph_track=weights)
+    elif change == "camera":
+        shots = contract.read(cameras)
+        shots["frames"][1]["matrix"][0][3] += 0.04
+        contract.write(cameras, shots)
+    else:
+        stage = tmp_path / "bg.npz"
+        arrays = contract.load_npz(stage)
+        positions = np.repeat(arrays["positions"][None], 4, axis=0)
+        positions[1, :, 0] += 0.3
+        arrays["positions"] = positions
+        np.savez(stage, T=[1, 2, 3, 4], **arrays)
+
+    build(character, whole)
+    assert build(character, new, old)["reused"] == 1
+    assert contract.hashes(new) == contract.hashes(whole)
+    assert build(character, tmp_path / "all", new)["reused"] == 4
+    before, after = [contract.read(p / "render.json")["samples"] for p in (old, new)]
+    changed = [a["T"] for a, b in zip(before, after, strict=True) if a["input_sha256"] != b["input_sha256"]]
+    assert changed == [1, 2, 3]
