@@ -115,8 +115,12 @@ class _Track:
         self.on_ball, self.on_heel = np.zeros((n, 2)), np.zeros((n, 2))  # where a planted foot turns or slides
         self.flats = [(SIDES.index(s), when(a), when(b)) for s, a, b in feet.get("flats", [])]
         self.level = np.zeros(n)  # 1 while the feet glide and the pelvis must not bob
-        for a, b in feet.get("level", []):
-            self.level = np.maximum(self.level, self.during(when(a), when(b)))
+        self.fold = np.zeros(n)  # degrees the ankles may fold there, 0 where nothing is written
+        for a, b, *fold in feet.get("level", []):
+            here = self.during(when(a), when(b))
+            self.level = np.maximum(self.level, here)
+            if fold:
+                self.fold = np.maximum(self.fold, fold[0] * here)
         self.pivot, self.stance = np.zeros((n, 2), bool), np.ones((n, 2), bool)
         self.knees = np.full((n, 2), 13.5)
         self.right = np.full(n, 0.5)
@@ -427,6 +431,8 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
     # Around a declared stop the feet press so that the body really stands still, and leaves with a push.
     right = stops.share(beat, t, right, pressed, stance & ~k.firm[:, None], k.stops)
     air = dict(held=k.held, point=k.point) if k.held.any() else {}
+    if k.fold.any():
+        air["fold"] = k.fold
     return dict(
         ankle=ankle,
         foot=foot,

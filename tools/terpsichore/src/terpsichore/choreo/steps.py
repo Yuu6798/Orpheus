@@ -465,7 +465,8 @@ def turn(floor, beat, foot, *, by, start=-0.9, end=-0.02, heel=12.0, share=0.5, 
 
 def glide(
     floor, beat, foot, *, count=4, forward=0.0, side=0.0, slip=(-0.80, -0.12), swap=(-0.12, 0.05), ball=36.0,
-    carry=0.88, first=1.0, last=1.0, ready=-1.0, settle=0.30,
+    carry=0.88, first=1.0, last=1.0, ready=-1.0, settle=0.30, swivel=None, spin=0.34, fold=None,
+    push=None,
 ):  # fmt: skip
     """Both feet stay on the floor: one slides with its whole sole, the other one stands on its ball.
 
@@ -475,29 +476,56 @@ def glide(
     ``ready``: beats from the count at which the standing heel is up, ``settle``: beats after the last one in which
     both feet share the weight again. Meanwhile the pelvis is held level (``balance.LEVEL``). ``slip``: a faster song
     needs a longer slide in beats, because the push and the stop of the leg shake the pelvis up and down.
+
+    ``carry``: the share of the weight on the standing foot. With 0.88 the body waits over it and hurries across in every
+    change; with about 0.65 it floats on at a nearly even speed. ``swivel`` (sideways only, degrees): how far the foot
+    behind turns out on its ball while the feet open, how far it turns towards the way with its whole sole while they
+    close, and how far the foot in front turns towards the way on its ball meanwhile. Seen from the front this is what
+    shows the heels. ``spin``: beats such a turn takes. ``fold``: degrees the ankles may fold here (``pelvis.ANKLE``
+    otherwise). A body that glides low with its feet together needs more than one that stands. ``push``: the share on
+    the standing foot when the first slide begins, if that is not ``carry``: the body sets off from this foot.
     """
     way, passing = floor.place(forward, side), not side
     t0, end = beat + ready, beat + whole(count, 32) - 1 + settle
     floor.both_stand()
-    floor.level.append([round(t0, 6), round(end, 6)])
+    floor.level.append([round(t0, 6), round(end, 6), *([] if fold is None else [float(fold)])])
     standing = OTHER[foot]
 
     def carried(by):
         return carry if by == "R" else 1 - carry
 
+    if swivel is not None and passing:
+        raise ValueError(f"glide {beat:g}: only the feet of a sideways glide swivel")
+    behind, closing, ahead = np.sign(side) * np.array(swivel or (0, 0, 0), float)
+    up = {standing: floor.natural(standing) - behind, foot: floor.natural(foot) + ahead}  # where a foot looks on its ball
+    down = {standing: floor.natural(standing) + closing, foot: floor.natural(foot)}  # and with its sole on the floor
+
+    def spun(t, side, yaw):
+        if swivel is not None:
+            floor.slide(f"glide {t:g} turn {side}", side, t, t + spin, yaw=yaw)
+
     floor.slide(f"glide {beat:g} ready {standing}", standing, t0 - 0.16, t0 + 0.02, hold=ball, until=beat + swap[0])
+    spun(t0 - 0.16, standing, up[standing])
     keys = [[t0 + 0.02, carried(standing)]]
+    if push is not None:
+        off = max(beat + slip[0], t0 + 0.02)
+        keys = [[off, push if standing == "R" else 1 - push], [(off + beat + swap[0]) / 2, carried(standing)]]
     for k in range(count):
         t, standing = beat + k, OTHER[foot]
         much = first / 2 if k == 0 and passing else first if k == 0 else last if k == count - 1 else 1.0
         floor.flat(foot, t - 1 + swap[1] if k else t0 - 0.16, t + swap[0])
         # The first slide waits until the other foot carries the weight.
         since = t + slip[0] if k else max(t + slip[0], t0 + 0.02)
-        floor.slide(f"glide {t:g} {foot}", foot, since, t + slip[1], way * much, yaw=floor.natural(foot))
+        floor.slide(f"glide {t:g} {foot}", foot, since, t + slip[1], way * much, yaw=down[foot] if swivel else floor.natural(foot))
         keys.append([t + swap[0], carried(standing)])
         if k < count - 1:
             floor.slide(f"glide {t:g} up {foot}", foot, t + swap[0], t + swap[1], hold=ball, until=t + 1 + swap[0])
             keys.append([t + swap[1], carried(foot)])
+            spun(t + swap[0], foot, up[foot])
+            spun(t + swap[0], standing, down[standing])
+        else:
+            spun(t + swap[0], foot, floor.natural(foot))
+            spun(t + swap[0], standing, floor.natural(standing))
         foot = standing
     keys.append([end - 0.02, 0.5])
     floor.loads.append(dict(name=f"glide {beat:g} share", start=t0 - 0.17, end=end, keys=keys, firm=True))

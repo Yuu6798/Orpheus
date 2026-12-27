@@ -104,31 +104,48 @@ def test_narrower_soles_have_every_edge_moved_inwards(solved):
         ([[7, 8], []], 1, ["narrower"]),
         ([[7, 8], [30], []], 2, ["narrower", (1, [29])]),
         ([[7], [30, 31], []], 2, ["narrower", (0, [6])]),
-        ([[7, 8], [30], [31]], 1, ["narrower", (1, [29])]),
-        ([[7, 8, 9, 10, 11], [7, 8, 9, 10], [7, 8, 9], [7, 8], [7]], 4,
-         ["narrower", (1, [6, 7, 8, 9]), (2, [6, 7, 8]), (3, [6, 7])]),
+        ([[7, 8], [30], [31], [30, 31]], 1, ["narrower", (1, [29]), (1, [29], "anew")]),
+        ([[7, 8, 9], [30, 31], [31, 32], [30], []], 4, ["narrower", (1, [29, 30]), (1, [29, 30], "anew"), (3, [29])]),
+        ([[7, 8, 9, 10, 11], [7, 8, 9, 10], [7, 8, 9], [7, 8], [7], []], 5,
+         ["narrower", (1, [6, 7, 8, 9]), (2, [6, 7, 8]), (3, [6, 7]), (4, [6], "anew")]),
     ],
 )  # fmt: skip
 def test_a_dance_that_fails_is_solved_on(build, monkeypatch, failed, kept, asked):
     """First with narrower soles, because the solver ends on the very edge of one. Then only where it still fails,
-    from the best solution so far and not for ever. A dance that passes its test is never touched again."""
-    dance, calls = rehearse(short(), cast(Body(), build), FPS), []
+    from the best solution so far and not for ever, and at last from the rough solution again. A dance that passes its
+    test is never touched again."""
+    calls, report = steps_taken(rehearse(short(), cast(Body(), build), FPS), monkeypatch, failed)
+    assert calls == ["brief", "whole", *asked]
+    assert report["support"]["failed_frames"] == failed[kept]
+
+
+def steps_taken(dance, monkeypatch, failed):
+    """How a dance is solved whose reports say ``failed``, one after the other."""
+    calls = []
 
     def finish(m, who, accents, start=None, brief=False, inside=0.0):
         calls.append("narrower" if inside == balance.INSIDE else "brief" if brief else "whole")
         return m, dict(root="the rough path" if brief else None, number=len(calls) - 2)
 
-    def mend(m, who, accents, zero, path, frames):
-        assert zero == "the rough path"
-        calls.append((path["number"], frames))
+    def mend(m, who, accents, zero, path, frames, anew=None):
+        assert zero == "the rough path" and (anew is None or anew["root"] == "the rough path")
+        calls.append((path["number"], [int(i) for i in frames], *([] if anew is None else ["anew"])))
         return m, dict(number=len(calls) - 2)
 
     monkeypatch.setattr(solve, "finish", finish)
     monkeypatch.setattr(solve, "mend", mend)
     monkeypatch.setattr(dance, "report", lambda before, m: dict(support=dict(failed_frames=failed[len(calls) - 2])))
-    _, report = dance.solve()
-    assert calls == ["brief", "whole", *asked]
-    assert report["support"]["failed_frames"] == failed[kept]
+    return calls, dance.solve()[1]
+
+
+def test_hands_that_touch_are_placed_again_before_the_rest_is_mended(build, monkeypatch):
+    dance = rehearse(short(), cast(Body(), build), FPS)
+    dance.arms[1].touch[20:26] = 1.0
+    calls, report = steps_taken(dance, monkeypatch, [None, [7, 8], [8, 9], [7], []])
+    near = calls[2][1]  # the frames around the touch: a third of a second more on both sides
+    assert near == list(range(min(near), max(near) + 1)) and 9 <= min(near) <= 11 and 34 <= max(near) <= 36
+    assert calls == ["brief", "whole", (0, near), (1, [6, 7]), (1, [6, 7], "anew"), (3, [6])]
+    assert not report["support"]["failed_frames"]
 
 
 def test_only_the_stretch_that_fails_is_solved_again(solved, monkeypatch):
@@ -156,6 +173,21 @@ def test_only_the_stretch_that_fails_is_solved_again(solved, monkeypatch):
     # No jump where the new stretch begins and ends.
     assert norm(np.diff(mended.points[:, 0], 2, axis=0)).max() < 1.5 * norm(np.diff(broken.points[:, 0], 2, axis=0)).max()
     assert np.array_equal(path["root"], pushed) and not flat.any()  # what was given stays as it was
+
+
+def test_a_stretch_in_a_bad_place_starts_again_from_the_rough_solution(solved, monkeypatch):
+    """The pelvis has dropped by 9 cm for a moment. Small steps may not lead out of there."""
+    dance, m, _ = solved
+    monkeypatch.setattr(balance, "MEND", 0.5)
+    good, flat, n = m.points[:, 0].astype(float), np.zeros((m.count, 4)), m.count
+    fallen = good - 0.09 * np.exp(-0.5 * ((np.arange(n) - 26) / 2.0) ** 2)[:, None] * [0, 0, 1]
+    path = dict(root=fallen, turn=flat)
+    mended, after = balance.mend(m, dance.who, dance.accents(), good, path, [26], anew=dict(root=good, turn=flat))
+    dance.who.fitted(mended)
+    assert not dance.report(m, mended)["support"]["failed_frames"]
+    assert abs(after["root"] - good).max() < 0.02
+    ends = np.r_[0:26 - 15, 26 + 16 : n]
+    assert np.array_equal(after["root"][ends], fallen[ends])
 
 
 def test_ankles_and_knees_of_the_character_stay_in_their_range(solved):

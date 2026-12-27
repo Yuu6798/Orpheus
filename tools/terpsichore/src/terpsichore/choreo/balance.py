@@ -22,11 +22,11 @@ from scipy.spatial import ConvexHull, QhullError
 from scipy.special import expit
 
 from ..biomechanics import balance
-from ..kinematics import X, Z, hinged, mv, norm, swing, turn, two_link, unit
+from ..kinematics import X, Z, ease, hinged, mv, norm, swing, turn, two_link, unit
 from ..motion import SIDES, Motion
 from ..skeleton import assemble
 from .character import BALL, MASS
-from .pelvis import LIGHTEST, Joints, carried, lean, yielding
+from .pelvis import LIGHTEST, Joints, allowed, carried, lean, yielding
 
 FRICTION = 0.62  # what the finished dance is checked against
 TARGET = 0.49  # what the solver aims for, so that a margin is left
@@ -35,6 +35,7 @@ FREE = 3.0  # Nm: how freely the point of pressure moves inside the feet
 HEEL_PART = 0.024  # metres of a heel that touch the floor while the toes are up
 INSIDE = 0.002  # metres: a dance that fails its test by a hair is solved on with soles that are so much narrower
 MEND, HOLD = 1.5, 6  # seconds before and after a frame that fails, solved again alone; frames that are held at both ends
+SEAM = 0.4  # seconds from there to the place where a stretch that is solved anew begins
 WHOLE = ("names", "parent", "rest", "tips", "fps", "pad_offset", "leg_room")  # what a motion has once, not per frame
 GUARD, RESERVE = 1.5, 6.0  # how hard the joints and the last 2.5 mm of a leg push back
 ENTRY, SETTLE, COAST = 1.0, 1.2, 2.0  # goals at both ends: the first step is prepared, and the last landing comes to rest
@@ -46,6 +47,7 @@ STAGES = (((3.0, 7), (0.7, 8), (0.22, 9)), ((3.0, 7), (0.7, 8), (0.22, 9)), ((0.
 # How the trunk gives way: share of the lean and of the twist. The head stays.
 GIVE = (("Spine", 0.5, 0.35), ("Chest", 0.85, 0.75), ("Top", 1.0, 1.0), ("Neck", 0.5, 0.5))
 LEGS = ("Thigh", "Shin", "Foot", "Toe")
+SOLE = 24.0  # degrees a planted ankle may fold, where a glide does not allow it more
 SMALL = 3.0  # a cost of a surrounding second that is not worth another step (0.3 Nm in one frame)
 WIDTH = 7
 KEPT = ("ground", "roll", "right", "pivot", "plantar", "slide", "heeled", "level")
@@ -224,13 +226,16 @@ def ends(m, root, begins=True, closes=True):
     return matrix, np.asarray(goals, dtype=float) - matrix @ ahead.ravel()
 
 
-def residual(r, span, radius):
-    """What the floor and the joints would like to be different, each on its own scale."""
+def residual(r, span, radius, most=SOLE):
+    """What the floor and the joints would like to be different, each on its own scale.
+
+    ``most``: degrees a planted ankle may fold, for the dance or for every frame.
+    """
     mx, my, mz, fx, fy, fz, pr, pl = r[:, :8].T
     twist = np.sqrt(mz**2 + 0.25) / radius
     stress = twist + np.sqrt(fx**2 + fy**2 + 0.25) - TARGET * fz
     joint = r[:, 8:]
-    ankle = _soft((-23.95 - joint[:, ::3]), 0.25) / 0.145
+    ankle = _soft((0.05 - most - joint[:, ::3]), 0.25) / 0.145
     turned = _soft(abs(joint[:, 1::3]) - 28.95, 0.20) / 0.125
     knee = _soft(abs(joint[:, 2::3]) - 4.65, 0.065) / 0.072
     return np.c_[
@@ -444,7 +449,7 @@ class Fit:
         # The first, rough solve measures its goals from the path before the lead. It only shows how the trunk gives way.
         self.goals, self.aim = ends(m, m.points[:, 0] if start is None else self.dancer.root, *whole)
         self.free = None if held is None else np.flatnonzero(np.repeat(~held, WIDTH))
-        self.radius = self.levers()
+        self.radius, self.fold = self.levers(), allowed(m, SOLE)
         self.local = LocalStep(n, round(self.rate / 2))
         self.owners = self.local.smooth_rows(), self.local.goal_rows(self.goals)
         self.H = self.prior.T @ self.prior + self.goals.T @ self.goals
@@ -474,7 +479,7 @@ class Fit:
         """First with one friction disc under each foot."""
 
         def terms(r):
-            return residual(r, self.span, self.radius)
+            return residual(r, self.span, self.radius, self.fold)
 
         def judge(y):
             r = self.dancer.need(y)
@@ -489,7 +494,7 @@ class Fit:
                 J = slopes(self.x, self.dancer, base, terms)
                 before = judge(self.x)[1]
                 g = J.T @ terms(base).ravel() + self.H @ self.x.ravel() - self.bias
-                found = self.local.step(self.x, self.H + J.T @ J, g, before, judge)
+                found = self.local.step(self.x, self.H + J.T @ J, g, before, judge, free=self.free)
                 if found is not None:
                     self.x = found[0]
                 if found is None or not found[2]:
@@ -514,7 +519,7 @@ class Fit:
         calm = (one[1:] - one[:-1]) / 116.0 * (self.rate / 60)  # the vertical force changes smoothly
 
         def terms(r):
-            t = residual(r, self.span, self.radius)
+            t = residual(r, self.span, self.radius, self.fold)
             t[:, 2] *= 1.0 - 0.982  # the cone now does the work of the friction disc
             return t
 
@@ -579,12 +584,15 @@ def planted(m, dancer, x):
     return done
 
 
-def mend(m, who, accents, zero, path, frames, inside=INSIDE):
+def mend(m, who, accents, zero, path, frames, inside=INSIDE, anew=None):
     """The solution ``path`` with only the stretches around ``frames`` solved again; everything else stays as it is.
 
     A step is taken or refused for the dance as a whole, and every stretch gets the same number of them. In a long
     dance a difficult second may be left before it has settled. Alone, between frames that are held, it settles as it
     would in a short dance. ``zero``: the path from which the solve of the whole dance measured its shifts.
+
+    ``anew``: a solution from before that solve. The stretches start from it again, with the rough stage. The solve of a
+    long dance can lead a stretch to a place from which small steps do not lead out.
     """
     n, rate = m.count, float(m.fps)
     reach, near = round(MEND * rate), np.zeros(n, bool)
@@ -597,6 +605,12 @@ def mend(m, who, accents, zero, path, frames, inside=INSIDE):
         from_here = dict(root=zero[lo:hi], turn=turned[lo:hi])
         fit = Fit(piece, who, [t - lo / rate for t in accents], from_here, ~near[lo:hi], (lo == 0, hi == n))
         fit.x[:, :3] = root[lo:hi] - zero[lo:hi]
+        if anew is not None:
+            i = np.arange(lo, hi)
+            far = np.minimum(i - a if a else np.full(hi - lo, n), b - 1 - i if b < n else np.full(hi - lo, n))
+            early = np.c_[anew["root"][lo:hi] - zero[lo:hi], anew["turn"][lo:hi]]
+            fit.x += ease(np.clip(far / (SEAM * rate), 0, 1))[:, None] * (early - fit.x)
+            fit.roughly(ROUNDS)
         fit.exactly(inside)
         root[a:b] = (zero[lo:hi] + fit.x[:, :3])[a - lo : b - lo]
         turned[a:b] = fit.x[a - lo : b - lo, 3:]

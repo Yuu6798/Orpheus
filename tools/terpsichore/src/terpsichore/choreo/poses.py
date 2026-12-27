@@ -9,7 +9,8 @@ from the middle of the body, to the front, upwards. A written pose has
 * ``elbow``   the direction the elbow points to, and ``elbow_share``, how much of that is kept against the
               place where an elbow goes by itself (1 = all of it);
 * the hand:   ``wrist`` = degrees the forearm is turned (+ palm down), bent to the palm, bent to the thumb;
-              or ``fingers`` and ``palm`` = where the fingers point and where the palm looks;
+              or ``fingers`` and ``palm`` = where the fingers point and where the back of the hand looks (the
+              palm itself looks the other way: (0, -1, 0) shows it to the front, (0, 0, 1) to the floor);
 * ``hand``    the shape of the hand if a row of the sheet does not say another;
 * ``feel``    options that belong to the pose whoever uses it (``strokes.MANNER``, ``arms.Arm``): a fist on the
               hip is held there (``pin``), a hanging arm follows gravity and not the chest (``plumb``).

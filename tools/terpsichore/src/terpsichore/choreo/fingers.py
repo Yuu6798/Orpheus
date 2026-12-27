@@ -18,12 +18,13 @@ CURL = {
     "heart": 0.09,
     "loose_fist": 0.96,
     "loose_point": 0.87,
+    "laid": 0.16,
 }
 SHUT = ("fist", "loose_fist")  # shapes without a finger that sticks out
 # Seconds a loose hand trails its forearm; the others follow at once.
 DRAG = {"relaxed": 0.034, "spread": 0.032, "open": 0.026}
 # How firmly the hand is held on its wrist, as the frequency (Hz) of a spring: about 4 loose, about 11 in a fist.
-WRIST = {"relaxed": 4.3, "spread": 4.8, "open": 5.4, "point": 9.0, "fist": 9.5, "clap": 11.0}
+WRIST = {"relaxed": 4.3, "spread": 4.8, "open": 5.4, "point": 9.0, "fist": 9.5, "clap": 11.0, "laid": 9.0}
 # Yaw and pitch (degrees) of the fingers against the hand.
 SPREAD = {
     "pinch": {"Thumb": (-24, 30), "Index": (-18, 32)},
@@ -36,6 +37,11 @@ CLOSED = {"Index": (2, 84, 106), "Middle": (0, 86, 108), "Ring": (-2, 86, 108), 
 # Directions of the two bones of the right thumb: over the closed fingers, and along the edge of the palm.
 THUMB_OVER = ((-0.69, -0.19, -0.71), (-0.55, 0.80, -0.22))
 THUMB_SIDE = ((-0.86, -0.50, -0.06), (-0.93, -0.36, -0.06))
+# A hand laid on a hip: palm, fingers and thumb touch it. ``LAID``: degrees for both bones of the thumb, away from the
+# fingers, towards the palm, and how much more towards the palm for a ``curl`` of 1. ``FAN``: a hip gets wider downwards,
+# so the index finger bends this much more in each joint than the middle of the hand, and the little finger less.
+LAID = ((15.0, 0.0, 40.0), (15.0, 34.0, 100.0))
+FAN = 11.4
 
 
 def attitude(pose, u, v, sign, fore, law):
@@ -66,6 +72,15 @@ def _thumb(hand, sign, rest, aim, j):
     return hand @ swing(unit(np.array(rest[j - 1]) * mirror)[None], unit(np.array(aim[j - 1]) * mirror)[None])[0]
 
 
+def _laid(hand, sign, rest, curl, j):
+    """The thumb of a hand that lies on something."""
+    mirror = np.array([-sign, 1.0, 1.0])
+    away, down, more = np.radians(LAID[j - 1])
+    down = down + more * np.asarray(curl)
+    aim = np.stack([-np.cos(away) * np.cos(down), -np.sin(away) * np.cos(down), -np.sin(down)], -1)
+    return hand @ swing(np.broadcast_to(unit(np.array(rest[j - 1]) * mirror), aim.shape), aim * mirror)
+
+
 def shape(hand, sign, curl, mixed, names, thumb):
     """Rotations of all fingers. ``mixed`` blends one number for every row of the sheet over the frames.
 
@@ -90,6 +105,13 @@ def shape(hand, sign, curl, mixed, names, thumb):
     if amount.any():
         for j in (1, 2):
             out[f"Thumb{j}"] = blend(out[f"Thumb{j}"], _thumb(hand, sign, thumb, THUMB_SIDE, j), amount)
+    amount = amount_of("laid")
+    if amount.any():
+        for j in (1, 2):
+            out[f"Thumb{j}"] = blend(out[f"Thumb{j}"], _laid(hand, sign, thumb, curl, j), amount)
+            for h, finger in enumerate(("Index", "Middle", "Ring", "Little")):
+                more = turn(Y, sign * j * FAN * (1 - h / 1.5))
+                out[finger + str(j)] = blend(out[finger + str(j)], hand @ more @ hand.swapaxes(1, 2) @ out[finger + str(j)], amount)
     for name in ("fist", "point"):
         amount = amount_of(name)
         if amount.any():

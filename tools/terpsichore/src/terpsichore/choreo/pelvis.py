@@ -225,6 +225,8 @@ def _stand(body, fps, rot, level, feet, fist, root, side, poles, rough=False):
             height = np.where(np.arange(2) == i, np.where(held[:, i] > 0, low, height[:, i])[:, None], height)
         rot.update({"Thigh" + s: thigh, "Shin" + s: shin, "Foot" + s: foot, "Toe" + s: toe})
     more = {**{k: feet[k] for k in FEET}, "height": height, **({"free": free} if "held" in feet else {})}
+    if "fold" in feet:
+        more["fold"] = feet["fold"]
     return assemble(body, fps, root - 0.03 * hip[:, :, 2], rot, fist=fist, **more)
 
 
@@ -340,6 +342,11 @@ def hang(m, who, extra, comfort=20.0, most=38.0):
     return out
 
 
+def allowed(m, most):
+    """Degrees the planted ankles may fold in every frame: ``most``, or what a glide says."""
+    return np.maximum(m.data["fold"], most)[:, None] if "fold" in m.data else most
+
+
 def steady(need, still, margin):
     """The same value all through each stop (first, last frame) and ``margin`` frames around it: nothing drifts there."""
     out = need.copy()
@@ -355,7 +362,7 @@ def sit(m, who, raised, still=(), gain=0.0058):
     are turned out. The written height is kept wherever it is possible. ``raised``: the answer of the round before.
     """
     rate = float(m.fps)
-    over = np.where(m.support > 0, folded(m, who) - ANKLE, -99.0).max(1)
+    over = np.where(m.support > 0, folded(m, who) - allowed(m, ANKLE), -99.0).max(1)
     need = np.maximum(raised + gain * np.clip(over, -4.0, 25.0), 0)
     near = maximum_filter1d(need, 2 * round(rate / 30) + 1)
     return blur(steady(near, still, round(0.085 * rate)), 0.034 * rate)
@@ -394,7 +401,7 @@ def hinge(who, fps, rot, level, feet, fist, still=(), most=13.0, comfort=22.0, g
     bent = np.zeros(len(level))
     for _ in range(rounds):
         m = lower(who.body, fps, bow(rot, bent, FOLD_HIPS), level, feet, fist)
-        over = np.where(m.support > 0, folded(m, who) - comfort, -99.0).max(1)
+        over = np.where(m.support > 0, folded(m, who) - allowed(m, comfort), -99.0).max(1)
         need = np.clip(bent + gain * np.clip(over, -3.0, 6.0), 0, most)
         near = maximum_filter1d(need, 2 * round(rate / 30) + 1)
         after = blur(steady(near, still, round(0.140 * rate)), 0.060 * rate)
