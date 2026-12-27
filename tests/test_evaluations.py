@@ -425,6 +425,19 @@ def test_docs_table_repeats_each_id_and_headline():
         assert rows[identifier][columns.index("結果の要点")] == record["headline"], identifier
 
 
+def test_aether_measurements_target_only_registered_commands():
+    document = _document()
+    document["evaluations"][0]["targets"] = ["aether.stage", "aether.render"]
+    assert validation_errors("evaluations", document) == []
+    assert evaluations.evaluation_errors(document) == []
+    catalog = build_catalog()
+    assert evaluations.evaluation_reference_errors(catalog, document) == []
+    document["evaluations"][0]["targets"] = ["aether.no-such-command"]
+    assert evaluations.evaluation_reference_errors(catalog, document) == [
+        {"code": "UNKNOWN_EVALUATION_TARGET", "id": ONE_IMAGE, "target": "aether.no-such-command"}
+    ]
+
+
 def test_records_may_target_the_catalogs_own_commands(monkeypatch, capsys):
     """targets に orpheus.<サブコマンド>（例 orpheus.docs）を書ける。無いサブコマンドは UNKNOWN_EVALUATION_TARGET。"""
     assert {"docs", "evaluations", "search", "show"} <= evaluations.orpheus_commands()
