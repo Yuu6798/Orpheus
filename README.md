@@ -4,13 +4,14 @@
 [![PolyForm Strict License 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-blue.svg)](LICENSE)
 
 **曲・歌詞・1 枚の絵から、手元のパソコンでミュージックビデオ（MP4）を作れます。**
+ブラウザーで曲を聴きながら歌い出し、口の動き、文字の出現時刻を調整できます。設定を JSON に保存して、同じ素材で別の演出を試せます。
+
+ソース版では、曲に合わせた絵コンテの比較、既存動画の部分修正、3D キャラクターの造形・振付・撮影もできます。
 標準の試写と書き出しは端末内で完結します。未公開の音源・歌詞・イラストをクラウドや生成 AI に自動送信しません。
 
-ブラウザーで曲を聴きながら、行ごとの歌い出しを調整できます。口の動き（リップシンク）と一文字ずつの出現時刻も個別に直せます。編集結果は JSON に保存して、同じ素材と設定で何度でも書き出せます。
+Orpheus is a local toolkit for making music videos from audio, lyrics and images. Set `ORPHEUS_LANG=en` before launching the editor. [English guide](docs/en/getting-started.md) · [License](LICENSE)
 
-Orpheus is an open-source local toolkit for making reproducible music videos (MP4) from audio, lyrics and images. It supports line timing, lip-sync and per-character lyric motion. The guides are in Japanese.
-
-**[初めての方へ](#まず試す)** ・ [自分の曲で作る](#自分の曲で作る) ・ [絵コンテを比べる](#絵コンテを比べる) ・ [実測値と成熟度](#実測値と機能別の検証状況) ・ [目的別の最短ルート](docs/getting-started.md) ・ [動作環境](#必要なもの) ・ [開発](#開発)
+**[12 秒のデモ](#まず試す)** ・ [目的から選ぶ](#何ができるか) ・ [自分の曲で作る](#自分の曲で作る) ・ [絵コンテ](#絵コンテを比べる) ・ [3D とダンス](#3d-キャラクターと背景を描く) ・ [検証結果](#実測値と機能別の検証状況) ・ [動作環境](#必要なもの) ・ [開発](#開発)
 
 ## まず試す
 
@@ -24,7 +25,7 @@ Orpheus is an open-source local toolkit for making reproducible music videos (MP
 
 ### コマンドで作る
 
-**準備（Windows・macOS 15 以降・Linux のソース版）**　[uv](https://docs.astral.sh/uv/) 0.13.5 以上と Python 3.11〜3.13 を使います。初回はインターネット接続が必要です。Node.js と Blender は不要です。
+**準備（Windows・macOS 15 以降・Linux のソース版）**　[uv](https://docs.astral.sh/uv/) 0.13.5 以上と Python 3.11〜3.13 を使います。初回はインターネット接続が必要です。このデモに Node.js と Blender は不要です。
 
 **実行**　[ソース一式（ZIP）](https://github.com/Yuu6798/Orpheus/archive/refs/heads/main.zip)をすべて展開し、`pyproject.toml` があるフォルダーで実行します。
 
@@ -34,6 +35,8 @@ uv run --no-sync mv song projects/first --demo --size 640x360
 ```
 
 **完成したら**　`projects/first/master.mp4` を再生します。もう一度試すときは、`projects/first` を新しい出力先に置き換えてください。
+
+コマンド例の `uv run --no-sync` も含めて実行してください。PowerShell や macOS・Linux のシェルで `mv` を単独で実行すると、ファイルの移動になります。
 
 ### 画面を開く
 
@@ -64,9 +67,33 @@ uv run --no-sync mv song projects/first --demo --size 640x360
 | `review.html` | 最初の行を選び、「開始」の「＋」を押して歌い出しを 1 コマ遅らせる |
 | `sheet.jpg` | 3 場面を 1 枚で見比べる |
 
-編集・短い試写・ほかの命令を 1 つの画面で続けるには、[ワークベンチ](docs/workbench.md)（`orpheus-mv workbench projects`）を開きます。
+編集と短い試写を同じ画面で続けるには、`uv run --no-sync mv workbench projects` で[ワークベンチ](docs/workbench.md)を開きます。
 
 `review.html` の「時刻表を保存」を押すと、調整結果を JSON ファイルに残せます。変更は次の書き出しで反映され、元の動画も残ります。
+
+## 何ができるか
+
+| 手元にあるもの・目的 | 試す手順 |
+| --- | --- |
+| 曲と歌詞と絵がある | [歌い出しを直して試写](#自分の曲で作る) ・ [カット表から字幕を配置](docs/recipes/lyric-mv-draft.md) ・ [カメラや光を加えて仕上げる](docs/recipes/lyric-mv.md) |
+| 静止画から動画を作る | [1 枚の絵に動きを付ける](docs/recipes/one-image.md) ・ [複数の絵で縦動画](docs/recipes/stills-shorts.md) ・ [演出と合成](docs/fx.md) |
+| 既存の動画を直す | [色タグとカット位置を調べ、演出を足して必要な区間だけ差し替える](docs/recipes/video-refinish.md) |
+| 世界観と原画からカット割りを決める | [同じ曲で 3 案を比較](#絵コンテを比べる) ・ [素材と演出の対応を管理](docs/story.md) |
+| 口や文字を歌声に合わせる | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
+| 音と動きを合わせる | [拍・打音・低音](docs/audio.md) ・ [ダンス編集](docs/dance.md) ・ [曲に合わせて舞台とカメラを動かす](docs/model3d/camera.md#段取りを組む) |
+| 設定画や 3D モデルがある | [造形・振付・撮影の手順](#3d-キャラクターと背景を描く) ・ [背景と人物を合成するデモ](#背景と人物の前後関係を比べる) |
+| 編集した絵を受け取る | [画像の依頼と差分の確認](docs/handoff.md) ・ [キャラクターの確認](docs/character-review.md) |
+| 仕上がりを調べる | [歌詞・顔・拍の検査](docs/gate.md) ・ [動画の検品](docs/inspect.md) ・ [一覧画像](docs/sheet.md) ・ [納品用の動画](docs/deliver.md) |
+| GPU に渡す前に作業量と回収手順を確認する | [送信せずに荷造り・予算照合・停止・回収を試す](docs/recipes/gpu-rehearsal.md)（ソース版）。[SSH・RunPod・Colab への受け渡し](docs/recipes/gpu-rehearsal.md#実際のジョブを動かす)は実験的で、実機では未確認 |
+
+[目的別の最短ルート](docs/getting-started.md)では、作業の順番と編集した JSON の使い道を確認できます。ソース版で[環境を準備](#コマンドで作る)したら、[機能カタログ](docs/capabilities.md)で手順を探せます。次の例では、字幕配置の候補を 3 件表示し、そのうち `mv.fx.draft` の説明を読みます。
+
+```sh
+uv run --no-sync orpheus search "字幕配置" --limit 3 --brief
+uv run --no-sync orpheus docs mv.fx.draft --text
+```
+
+実行に必要なものが揃っているかは `uv run --no-sync orpheus doctor mv.fx.draft` で確認できます。検査だけを行い、追加のインストールや描画はしません。
 
 ## 自分の曲で作る
 
@@ -96,7 +123,11 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 
 条件が同じなら、変更のない静止画は再利用できます。試写は版ごとに別フォルダーに残り、素材によっては 1 回に数百 MB 必要です。空き容量のある場所を選び、[試写の履歴](docs/song-history.md)からまとめて保管できます。
 
-複数の作業フォルダーに試写や検品画像が増えたときは、[作業データの整理・Google Drive への退避と復元](docs/archive.md)を使えます。`uv run mv archive plan studio --scope work/trial --out plan.json` で、削除せずに候補を確認できます。
+試写や検品画像が増えたときは、[作業データの整理・Google Drive への退避と復元](docs/archive.md)を使えます。下の `STUDIO_DIR` は、Git リポジトリや仮想環境の外にある作業フォルダーの絶対パスに置き換えます。`..` は使えません。作業フォルダー内の `work/trial` を調べ、ファイルを削除せずに候補を新しい `plan.json` に保存します。
+
+```sh
+uv run --no-sync mv archive plan "STUDIO_DIR" --scope work/trial --out plan.json
+```
 
 ### 3. 口と文字を別々に動かす
 
@@ -119,7 +150,7 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 既存作品 1 本で演出の位置を変えたとき、修正した 1 秒の外で差が出たのは、全編の再符号化で 96 コマ、前後の区間を再利用すると 0 コマでした。[比較条件と結果](docs/evaluations.md#既存動画の再仕上げ)
 
 ```sh
-uv run mv sheet pv.mp4 --cuts auto --cuts-out cuts.json --guides --units px --out centers.png --brief
+uv run --no-sync mv sheet pv.mp4 --cuts auto --cuts-out cuts.json --guides --units px --out centers.png --brief
 ```
 
 カット表と中央コマの座標一覧を一度に保存し、元の色タグも確認できます。`mv fx timeline render` も `--brief` で警告を全件残したまま出力を短くできます。[作成時間と入出力の実測](docs/evaluations.md#既存動画の再仕上げにかかる時間と入出力)
@@ -218,21 +249,60 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 同じ 3 本を 30 fps で描き直し、字幕付きの 3,336 コマでも確認しました。
 [ツールキット各段の入口と残る検証](docs/roadmap.md#ツールキットの移行状況2026-12-22)も参照できます。
 
-## 何ができるか
+## 3D キャラクターと背景を描く
 
-| 目的 | 手順 |
+手元の素材に合わせて、必要な工程から始められます。各ツールはファイルでデータを受け渡します。ソース版での[環境の準備](#必要なもの)はツールごとに異なります。
+
+| ツール | 作例と確認先 |
 | --- | --- |
-| 画像から動画を作る | [1 枚の絵](docs/recipes/one-image.md) ・ [複数の絵で縦動画](docs/recipes/stills-shorts.md) ・ [演出と合成](docs/fx.md) |
-| 既存動画に演出を足す・部分修正する | [元動画の色タグとカット位置を調べ、背景に使って仕上げ直す](docs/recipes/video-refinish.md) |
-| カット表と時刻付き歌詞で試写する | [字幕の位置を見比べて下書きを作る](docs/recipes/lyric-mv-draft.md) |
-| 世界観と原画を共有して絵コンテを作る | [曲に合わせたカット割りと設定の照合](docs/story.md) ・ [3 案を試す](#絵コンテを比べる) |
-| 歌詞を演出する | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
-| 音と動きを合わせる | [拍・打音・低音](docs/audio.md) ・ [ダンス編集](docs/dance.md) ・ [3D の制作手順](docs/model3d-dance.md) |
-| GPU に渡す前に作業量と回収手順を確認する | [手元で荷造り・予算照合・停止・回収を試す](docs/recipes/gpu-rehearsal.md)（ソース版、送信・起動なし）。[実際のジョブを SSH・RunPod・Colab へ渡す入口](docs/recipes/gpu-rehearsal.md#実際のジョブを動かす)は実験的で、本物の GPU では未確認 |
-| 編集した絵を受け取る | [画像の依頼と差分の確認](docs/handoff.md) ・ [キャラクターの確認](docs/character-review.md) |
-| 仕上がりを調べる | [歌詞・顔・拍の検査](docs/gate.md) ・ [動画の検品](docs/inspect.md) ・ [一覧画像](docs/sheet.md) ・ [納品用の動画](docs/deliver.md) |
+| [Daedalus](docs/daedalus.md) | [合成人形](docs/daedalus.md#まず合成人形を動かす)を `viewer.html` で回し、設定画と重ねて髪・顔・衣装を確認します。[レイヤー分解図から頭を作る見本](docs/daedalus-drawn.md#見本で試す)では、「描画設定」の「息づかい」でまばたきと髪の揺れを確認できます。造形には[斜めの絵](docs/daedalus-drawn.md#斜めの絵があるとき)も使えます。 |
+| [Terpsichore](docs/terpsichore.md) | [18 拍の譜面](docs/terpsichore-dance.md#最初の-18-拍)から踊りを作り、`take/review.html` で拍ごとの姿勢を確認します。[既存の骨格への移植](docs/terpsichore.md#既存の-vrm-などの骨格を踊らせる)もできます。 |
+| [model3d](docs/model3d.md) | [静止画の寄りやパンを 3D のショット表に移す](docs/recipes/image-to-stage.md)と、時刻と画角を確認できます。Blender では[照明を付けて舞台で描く](docs/model3d/stage.md#舞台で描く)ほか、[要素別に出力](docs/model3d/passes.md#要素別に描く)できます。 |
+| [Aether](docs/aether.md#描画方式の選び方) | 人物と 3DGS・4DGS の背景を重ねます。`aether_viewer.html` で描画済みの色と深度を比較し、視点を変えるときは `cameras.json` を編集して描き直します。 |
+
+自作の人物を踊らせるときは、Daedalus の `bind.npz` を Terpsichore に渡し、戻ってきた `target.npz` を人物の設計書の `motion` に指定します。[骨格と動きの受け渡し](docs/daedalus.md#造形振付撮影の分担)
+
+### 背景と人物の前後関係を比べる
+
+Aether のデモでは、人物と光球の前後が入れ替わる 16 コマを CPU で描きます。自分の素材や Blender は不要です。リポジトリ直下で、新しい出力先を指定します。
+
+```sh
+uv sync --locked --project tools/aether
+uv run --no-sync --project tools/aether aether demo projects/aether-demo
+```
+
+`projects/aether-demo/render/aether_viewer.html` を開き、仕切りを動かして光球の縁と深度を見比べます。手前ほど白く表示されます。
+
+- **人物と背景を別々に描く**場合は、[`aether stage`](docs/aether.md#背景と遮蔽深度を書き出す) で背景と 16 ビットの深度画像を作ります。カメラ・コマ番号・深度範囲を揃え、背景と人物の色と深度を `mv dance passes` に渡します。`depth_occlusion` を指定すると、`room_depth` と `char_depth` が揃ったコマで手前の物が人物を隠します。
+- **ぼけた前景の奥まで一緒に描く**場合は、[`aether bake`](docs/aether.md#人物の粒子を作る) で Daedalus の人物を粒子に変換し、[`aether render`](docs/aether.md#同じ空間で描画する) で人物・霧・光・背景を同じ空間で描きます。完成した連番を `mv dance finish` で仕上げます。
+
+カメラに近い粒子が画面を覆うときは [`lens.near_clip_m` と `near_fade_m`](docs/aether.md#背景と遮蔽深度を書き出す) で距離を調整できます。顔の手前の光粒だけを弱めるには [`face_guard`](docs/aether.md#同じ空間で描画する) を使います。
+
+<details>
+<summary>デモの 2 方式をそれぞれ MP4 に書き出す</summary>
+
+本体の `fx` が必要です。[最初のデモ](#コマンドで作る)で準備していない場合は、先に `uv sync --locked --extra fx` を実行します。`--directory` で各設計書のある場所から起動し、検証対象の外に書き出します。
+
+```sh
+uv run --no-sync --directory projects/aether-demo mv dance passes dance.json --out ../aether-passes
+uv run --no-sync --directory projects/aether-demo/render mv dance finish finish.json --out ../../aether-finish
+```
+
+`projects/aether-passes/` と `projects/aether-finish/` の各実行フォルダーにある `dance.mp4` を見比べます。背景・人物・描画の再生成結果は `projects/aether-demo/demo.json` の `checks` で確認できます。
+
+</details>
 
 ## 実測値と機能別の検証状況
+
+[実制作で確認した範囲](docs/production-checks.md)と[比較実験の記録](docs/evaluations.md)を分けて掲載しています。操作ごとの状態は[カタログ全体の成熟度](#カタログ全体の成熟度)から確認できます。
+
+### 3D の造形・振付・描画
+
+Daedalus・Terpsichore・Aether はいずれも実験的なツールです。以下は各作例の条件で測った結果です。
+
+- **Daedalus** で[斜めの設定画を使って頬の形を調整](docs/evaluations.md#斜めの設定画から頬の丸みを読む)しました。2 体を左右から見た計 4 枚のうち、絵とモデルの輪郭の差が 3 枚で縮まり、1 枚で広がりました。調整に使った絵との照合なので、別の角度からも確認が必要です。
+- **Terpsichore** で[1 曲・1,558 コマの譜面を再計算](docs/terpsichore-dance.md#確かめたこと)し、計算処理の移植前後で全 77 段階の配列がビット単位で一致しました。完成版で個別に加えた腕と腰の補正は含みません。
+- **Aether** で[人物の周囲を回り込むカット](docs/evaluations.md#回り込むカメラで粒子の描画時間と手前の光を比べる)を描きました。実キャラクター 1 体と合成の室内で、960×540 の代表 3 コマを各 3 回測った描画時間の中央値は、高速化の前後で **62.76 秒 → 23.00 秒 / コマ**。同じ設定で全 60 コマの色と深度がバイト単位で一致しました。1920×1080 は 2 コマだけ確認しました。
 
 ### 字幕配置の時間とトークン数
 
@@ -263,7 +333,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ### 機能ごとの確認範囲
 
-**6 項目を記載範囲で実制作検証済み（`verified`）に更新しました。** 2026-12-22 に実曲 3 曲から横 2 本・縦 1 本の短編を制作し、計 111.2 秒、3,336 コマを出力しました。[曲ごとの内訳・失敗例・追試方法](docs/production-checks.md)も記録しました。
+2026-12-22 に実曲 3 曲から横 2 本・縦 1 本の短編を制作し、計 111.2 秒、3,336 コマを出力しました。次の 6 項目は表に記載した範囲で実制作検証済み（`verified`）です。[曲ごとの内訳・失敗例・追試方法](docs/production-checks.md)も記録しました。
 
 | 機能と主なコマンド | 実素材で確認したこと | 制作時に確認すること |
 | --- | --- | --- |
@@ -276,7 +346,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 [歌詞付き映像の仕上げ](docs/production-checks.md#歌詞付き映像の仕上げ)では、使用する絵とテイクを保って切り替えを指定拍に合わせ直し、1 コマを超えるずれが **53 か所中 27 → 0** になりました。3 本とも工程は完了しましたが、顔や揺れなど入力のない検査は未実施です。
 
-[表の機能名で検索](docs/production-checks.md#見出しからの逆引き)できます。例えば `uv run orpheus search "振付の移植" --limit 1 --brief` で、確認済みの操作と資料を参照できます。
+[表の機能名で検索](docs/production-checks.md#見出しからの逆引き)できます。例えば `uv run --no-sync orpheus search "振付の移植" --limit 1 --brief` で、確認済みの操作と資料を参照できます。
 
 [既存モデルの舞台映像](docs/production-checks.md#既存モデルから舞台映像まで)では、8 種類の効果と 2 台のカメラを使った 9 秒の演出版を確認しました。[既存動画の再仕上げ](docs/production-checks.md#既存動画の再仕上げ)では、2 秒の区間だけを差し替えた前後の映像が **3 本合計 3,156 コマ**で一致しました。音声を差し替えた 6 本で見つけた[映像の開始時刻のずれ](docs/production-checks.md#音声付き動画の開始時刻)を修正し、別編集を含む 17 本で映像と音声が 0 秒から始まることを確認しました。
 
@@ -315,7 +385,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ### カタログ全体の成熟度
 
-2026-12-27 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **427 操作・17 ワークフロー** を集計しました。
+2026-12-27 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **427 操作・17 ワークフロー** があります。下の[開発用の環境](#開発)で `uv run --no-sync orpheus validate` を実行すると、その環境で参照できる件数と定義の整合性を確認できます。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
@@ -328,9 +398,10 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ## 必要なもの
 
-- **ソース版**　Python 3.11〜3.13 と uv 0.13.5 以上。デモには `fx` と `imageio-ffmpeg` 同梱の FFmpeg を使います。Node.js と Blender は不要です。
+- **ソース版の本体**　Python 3.11〜3.13 と uv 0.13.5 以上。12 秒のデモには `fx` と `imageio-ffmpeg` 同梱の FFmpeg を使います。制作画面を開く場合は Tk も必要です。
 - **対応環境**　macOS の `fx` は 15 以降が対象です。Windows ARM64 の OpenCV 対応は実験的で、OpenCV 内蔵の FFmpeg はありません。
-- **映像描画ツール Remotion**　MV 本体の描画は保守凍結中です。Remotion で透過レイヤーを描く機能は引き続き利用できます。
+- **3D**　`model3d` は本体の `--extra model3d` で追加できます。Daedalus・Terpsichore・Aether は Python 3.13 を使い、各手順の `--project` で個別に準備します。Blender を使う工程は[3D の手引き](docs/model3d.md)で確認してください。
+- **Remotion**　Node.js 22 以上と [`package.json`](package.json) 指定の pnpm を使います。MV 本体の制作は保守凍結中で、既存プロジェクトの再描画・検証と[透過レイヤーの描画](docs/remotion-props.md)に対応します。新規の歌詞付き MV は [fx の通し例](docs/recipes/lyric-mv.md#まず通し例)から始められます。
 
 [追加の依存関係・Python 配布版・既存の制作手順](docs/setup.md) ・ [配布物に入っているもの](docs/distribution.md)
 
@@ -356,7 +427,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ## 開発
 
-**開発用のセットアップ**　音声解析・映像合成・3D をまとめて準備し、機能カタログと資料の整合性を確認できます。デモだけを試す場合は不要です。
+**開発用のセットアップ**　音声解析、映像合成、model3d、日本語の処理をまとめて準備します。`uv sync` は指定を省いた追加機能を外すので、併用する `--extra` は一度に指定します。
 
 ```sh
 uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
@@ -368,11 +439,11 @@ uv run --no-sync orpheus validate
 | コマンド・役割 | 実装と資料 |
 | --- | --- |
 | `mv` で試写・検品・工程管理 | [src/mv_pipeline](src/mv_pipeline/) ・ [入出力の仕様](contracts/) |
-| `orpheus` で目的に合う機能や使い方を検索 | [src/orpheus_catalog](src/orpheus_catalog/) ・ [機能カタログの使い方](docs/capabilities.md) |
-| `model3d` で 3D を扱う | [tools/model3d](tools/model3d/)（独立パッケージ。MV 本体とはファイルで連携） |
-| 振付の生成・動きの復元と移植 | [Terpsichore](docs/terpsichore.md)（独立環境の Python 3.13。BVH・試写・再現照合） ・ [拍ごとの譜面から踊りを作る](docs/terpsichore-dance.md) |
-| 背景と人物の深度合成・4DGS 描画 | [Aether](docs/aether.md)（独立環境の Python 3.13。16bit 深度・単一空間の描画・再生成の照合） |
-| 設定画からの造形・塗膜・リグ・表情・揺れ・歩き | [Daedalus](docs/daedalus.md)（独立環境の Python 3.13。GLB・単一 HTML・EEVEE 比較。[レイヤー分解図から頭の一作目](docs/daedalus-drawn.md)） |
+| `orpheus` で機能・入出力・検証記録を検索 | [src/orpheus_catalog](src/orpheus_catalog/) ・ [機能カタログ](docs/capabilities.md) ・ [JSON の形式](docs/formats.md) ・ [比較実験](docs/evaluations.md) |
+| `model3d` でモデルを加工し、カメラ・照明を設定 | [tools/model3d](tools/model3d/) ・ [操作の索引](docs/model3d.md#操作の索引) ・ [非公開ツール一式が必要な既存レシピ](docs/model3d-dance.md) |
+| `daedalus` で造形・塗膜・リグ・表情・揺れ・歩きを設定 | [tools/daedalus](tools/daedalus/) ・ [設定画から GLB と確認用 HTML を作る](docs/daedalus.md) ・ [Python API](docs/daedalus-api.md) |
+| `terpsichore` で振付を生成し、動きを復元・移植 | [tools/terpsichore](tools/terpsichore/) ・ [BVH 出力と動きの照合](docs/terpsichore.md) ・ [拍ごとの譜面](docs/terpsichore-dance.md) |
+| `aether` で深度合成用の背景を作り、4DGS を描画 | [tools/aether](tools/aether/) ・ [入力と描画の設定](tools/aether/README.md) ・ [再生成と照合](docs/aether.md#別の場所に再生成する) |
 | Remotion で描画 | [renderer](renderer/) ・ [環境構築](docs/setup.md#既存の-remotion-プロジェクト) |
 
 ## ライセンス
