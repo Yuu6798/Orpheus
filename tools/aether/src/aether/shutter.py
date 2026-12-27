@@ -1,12 +1,38 @@
 """Shutter samples shared by the stage, the character and the procedural effects."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
 from .deform import apply_motion_blur, positions_only
+from .exposure import QuadraticExposure, fraction
 from .fields import field
 from .raster import Camera
+
+
+class CharacterShutter:
+    """Resolve adjacent poses lazily, after the frame reuse check."""
+
+    def __init__(self, data, static, track, shots):
+        self.angle = data.get("motion_blur", {}).get("shutter_angle_deg", 0)
+        self.frames = {}
+        if self.angle:
+            for i, camera in enumerate(shots):
+                if duration := fraction(shots, i, self.angle):
+                    self.frames[camera.T] = duration
+
+        # Bounded per render. Adjacent three-frame windows share one sample.
+        @lru_cache(maxsize=3)
+        def positions(t):
+            return positions_only(static, *track.at(t))
+
+        self.positions = positions
+
+    def at(self, t):
+        if t not in self.frames:
+            return None
+        return QuadraticExposure(self.positions(t - 1), self.positions(t + 1), self.frames[t])
 
 
 @dataclass(frozen=True)

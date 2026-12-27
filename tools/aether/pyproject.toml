@@ -37,6 +37,7 @@ only-include = [
     "src/aether/deform.py",
     "src/aether/demo.py",
     "src/aether/demo_model.py",
+    "src/aether/exposure.py",
     "src/aether/fast.py",
     "src/aether/fields.py",
     "src/aether/lighting.py",

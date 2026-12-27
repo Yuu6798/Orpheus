@@ -7,6 +7,7 @@ import pytest
 
 from aether import cli, contract, deform, raster
 from aether.bake import sample
+from aether.exposure import QuadraticExposure
 
 numba = pytest.importorskip("numba")
 fast = pytest.importorskip("aether.fast")
@@ -156,6 +157,16 @@ def test_fast_film_matches_preview_with_ink_shutter_and_guard(character, tmp_pat
         assert contract.hashes(preview / label) == contract.hashes(film / path)
     assert contract.verify(preview, character)["operation"] == "preview"
     assert contract.verify(film, character)["backend"] == "numba"
+
+
+def test_curved_blur_reaching_the_view_and_extended_face_guard():
+    i = np.arange(531)
+    g = scene(len(i))
+    velocity = np.column_stack([np.sin(i) * 0.14, np.cos(i) * 0.09, i * 0.0002])
+    a = np.column_stack([np.sin(i) * 0.7, np.zeros(len(i)), 0.05 * np.cos(i)])
+    moving = replace(g, exposures=(QuadraticExposure(g.mu - velocity + a / 2, g.mu + velocity + a / 2, 0.85),))
+    for transparent in (False, True):
+        parity(moving, shot(), lens=dict(aperture_f=2.0), transparent=transparent)
 
 
 def test_cli_records_backend_replays_and_separates_reuse(character, tmp_path):
