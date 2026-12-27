@@ -8,6 +8,7 @@ import pytest
 from aether import cli, contract, deform, raster
 from aether.bake import sample
 from aether.exposure import QuadraticExposure
+from aether.fields import field
 
 numba = pytest.importorskip("numba")
 fast = pytest.importorskip("aether.fast")
@@ -167,6 +168,23 @@ def test_curved_blur_reaching_the_view_and_extended_face_guard():
     moving = replace(g, exposures=(QuadraticExposure(g.mu - velocity + a / 2, g.mu + velocity + a / 2, 0.85),))
     for transparent in (False, True):
         parity(moving, shot(), lens=dict(aperture_f=2.0), transparent=transparent)
+
+
+def test_petals_at_different_tilts_and_depths():
+    cfg = dict(
+        kind="falling_petals",
+        count=125,
+        radius_m=0.35,
+        height_m=1.35,
+        offset_m=[0, 0, -2.8],
+        color=[1.3, 0.65, 0.4],
+        sigma_m=0.035,
+        targets=[dict(T=7, position_m=[0, 0, -1.5])],
+    )
+    cam = replace(shot(), T=7)
+    g = field(cfg, cam, [cam])
+    for transparent in (False, True):
+        parity(g, cam, lens=dict(aperture_f=1.6), transparent=transparent)
 
 
 def test_cli_records_backend_replays_and_separates_reuse(character, tmp_path):

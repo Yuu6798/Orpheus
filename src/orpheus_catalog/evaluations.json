@@ -9496,6 +9496,37 @@
         "実際の風の再現性"
       ],
       "source": "docs/evaluations.md の「同じ風を髪と演出に与えて照合する」"
+    },
+    {
+      "id": "eval.aether.petals.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "花びらを風に乗せて目標点に届けるときの見逃しをどれだけ減らせるか。人物のぶれと併用したとき何コマを描き直すか",
+      "targets": ["aether.render"],
+      "design": "進行する余弦形の突風9条件と各191点で、描画と同じ刻みだけでの往復（without）と、風の変化に合わせて別の刻みでも検算する方法（with）を解析解と比較。合成の公式デモ16コマでは姿勢4コマを変更した。風を共有したDaedalusの例題では360コマのうち1秒だけを編集し、再利用とフル描画を照合した。",
+      "results": [
+        {"metric": "missed_targets", "label": "解析解とのずれが0.05 mmを超えたのに通過した目標", "unit": "count", "stat": "single", "with": 0, "without": 555, "ratio": 0},
+        {"metric": "accepted_trajectories", "label": "2つの検算を通った軌道", "unit": "count", "stat": "single", "value": 1558},
+        {"metric": "failed_trajectories", "label": "480 Hzでも許容値を満たさなかった軌道", "unit": "count", "stat": "single", "value": 161},
+        {"metric": "render_error", "label": "通過した軌道の描画用の到達誤差", "unit": "mm", "stat": "max", "value": 0.044263},
+        {"metric": "reused_with_blur", "label": "公式デモで風、花びら、ぶれを指定し、姿勢4コマを変えて再利用できたコマ", "unit": "frames", "stat": "single", "value": 11},
+        {"metric": "files_with_blur", "label": "再利用とフル描画で一致したファイル", "unit": "count", "stat": "single", "value": 44},
+        {"metric": "edited_motion_frames", "label": "12秒で1秒編集した後に骨の行列が変わったコマ", "unit": "frames", "stat": "single", "value": 176},
+        {"metric": "redrawn_motion_frames", "label": "ぶれの前後参照も含めて描き直したコマ", "unit": "frames", "stat": "single", "value": 178},
+        {"metric": "reused_motion_frames", "label": "同じ描画入力を再利用したコマ", "unit": "frames", "stat": "single", "value": 182},
+        {"metric": "equal_motion_files", "label": "12秒で再利用とフル描画が一致したファイル", "unit": "count", "stat": "single", "value": 734}
+      ],
+      "headline": "突風の 1,719 点で、許容値超過の見逃しが 555 点から 0 点に減った。1,558 点が通過し、161 点は停止。ぶれと花びらを併用した公式デモでも 11 コマの再利用で全 44 ファイルが一致した。",
+      "limitations": [
+        "解析解の試験は1方向に進む1つの突風を完全に通過する条件。任意の風の厳密な誤差上限を与えない。",
+        "位置の誤差は世界座標。画面内の視認性や瞳の遮蔽を保証しない。"
+      ],
+      "not_measured": [
+        "あらゆる風での到達誤差",
+        "実作品の見え方"
+      ],
+      "source": "docs/evaluations.md の「風に乗る花びらの到達点と再描画の範囲を測る」"
     }
   ]
 }

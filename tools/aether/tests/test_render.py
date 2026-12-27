@@ -13,7 +13,7 @@ from aether import cli, contract, demo
 from aether.fields import field, halton
 from aether.raster import cameras
 
-KINDS = ("aura_shell", "ribbon_trail", "mist_volume", "bokeh_motes")
+KINDS = ("aura_shell", "ribbon_trail", "mist_volume", "bokeh_motes", "falling_petals")
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -129,7 +129,7 @@ def test_inline_bake_and_file_handoff_match_even_after_relocation(character, tmp
     assert contract.verify(ref, character)["technical_pass"]
     data = contract.read(ref / "render.json")
     assert data["fields"] == list(KINDS) and data["morph_source"] == "acting.npz"
-    assert all(row["count"] == 22 + 16 + 1 for row in data["samples"])
+    assert all(row["count"] == 22 + 4 * len(KINDS) + 1 for row in data["samples"])
     for name in ("frames.json", "finish.json", "render.json", "aether_viewer.html"):
         assert (direct / name).read_bytes() == (ref / name).read_bytes()
     for layer in ("frames_beauty", "frames_depth"):

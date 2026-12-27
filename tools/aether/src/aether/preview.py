@@ -184,5 +184,7 @@ def produce_preview(design, folder):
         warnings=warnings,
         samples=rows,
     )
+    if scene_motion is not None and scene_motion.petals:
+        report["petal_targets"] = scene_motion.targets()
     contract.write(folder / "preview.json", report)
     return dict(**summary, frames=len(rows), warnings=len(warnings))
