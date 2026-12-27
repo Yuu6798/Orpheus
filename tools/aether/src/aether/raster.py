@@ -124,18 +124,50 @@ class Gaussians:
         return cls(*arrays, guards=tuple(guards))
 
 
-def coc(camera, z, lens):
-    """Half the circle of confusion diameter in pixels. A recorded physical focal length takes priority."""
-    if "aperture_f" not in lens:
-        return np.zeros_like(z)
+def _aperture(camera, lens):
     if camera.lens_mm is not None:
         focal_mm = camera.lens_mm
     elif camera.sensor_height_mm is not None and "sensor_width_mm" not in lens:
         focal_mm = camera.focal * camera.sensor_height_mm / camera.size[1]
     else:
         focal_mm = camera.focal * lens.get("sensor_width_mm", 36) / camera.size[0]
-    diameter = focal_mm * 0.001 / lens["aperture_f"]
+    return focal_mm * 0.001 / lens["aperture_f"]
+
+
+def coc(camera, z, lens):
+    """Half the circle of confusion diameter in pixels. A recorded physical focal length takes priority."""
+    if "aperture_f" not in lens:
+        return np.zeros_like(z)
+    diameter = _aperture(camera, lens)
     return 0.5 * camera.focal * diameter * np.abs(z - camera.focus) / (z * camera.focus)
+
+
+def _clip_at_eye(valid, local, covariance, camera, lens, limit):
+    """Reject off-axis splats whose 4σ bounding sphere reaches Z=0, before division.
+
+    For regular splats the projected EWA can legitimately extend past a 3D sphere.
+    Keep its original padded-tile test. At the eye plane the Jacobian extrapolates
+    through a pole. Bound those splats in metres instead, including defocus.
+    """
+    z = local[:, 2]
+    # Trace bounds the largest eigenvalue. Avoid eigensolves in the normal case.
+    bound = np.sqrt(np.maximum(0, np.trace(covariance, axis1=1, axis2=2)))
+    near = np.flatnonzero(valid & (z <= SUPPORT * bound))
+    if not len(near):
+        return
+
+    xy, depth = local[near, :2], z[near, None]
+    sigma = np.sqrt(np.maximum(0, np.linalg.eigvalsh(covariance[near])[:, -1, None]))
+    crosses = depth <= SUPPORT * sigma
+    # Meter equivalent of the pixel box filter and the thin lens. No 1/z here.
+    blur = np.sqrt(0.3) * depth / camera.focal
+    if "aperture_f" in lens:
+        blur = np.hypot(blur, 0.5 * _aperture(camera, lens) * (depth - camera.focus) / camera.focus)
+    for sign, edge in ((-1, camera.principal), (1, limit - camera.principal)):
+        slope = edge / camera.focal
+        distance = sign * xy - slope * depth
+        extent = SUPPORT * np.hypot(sigma * np.hypot(1, slope), blur)
+        valid[near] &= ~np.any(crosses & (distance > extent), axis=1)
 
 
 def _footprint(local, cov, opacity, camera, lens):
@@ -182,6 +214,7 @@ def project(cloud, camera, lens, *, return_order=False):
         section = slice(start, start + PROJECT_BATCH)
         local = (cloud.mu[section] - camera.position) @ camera.basis
         valid = (local[:, 2] > 0) & (local[:, 2] >= near) & (cloud.opacity[section] > 0)
+        _clip_at_eye(valid, local, cloud.cov[section], camera, lens, limit)
         if not valid.any():
             continue
         if not valid.all():

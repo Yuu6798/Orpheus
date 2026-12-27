@@ -128,6 +128,50 @@ def test_near_fade_is_smooth_and_does_not_modify_the_source():
     assert g.opacity[0] == 1
 
 
+@pytest.mark.parametrize("point", [(1, 0), (0, -0.08), (-1, 0), (0, 0.08)])
+def test_floor_and_walls_at_the_eye_do_not_cover_the_camera(point):
+    c = replace(camera((192, 108)), focal=162.0)
+    g = cloud([0.0001, 0.06], [1.0, 1.0], np.eye(3)[:2])
+    g.mu[0, :2] = point
+    g.cov[:] = np.eye(3) * 0.01**2
+    *_, order = project(g, c, {}, return_order=True)
+    np.testing.assert_array_equal(order, [1])  # the real near object still contributes
+    rgb, depth = rasterize(g, c)
+    assert not rgb[..., 0].any() and rgb[54, 96, 1] > 0
+    assert depth[54, 96] == 65535
+    # Use this view's basis. The same wall can be in view after a camera move.
+    moved = replace(c, position=np.array([*point, 0.3]))
+    assert 0 in project(g, moved, {}, return_order=True)[-1]
+
+
+def test_eye_guard_uses_the_final_covariance_focus_and_principal_point():
+    c = replace(camera((192, 108)), focal=162.0, principal=np.array([12.0, 20.0]))
+    g = cloud([0.0001, 0.0001, 0.0001], [1, 1, 1])
+    g.cov[:] = np.eye(3) * 0.01**2
+    g.mu[:, 0] = [-0.08, 0.05, 1.0]
+    # The right plane is more oblique. The third sample is far outside.
+    np.testing.assert_array_equal(project(g, c, {}, return_order=True)[-1], [1])
+    np.testing.assert_array_equal(project(g, c, {"aperture_f": 1}, return_order=True)[-1], [0, 1])
+    g.cov[0, 0, 0] = 0.03**2
+    np.testing.assert_array_equal(project(g, c, {}, return_order=True)[-1], [0, 1])
+
+
+def test_eye_guard_rejects_extreme_depth_before_the_jacobian():
+    g = cloud([1e-200], [1])
+    g.mu[0, 0] = 1.5
+    with np.errstate(all="raise"):
+        assert not len(project(g, camera(), {})[0])
+
+
+def test_finite_off_axis_ewa_is_not_replaced_by_the_unprojected_sphere():
+    c = replace(camera((192, 108)), focal=162.0)
+    g = cloud([1.0], [1])
+    g.mu[0, 0] = 96 / 162 + 0.76
+    g.cov[:] = np.eye(3) * 0.16**2
+    color, _ = rasterize(g, c, transparent=True)
+    assert color[:, -1, 3].any()
+
+
 def test_culling_keeps_offscreen_ellipses_including_defocus():
     c = replace(camera((16, 16)), lens_mm=200)
     g = cloud([1, 1, 1], [1, 1, 1], np.eye(3))
