@@ -15,6 +15,8 @@ from .skin import LEVELS, array, validate_skin
 def validate_static(data, bones):
     if data["schema_version"].item() != STATIC or not len(data["mu"]):
         raise ValueError(f"expected {STATIC}")
+    if "preview" in data and (data["preview"].shape != () or data["preview"].item() is not True):
+        raise ValueError("expected preview marker to be true")
     n = len(data["mu"])
     validate_skin(data, n)
     validate_matcaps(data, n)
@@ -132,18 +134,22 @@ def _morph(data, weights):
 def _differentials(data, transforms, rest):
     mu, d_u, d_v = (np.empty_like(rest) for _ in range(3))
     # Bound the temporary (samples, influences, 3, 4) gather, without truncating blended joints.
-    for start in range(0, len(rest), 16384):
-        s = slice(start, start + 16384)
-        matrices = transforms[data["joints"][s], :3, :]
+    for start in range(0, len(rest), 8192):
+        s = slice(start, start + 8192)
+        # Discard only trailing padding. A zero weight can still have a non-zero one-ring derivative.
+        lanes = data["weights"].shape[1]
+        while lanes > 1 and not any(data[key][s, lanes - 1].any() for key in ("weights", "aU", "aV")):
+            lanes -= 1
+        matrices = transforms[data["joints"][s, :lanes], :3, :]
         q = np.einsum("nsij,nj->nsi", matrices[:, :, :, :3], rest[s]) + matrices[:, :, :, 3]
-        shares = data["weights"][s] / LEVELS
+        shares = data["weights"][s, :lanes] / LEVELS
         mu[s] = np.einsum("ns,nsi->ni", shares, q)
         linear = np.einsum("ns,nsij->nij", shares, matrices[:, :, :, :3])
         tangent = data["tangent"][s]
         bitangent = np.cross(data["normals"][s], tangent)
         delta = q - mu[s, None, :]
         for out, axis, name in ((d_u, tangent, "aU"), (d_v, bitangent, "aV")):
-            out[s] = np.einsum("nij,nj->ni", linear, axis) + np.einsum("ns,nsi->ni", data[name][s], delta)
+            out[s] = np.einsum("nij,nj->ni", linear, axis) + np.einsum("ns,nsi->ni", data[name][s, :lanes], delta)
     extra = data["gradient_extra"]
     if len(extra):
         owner = np.repeat(np.arange(len(rest)), data["gradient_range"][:, 1].astype(int))

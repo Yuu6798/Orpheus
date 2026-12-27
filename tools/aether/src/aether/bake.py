@@ -12,6 +12,7 @@ from .skin import array, interpolate_moves, interpolate_skin, names, validate_sk
 STATIC = "aether-static/0.1"
 CM2_PER_M2 = 10000
 MIN_FACE_AREA_M2 = 1e-12
+EDGE_CORNERS = np.array([[1, 2], [2, 0], [0, 1]])
 
 
 def _mesh(design):
@@ -59,6 +60,7 @@ def _settings(mesh, table, config):
             "feather_steps",
             "feather_parts",
             "feather_step_m",
+            "preview",
         ),
         "bake",
     )
@@ -100,13 +102,33 @@ def grid(orders):
     return face, bary
 
 
-def _feathers(mesh, faces, orders, parts, steps):
-    """The opposite vertex selects the outward side. Weld UV copies for the boundary test only."""
+def _boundary(mesh, faces):
+    """Weld UV copies for the boundary test only. Retain the face and opposite corner of each open edge."""
     canonical = mesh["seam"][faces] if "seam" in mesh else faces
-    pairs = np.array([[1, 2], [2, 0], [0, 1]])
-    edges = np.sort(canonical[:, pairs].reshape(-1, 2), axis=1)
+    edges = np.sort(canonical[:, EDGE_CORNERS].reshape(-1, 2), axis=1)
     _, first, counts = np.unique(edges, axis=0, return_index=True, return_counts=True)
-    fi, opposite = np.divmod(np.sort(first[counts == 1]), 3)
+    return np.divmod(np.sort(first[counts == 1]), 3)
+
+
+def _preview_density(mesh, part, density, boundary_faces, preview):
+    """Reduce only the named interiors in rest space, so the selection cannot shimmer with the camera."""
+    keys(preview, ("part_prefixes", "density_scale"), "bake.preview")
+    prefixes = preview.get("part_prefixes")
+    names = mesh["part_names"].tolist()
+    if not isinstance(prefixes, list) or not prefixes:
+        raise ValueError("preview.part_prefixes must list part name prefixes")
+    for prefix in prefixes:
+        if not isinstance(prefix, str) or not prefix or not any(name.startswith(prefix) for name in names):
+            raise ValueError("preview.part_prefixes must match existing part names")
+    scale = number(preview.get("density_scale"), "preview.density_scale", positive=True, upper=1)
+    selected = np.array([name.startswith(tuple(prefixes)) for name in names])[part]
+    selected[boundary_faces] = False
+    density[selected] *= scale
+
+
+def _feathers(mesh, faces, orders, parts, steps, boundary):
+    """The opposite vertex selects the outward side."""
+    fi, opposite = boundary
     select = parts[mesh["part"][faces[fi, 0]]]
     fi, opposite = fi[select], opposite[select]
     subdivisions = orders[fi]
@@ -115,9 +137,9 @@ def _feathers(mesh, faces, orders, parts, steps):
     along = np.arange(len(face)) - np.repeat(np.cumsum(subdivisions) - subdivisions, subdivisions)
     u = (along + 0.5) / orders[face]
     bary = np.zeros((len(face), 3))
-    bary[np.arange(len(face))[:, None], pairs[corner]] = np.column_stack((1 - u, u))
+    bary[np.arange(len(face))[:, None], EDGE_CORNERS[corner]] = np.column_stack((1 - u, u))
     verts = mesh["vertices"]
-    a, b = verts[faces[face[:, None], pairs[corner]]].transpose(1, 0, 2)
+    a, b = verts[faces[face[:, None], EDGE_CORNERS[corner]]].transpose(1, 0, 2)
     edge = unit(b - a)
     inside = verts[faces[face, corner]] - a
     outward = unit(edge * (edge * inside).sum(axis=1, keepdims=True) - inside)
@@ -141,7 +163,13 @@ def _samples(mesh, table, config):
     if not len(active):
         raise ValueError("no non-degenerate triangles remain")
     faces, area = faces[active], area[active]
-    density = rho[mesh["part"][faces[:, 0]]]
+    part = mesh["part"][faces[:, 0]]
+    density = rho[part]
+    feathers = steps and feather.any()
+    if feathers or "preview" in config:
+        boundary = _boundary(mesh, faces)
+    if "preview" in config:
+        _preview_density(mesh, part, density, boundary[0], config["preview"])
     orders = np.maximum(1, np.ceil(np.sqrt(2 * area * CM2_PER_M2 * density)))
     if not np.isfinite(orders).all() or np.sum(orders * (orders + 1) / 2) > np.iinfo(np.int32).max:
         raise ValueError("sampling exceeds the int32 splat index range")
@@ -149,8 +177,8 @@ def _samples(mesh, table, config):
     face, bary = grid(orders)
     k = np.zeros(len(face), np.uint16)
     outward = np.zeros((len(face), 3))
-    if steps and feather.any():
-        f, coords, direction, level = _feathers(mesh, faces, orders, feather, steps)
+    if feathers:
+        f, coords, direction, level = _feathers(mesh, faces, orders, feather, steps, boundary)
         face = np.concatenate([face, f])
         bary = np.vstack([bary, coords])
         outward = np.vstack([outward, direction])
@@ -210,6 +238,7 @@ def sample(design):
         face=face.astype(np.int32),
         barycentric=bary,
         feather=k,
+        **({"preview": np.array(True)} if "preview" in config else {}),
         **maps,
         **interpolate_skin(mesh, samples, tangent, normal),
         **interpolate_moves(mesh, samples),
@@ -224,4 +253,5 @@ def bake(design, folder):
         feathers=int(np.count_nonzero(splats["feather"])),
         parts=len(splats["part_names"]),
         moves=len(splats["move_names"]),
+        **({"preview": True} if "preview" in splats else {}),
     )

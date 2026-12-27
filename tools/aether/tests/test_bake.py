@@ -3,7 +3,7 @@ import pytest
 from PIL import Image
 
 from aether import cli, contract
-from aether.bake import bilinear, grid, sample
+from aether.bake import _samples, bilinear, grid, sample
 from aether.deform import deform, illuminate, motion
 from aether.raster import cameras
 
@@ -38,6 +38,53 @@ def test_bake_feather_and_morph(character, tmp_path):
     np.testing.assert_allclose(data["move_offset"][:22], np.tile([0, 0, 0.01], (22, 1)))
     assert data["move_index"].tolist()[:2] == [0, 22]
     assert data["move_offset"][22, 0] == pytest.approx(data["barycentric"][0, 0] * 0.03)
+
+
+@pytest.mark.parametrize("steps", [0, 2])
+def test_preview_sparsifies_only_the_selected_interior(steps):
+    # Each patch consists of a central triangle surrounded by three open edges' triangles.
+    points = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, -2, 0], [2, 2, 0], [-2, 0, 0]]) / 100
+    faces = np.array([[0, 1, 2], [1, 0, 3], [2, 1, 4], [0, 2, 5]])
+    mesh = dict(
+        vertices=np.vstack([points, points + [0.1, 0, 0]]),
+        faces=np.vstack([faces, faces + 6]),
+        part_names=np.array(["back.1", "bangs"]),
+        part=np.repeat([0, 1], 6),
+        materials=["paint", "paint"],
+    )
+    table = {"paint": {"group": "hair"}}
+    config = dict(density_per_cm2=4, feather_steps=steps)
+    full = _samples(mesh, table, config)
+    draft = _samples(mesh, table, dict(config, preview=dict(part_prefixes=["back."], density_scale=0.25)))
+    assert (full[0] == 0).sum() == 10 and (draft[0] == 0).sum() == 3
+    assert draft[4][0] > full[4][0]  # larger footprints cover the same triangle
+    for a, b in zip(full[:-1], draft[:-1], strict=True):
+        np.testing.assert_array_equal(a[full[0] != 0], b[draft[0] != 0])
+
+
+def test_preview_marker_survives_prebaked_handoff_and_replay(character, tmp_path):
+    spec = contract.read(character)
+    spec["bake"]["preview"] = dict(part_prefixes=["strand"], density_scale=0.2)
+    contract.write(character, spec)
+    assert cli.main(["bake", str(character), str(tmp_path / "draft")]) == 0
+    del spec["bake"]
+    contract.write(character, dict(spec, splats_static="draft/splats_static.npz"))
+    ref = tmp_path / "render"
+    assert cli.main(["render", str(character), str(ref)]) == 0
+    record = contract.read(ref / "render.json")
+    assert record["preview"] is True and record["accepted"] is False
+    assert cli.main(["replay", str(character), str(ref), str(tmp_path / "again")]) == 0
+
+
+@pytest.mark.parametrize(
+    "prefixes,scale",
+    [([], 0.5), ("s", 0.5), ([""], 0.5), (["s", "unknown"], 0.5), ([0], 0.5), (["s"], 0), (["s"], 1.1)],
+)
+def test_preview_rejects_an_ambiguous_or_ineffective_selector(character, prefixes, scale):
+    design = contract.Design.load(character, "bake")
+    design.data["bake"]["preview"] = dict(part_prefixes=prefixes, density_scale=scale)
+    with pytest.raises(ValueError, match="preview"):
+        sample(design)
 
 
 def test_degenerate_faces_do_not_hide_feathers_or_renumber_the_source(character, tmp_path):
@@ -105,6 +152,23 @@ def test_analytic_jacobian_includes_neighbour_only_influences(character):
     np.testing.assert_allclose(moved.cov[0], want)
     with pytest.raises(ValueError, match="T=3"):
         track.at(3)
+
+
+@pytest.mark.parametrize("name,axis", [("aU", "d_u"), ("aV", "d_v")])
+def test_zero_weight_in_last_lane_can_still_contribute_to_jacobian(character, name, axis):
+    design = contract.Design.load(character, "render")
+    data = sample(design)
+    poses, weights = motion(design, data).at(2)
+    expected = deform(data, poses, weights)
+    for key in ("weights", "joints", "aU", "aV"):
+        data[key] = np.pad(data[key], ((0, 0), (0, 2)))
+    data["joints"][:, -1] = 2
+    data[name][:, -1] = 10
+    data["joints"][:, -2] = 0
+    data[name][:, -2] = -10
+    changed = deform(data, poses, weights)
+    np.testing.assert_array_equal(expected.mu, changed.mu)
+    np.testing.assert_allclose(getattr(changed, axis)[:, 2], getattr(expected, axis)[:, 2] + 0.2)
 
 
 def test_json_fallback_and_acting_precedence(character, tmp_path):
