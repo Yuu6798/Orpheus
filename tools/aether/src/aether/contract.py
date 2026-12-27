@@ -122,6 +122,7 @@ def validate(data):
             "light_probe_radius_m",
             "character_light",
             "look",
+            "motion_blur",
             "lens",
             "background_rgb",
             "take",
@@ -147,6 +148,12 @@ def validate(data):
             number(value, "lens.shutter_angle_deg", lower=0, upper=360)
         else:
             number(value, f"lens.{key}", positive=True)
+    if "motion_blur" in data:
+        blur = data["motion_blur"]
+        keys(blur, ("shutter_angle_deg",), "motion_blur")
+        angle = number(blur.get("shutter_angle_deg"), "motion_blur.shutter_angle_deg", lower=0, upper=360)
+        if angle and lens.get("shutter_angle_deg"):
+            raise ValueError("motion_blur and lens.shutter_angle_deg cannot both be active")
     look = data.get("look", {})
     keys(look, ("ink_strength", "ink_threshold", "highlight_rolloff"), "look")
     for key, value in look.items():

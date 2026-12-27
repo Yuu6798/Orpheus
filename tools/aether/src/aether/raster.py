@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .contract import number, read, shot_id, vector
+from .exposure import QuadraticExposure, expose
 
 TILE = 8
 SUPPORT = 4.0  # Mahalanobis radii
@@ -114,16 +115,18 @@ class Gaussians:
     rgb: np.ndarray
     opacity: np.ndarray
     guards: tuple[MoteGuard, ...] = ()
+    exposures: tuple[QuadraticExposure, ...] = ()
 
     @classmethod
     def join(cls, *groups):
-        offset, guards = 0, []
+        offset, guards, exposures = 0, [], []
         for group in groups:
             for guard in group.guards:
                 guards.append(replace(guard, start=offset + guard.start, stop=offset + guard.stop))
+            exposures.extend(replace(e, start=offset + e.start) for e in group.exposures)
             offset += len(group.mu)
         arrays = [np.concatenate([getattr(g, key) for g in groups]) for key in ("mu", "cov", "rgb", "opacity")]
-        return cls(*arrays, guards=tuple(guards))
+        return cls(*arrays, guards=tuple(guards), exposures=tuple(exposures))
 
 
 def _aperture(camera, lens):
@@ -187,12 +190,12 @@ def _project_geometry(local, cov, camera):
     # All rays share the same basis. Rotate their rows with a single matrix multiplication.
     world_jac = (jac.reshape(-1, 3) @ camera.basis.T).reshape(-1, 2, 3)
     cov = world_jac @ cov @ world_jac.transpose(0, 2, 1)
-    return uv, cov
+    return uv, cov, world_jac
 
 
 def shutter_gain(local, cov, pixels, camera, lens):
     """Area ratio for a rank-one covariance update, before normal lens processing."""
-    _, projected = _project_geometry(local, cov, camera)
+    _, projected, _ = _project_geometry(local, cov, camera)
     # With an aperture, _footprint already pays for the pixel filter and CoC.
     # Without one the original footprint includes the uncompensated pixel filter.
     pad = 0.0 if "aperture_f" in lens else 0.3
@@ -204,15 +207,23 @@ def shutter_gain(local, cov, pixels, camera, lens):
     return np.sqrt(np.divide(det, det + extra, out=np.ones_like(det), where=extra > 0))
 
 
-def _footprint(local, cov, opacity, camera, lens):
+def _footprint(local, cov, opacity, camera, lens, original=None):
     z = local[:, 2]
-    uv, cov = _project_geometry(local, cov, camera)
+    uv, cov, jac = _project_geometry(local, cov, camera)
     xx, yy = cov[:, 0, 0], cov[:, 1, 1]
-    det = xx * yy - cov[:, 0, 1] ** 2
+    # Account for the area increase only once. Without a lens the reference
+    # renderer already includes the pixel filter in the original area.
+    base = cov if original is None else jac @ original @ jac.transpose(0, 2, 1)
+    if "aperture_f" in lens:
+        det = base[:, 0, 0] * base[:, 1, 1] - base[:, 0, 1] ** 2
+    elif original is not None:
+        det = (base[:, 0, 0] + 0.3) * (base[:, 1, 1] + 0.3) - base[:, 0, 1] ** 2
+    else:
+        det = None
     blur = coc(camera, z, lens) ** 2 + 0.3
     xx += blur
     yy += blur
-    if "aperture_f" in lens:
+    if det is not None:
         blurred_det = xx * yy - cov[:, 0, 1] ** 2
         opacity = opacity * np.sqrt(np.maximum(0.0, det) / blurred_det)
     if "near_fade_m" in lens:
@@ -239,19 +250,25 @@ def project(cloud, camera, lens, *, return_order=False, stats=None):
     # Bound Jacobian scratch space and read consecutive covariance matrices before the depth sort.
     for start in range(0, n, PROJECT_BATCH):
         section = slice(start, start + PROJECT_BATCH)
-        local = (cloud.mu[section] - camera.position) @ camera.basis
+        base = cloud.cov[section]
+        mu, effective = expose(start, cloud.mu[section], base, cloud.exposures)
+        moved = effective is not base
+        local = (mu - camera.position) @ camera.basis
         valid = (local[:, 2] > 0) & (local[:, 2] >= near) & (cloud.opacity[section] > 0)
         if stats is not None:
             count = int(np.count_nonzero((local[:, 2] > 0) & (cloud.opacity[section] > 0)))
             in_front += count
             near_clipped += count - int(np.count_nonzero(valid))
-        clip_at_eye(valid, local, cloud.cov[section], camera, lens)
+        clip_at_eye(valid, local, effective, camera, lens)
         if not valid.any():
             continue
         if not valid.all():
             section = start + np.flatnonzero(valid)
             local = local[valid]
-        uv, cov, opacity = _footprint(local, cloud.cov[section], cloud.opacity[section], camera, lens)
+            effective = effective[valid]
+        uv, cov, opacity = _footprint(
+            local, effective, cloud.opacity[section], camera, lens, cloud.cov[section] if moved else None
+        )
         # Include the full ellipse, CoC and pixel filter. Retain padded edge tiles for identical batches.
         extent = SUPPORT * np.sqrt(cov.diagonal(axis1=1, axis2=2))
         visible[section] = ((uv + extent > 0) & (uv - extent < limit)).all(axis=1)

@@ -9450,6 +9450,29 @@
         "カットの自動検出"
       ],
       "source": "docs/evaluations.md の「カットを切り替えた直後の光の帯を確認する」"
+    },
+    {
+      "id": "eval.aether.curved_blur.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "露光中の平均と共分散は数値積分とどれだけ一致し、どのコマの画像が変わるか",
+      "targets": ["aether.render"],
+      "design": "27本の二次軌道で、90〜360度の4条件の式と4,096分割のSimpson積分を比較。非公開の実キャラクター1体を3コマと2コマの2カットに分けて180度で描いた。",
+      "results": [
+        {"metric": "analytic_error", "label": "通過した出発点から解析解で求めた到達誤差", "unit": "mm", "stat": "max", "value": 0.0498441},
+        {"metric": "blur_center_error", "label": "二次軌道の露光中の平均位置の数値積分との差", "unit": "m", "stat": "max", "value": 2.22045e-14},
+        {"metric": "blur_cov_error", "label": "同じ比較での共分散の差", "unit": "m²", "stat": "max", "value": 3.66374e-15}
+      ],
+      "headline": "積分との最大差は平均位置で 2.23×10⁻¹⁴ m 未満、共分散で 3.67×10⁻¹⁵ m² 未満。実キャラクターの 2 カットでは 5 コマ中 1 コマだけ色と深度が変わり、カット端は変わらなかった。",
+      "limitations": [
+        "合成の二次軌道と、実キャラクターの5コマ。大きな弧も単一のガウスで近似する。"
+      ],
+      "not_measured": [
+        "大きな円弧での複数のガウスへの分割",
+        "人物以外の動きに対する露光積分"
+      ],
+      "source": "docs/evaluations.md の「人物のぶれを二次軌道の積分と照合する」"
     }
   ]
 }
