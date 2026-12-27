@@ -118,6 +118,7 @@ only-include = [
     "src/daedalus/physics/motion.py",
     "src/daedalus/physics/pose.py",
     "src/daedalus/physics/swing.py",
+    "src/daedalus/physics/wind.py",
     "src/daedalus/render.py",
     "src/daedalus/rig/__init__.py",
     "src/daedalus/rig/bind.py",

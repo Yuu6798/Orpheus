@@ -8,8 +8,8 @@ from PIL import Image, ImageDraw
 
 from . import contract
 from .raster import options, rasterize
-from .render import _scene, inputs
-from .shutter import CharacterShutter, exposure
+from .render import SceneMotion, _scene, inputs
+from .shutter import exposure
 from .stage import save_frame
 from .stage_io import StageSource
 
@@ -138,11 +138,11 @@ def _sheet(folder, rows, layers, size):
     result.save(folder / "preview_sheet.png")
 
 
-def _frame(folder, data, static, track, shots, source, index, layers, motion_blur):
+def _frame(folder, data, static, track, shots, source, index, layers, scene_motion):
     camera = shots[index]
     stage = source.at(camera.T) if source is not None else None
     shutter = exposure(data, shots, index, source, stage) if stage is not None else None
-    images = _scene(data, static, track, camera, shots, stage, shutter, layers=layers, motion_blur=motion_blur)
+    images = _scene(data, static, track, camera, shots, stage, shutter, layers=layers, scene_motion=scene_motion)
     culling = {}
     record = dict(T=camera.T, files={}, warnings=[], layer_culling=culling)
     if "materials" in layers or "film" in layers:
@@ -165,8 +165,8 @@ def produce_preview(design, folder):
     indices = _indices(shots, settings)
     shots = [_scaled(c, settings["scale"]) for c in shots]
     source = None if layers == ["materials"] else StageSource(design)
-    motion_blur = CharacterShutter(data, static, track, shots) if "film" in layers else None
-    rows = [_frame(folder, data, static, track, shots, source, i, layers, motion_blur) for i in indices]
+    scene_motion = SceneMotion(design, static, track, shots) if "film" in layers else None
+    rows = [_frame(folder, data, static, track, shots, source, i, layers, scene_motion) for i in indices]
     _sheet(folder, rows, layers, shots[0].size)
     warnings = [warning for row in rows for warning in row["warnings"]]
     summary = dict(resolution=shots[0].size, layers=layers, sheet="preview_sheet.png")

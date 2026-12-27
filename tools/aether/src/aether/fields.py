@@ -114,7 +114,7 @@ def _sightline(camera, n, anchor, radius, fade, strength):
     return (MoteGuard(0, n, center, local[2], radius * scale, fade * scale, fade, strength),)
 
 
-def field(config, camera, shots, *, static=None, positions=None):
+def field(config, camera, shots, *, static=None, positions=None, wind=None):
     keys(
         config,
         (
@@ -131,9 +131,13 @@ def field(config, camera, shots, *, static=None, positions=None):
             "face_guard",
             "keepout_radius_m",
             "keepout_offset_m",
+            "wind_coupling",
         ),
         "field",
     )
+    if wind is None and "wind_coupling" in config:
+        raise ValueError("field.wind_coupling requires wind")
+    coupling = number(config.get("wind_coupling", 1), "wind_coupling", lower=0)
     kind = config["kind"]
     if kind not in DEFAULTS:
         raise ValueError(f"unknown field: {kind}")
@@ -166,6 +170,8 @@ def field(config, camera, shots, *, static=None, positions=None):
     else:
         points, cov, alpha = _volume(n, time * speed, radius, height, sigma, kind == "mist_volume")
     world = points + center
+    if wind is not None and coupling:
+        world += coupling * wind.displacement(world, time)
     if "keepout_radius_m" in config:
         keep = number(config["keepout_radius_m"], "keepout_radius_m", positive=True)
         anchor = camera.dancer + vector(config.get("keepout_offset_m", [0, 0, 0]), 3, "keepout_offset_m")

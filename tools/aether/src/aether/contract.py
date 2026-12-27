@@ -130,6 +130,7 @@ def validate(data):
             "splats_static",
             "morph_weights",
             "fields",
+            "wind",
         ),
         "spec",
     )
@@ -164,7 +165,7 @@ def validate(data):
         level = number(value, f"character_light.{key}", lower=0)
         if key == "highlight_knee" and level >= 1:
             raise ValueError("character_light.highlight_knee must be below 1")
-    for field in ("take", "cameras", "morph_weights", "splats_static"):
+    for field in ("take", "cameras", "morph_weights", "splats_static", "wind"):
         if field in data:
             relative(data[field])
     if not isinstance(data.get("bake", {}), dict) or not isinstance(data.get("fields", []), list):
@@ -289,6 +290,8 @@ class Design:
                 names.extend(stage_files(data))
         if command in ("bake", "render"):
             names.extend(_character_files(path.parent, data, command))
+        if command == "render" and "wind" in data and (preview is None or "film" in preview["layers"]):
+            names.append(data["wind"])
         for name in names:
             if preview is not None and relative(name).parts[0].casefold() == "aether-overlays":
                 raise ValueError("input name collision with preview overlays")

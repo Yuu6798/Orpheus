@@ -101,11 +101,12 @@ class Correction:
 
 
 class Rollout:
-    def __init__(self, sway, skeleton, fps, turn, place, air, hz):
+    def __init__(self, sway, skeleton, fps, turn, place, air, hz, *, way=None):
         config = copy(sway)
         config.rate = hz
         self.solver = solver = Solver(config, skeleton, fps)
         self.fps, self.turn, self.place, self.air = fps, turn, place, air
+        self.way = way
         self.settle = round(sway.settle * fps[0] / fps[1])
         self.default = solver.stiff, solver.pull, solver.damp
         self.omega = 2 * math.pi * np.array([b["hz"] for b in sway.bones]) * solver.dt
@@ -136,7 +137,12 @@ class Rollout:
         before = max(warm, index - 1)
         now = self.turn[index], self.place[index]
         self.solver.frame(
-            (self.turn[before], self.place[before]), now, self.air[index], drive=self.drive(index, plan)
+            (self.turn[before], self.place[before]),
+            now,
+            self.air[index],
+            drive=self.drive(index, plan),
+            index=index,
+            travel=None if self.way is None else (self.way[before], self.way[index]),
         )
         return now
 
@@ -147,8 +153,14 @@ class Rollout:
         initial = self.turn[warm], self.place[warm]
         s.reset(*initial)
         if warm == 0:
-            for _ in range(self.settle):
-                s.frame(initial, initial, (0.0, 0.0))
+            for i in range(-self.settle, 0):
+                s.frame(
+                    initial,
+                    initial,
+                    (0.0, 0.0),
+                    index=i,
+                    travel=None if self.way is None else (self.way[0], self.way[0]),
+                )
         for i in range(warm, first):
             self.step(i, warm, plan)
         return SwayState.capture(s)
@@ -195,10 +207,10 @@ def depths(notes):
     return [row["inside_mm"] for row in notes]
 
 
-def solve(sway, skeleton, fps, turn, place, air, options):
+def solve(sway, skeleton, fps, turn, place, air, options, *, way=None):
     """Evaluate one clip. Recompute only chunks whose output or lead-in intersects a chosen pulse."""
     n = len(turn)
-    fine = Rollout(sway, skeleton, fps, turn, place, air, max(240, sway.rate))
+    fine = Rollout(sway, skeleton, fps, turn, place, air, max(240, sway.rate), way=way)
     spans = list(chunks(n, fps, options.warmup_s))
     matrices = np.empty((n, len(sway.bones), 4, 4))
     notes = [{} for _ in range(n)]
@@ -211,7 +223,7 @@ def solve(sway, skeleton, fps, turn, place, air, options):
     plan, events = [], []
 
     def coarse():
-        return Rollout(sway, skeleton, fps, turn, place, air, 120)
+        return Rollout(sway, skeleton, fps, turn, place, air, 120, way=way)
 
     for peak in peaks(before, limit):
         if notes[peak]["inside_mm"] <= limit:

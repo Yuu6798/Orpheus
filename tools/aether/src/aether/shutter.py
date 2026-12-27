@@ -65,14 +65,14 @@ class Exposure:
 
         return self.blur(cloud, centers(self.before), centers(self.after))
 
-    def effect(self, cloud, config, shots):
+    def effect(self, cloud, config, shots, *, wind=None):
         # A part-tracked guard acts on opacity in the final view, never on centre positions.
         motion = {k: v for k, v in config.items() if k != "face_guard"}
 
         def centers(camera):
             if camera.T == self.current.T:
                 return cloud.mu
-            return field(motion, camera, shots).mu
+            return field(motion, camera, shots, wind=wind).mu
 
         return self.blur(cloud, centers(self.before), centers(self.after))
 

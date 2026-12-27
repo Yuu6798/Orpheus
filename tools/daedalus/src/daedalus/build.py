@@ -60,6 +60,8 @@ class Assembly:
         """The chains of hair and cloth, a new `craft.sway.Sway`. Declare all of them before you ask for `skeleton`."""
         if self.chains is not None:
             raise ValueError("a character has one set of chains: ctx.chains")
+        if isinstance(key := options.get("wind_field"), str):
+            options["wind_field"] = read(self.design.file(key))
         self.chains = Sway(frame, limits, **options)
         return self.chains
 

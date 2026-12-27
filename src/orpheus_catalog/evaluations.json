@@ -9473,6 +9473,29 @@
         "人物以外の動きに対する露光積分"
       ],
       "source": "docs/evaluations.md の「人物のぶれを二次軌道の積分と照合する」"
+    },
+    {
+      "id": "eval.aether.shared_wind.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "2つの独立環境で同じ風速を読み、物理と演出を再生成できるか",
+      "targets": ["workflow.daedalus", "aether.render"],
+      "design": "同じ定常風、移動する突風、3つの波を別環境の2つのツールで計算した。合成の例題の急な歩き出しで揺れの補正前（without）と後（with）を比較。",
+      "results": [
+        {"metric": "wind_values", "label": "2環境で同じ値になった風速成分", "unit": "count", "stat": "single", "value": 12963},
+        {"metric": "integral_error", "label": "固定点での変位の数値積分との差", "unit": "m", "stat": "max", "value": 4.440892098500626e-16},
+        {"metric": "wind_inside", "label": "同じ人形の別の93コマで共有の風を入れたときのめり込み", "unit": "mm", "stat": "max", "with": 0.178382, "without": 6.597429, "ratio": 0.027038}
+      ],
+      "headline": "2 環境で風速の全 12,963 成分がバイト一致した。風を受けた例題の最大のめり込みは補正で 6.5974 mm から 0.1784 mm に減った。",
+      "limitations": [
+        "同じWindows PCでPython環境を分けた。例題は合成素材。"
+      ],
+      "not_measured": [
+        "異なるOSや機材でのビット単位の一致",
+        "実際の風の再現性"
+      ],
+      "source": "docs/evaluations.md の「同じ風を髪と演出に与えて照合する」"
     }
   ]
 }
