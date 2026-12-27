@@ -42,14 +42,17 @@ Pop-Location
 
 | コマンド | 処理 |
 | --- | --- |
+| `aether demo DIR` | 合成素材を作り、背景・ベイク・一括描画の検証と再生成を実行 |
+| `aether shot SHOT CAMERAS` | [画角と余白](#カメラと試写)から新しいカメラ表を 1 ファイルに出力 |
 | `aether stage SPEC DIR` | 背景の RGB、16 bit 遮蔽深度、照明と要素表を出力 |
 | `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
+| `aether preview SPEC DIR` | [代表コマ](#カメラと試写)の背景・塗膜・合成結果と確認用の一覧を出力 |
 | `aether render SPEC DIR [--reuse PREVIOUS]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
 | `aether replay SPEC DIR NEW` | DIR と同じ工程を NEW で再実行し、マニフェストも含む全ファイルを比較 |
 | `aether freeze SPEC DIR BUNDLE` | 再生成が一致したときだけ、実装・依存ロック・入力・出力をまとめて保存 |
 
-各工程の `manifest.json`（`aether-manifest/0.1`）は、その工程が読む入力と実装の SHA-256、Python・OS・CPU 種別・ライブラリの版と依存ロックの SHA-256、環境情報自体の SHA-256、これらをまとめた `context_sha256` と全出力の SHA-256 を記録します。
+`stage`・`bake`・`preview`・`render` の各工程の `manifest.json`（`aether-manifest/0.1`）は、その工程が読む入力と実装の SHA-256、Python・OS・CPU 種別・ライブラリの版と依存ロックの SHA-256、環境情報自体の SHA-256、これらをまとめた `context_sha256` と全出力の SHA-256 を記録します。
 入力の控えは `source/spec.json` とその横の相対パスに残ります。同じ実装・環境での再生成を照合します。
 他の CPU や OS での浮動小数点演算・PNG 圧縮のバイト一致は保証しません。
 技術検査の結果と作品の採否は別です。マニフェストとレポートの `accepted` は常に `false`。
@@ -229,6 +232,47 @@ RGB 出力では、遮蔽深度が確定し、残る透過率と全粒子の最�
 - `part` と `radius_m` は必須です。各コマで、指定した部位の変形後の粒子（フェザーを除く）の重心を追い、その奥行きで半径を画素に換算します。部位名は素材の `part_names` に合わせます。重心からずらすには `face_guard.offset_m` にワールド座標での差 [X, Y, Z] を指定します。これは顔の輪郭を検出する機能ではありません。
 - 円の内側で、中心より手前の光粒の不透明度を `strength` の割合だけ減らします（0〜1、既定 1）。`fade_m` は円の縁から外側と、中心からカメラ方向への移行幅です。どちらの距離も正のメートル値で、幅の既定は半径の半分です。中心より奥、円と移行幅の外、別の効果には影響しません。ぼけの一部だけが円内に入る場合も画素ごとに効きます。不透明度が変わる場所では遮蔽深度も変わり得ます。
 - `rim_gain` は人物の縁の逆光、`forward_gain` はフェザーの前方散乱の非負の倍率です（既定は両方 1）。`highlight_knee` は人物の RGB の最大値を滑らかに圧縮し始める値です（0 以上 1 未満、省略時は圧縮なし）。色の比率を保ち、人物の不透明度、背景や光粒の HDR 値、深度を変えません。
+
+## 主線と光と動きの設定
+
+`aether-spec/0.1` の次の項目は省略できます。設定の抜粋です。
+
+```json
+{
+  "look": {"ink_strength": 0.6, "ink_threshold": 0.3, "highlight_rolloff": 0.75},
+  "lens": {"aperture_f": 2, "shutter_angle_deg": 180},
+  "fields": [
+    {"kind": "bokeh_motes", "color": [4.5, 2.8, 1.4],
+     "keepout_radius_m": 0.18, "keepout_offset_m": [0, -0.08, 0.04]}
+  ]
+}
+```
+
+- `ink_strength` は主線の強さ（0〜1、既定 0）。0.5〜0.65 を起点に試せます。視線と面の法線が直角に近いほど、材質の `ink` の色を濃くします。幅は `ink_threshold`（0 より大きく 1 以下、既定 0.32）と頂点の `line_width` で調整します。フェザーと線幅が 0 の点には主線を加えません。
+- ベイク時に `#RGB`・`#RRGGBB` の色を部位ごとの `part_ink` に保存します。色がない場合や以前の粒子ファイルを使う場合は、塗膜を暗くした色を使います。材質の主線色を使うにはベイクし直します。
+- `highlight_rolloff`（0〜1、既定 0）は明るい塗膜への逆光の加算を抑え、主線を混ぜた後に明るい色をチャンネルごとに圧縮します。`character_light.highlight_knee` もある場合は、最後に色の比率を保つ圧縮がかかります。背景や光粒は対象外です。
+- `shutter_angle_deg`（0〜360、既定 0）。180 は 1 コマの半分の露光です。人物・効果・背景の前後の位置を、それぞれのコマの焦点距離と主点で画面に投影します。露光中の移動を現在の奥行きでの変位 `d` に戻し、3D 共分散に `d dᵀ / 12` を加えます。移動で投影面積が広がった分だけピークの不透明度を下げ、絞りによる補正と合わせて粒子の光量を保ちます。カメラの手前と背後をまたぐ粒子には動きぼかしを加えません。カメラ面にかかる粒子の画角判定には、ぼかす前の形を使います。最初と最後は片側の差分だけを使います。カメラが 1 コマだけの場合は変化しません。`stage` の背景にも適用します。動く背景は同じ粒子が同じ順に並ぶ前提で、粒子数が変わる区間はカメラの移動分だけを反映します。急な方向転換や露光中の遮蔽の変化は近似です。
+- `keepout_radius_m` は正の半径、`keepout_offset_m` はカメラ表の `dancer` からのずれ（m、既定はゼロ）です。球内の効果粒子を境界まで押し出し、中心に近いほど薄くします。`bokeh_motes` では手前から球に重なる光も画素ごとに弱めます。`face_guard` が指定されている場合、画面上の保護はそちらの部位を追います。
+
+## カメラと試写
+
+`aether shot SHOT CAMERAS` は `take/model.npz` の静止時の高さと `take/poses.npz` のコマ数・fps を読み、`model3d-cameras/0.1` の新しい JSON を書きます。
+`aether-shot/0.1` の必須項目は `take`、`resolution`、`keys` と `schema_version` です。
+`sensor_width_mm` の既定は 36。キーは `u`（0〜1）で並べ、区間外は端の値を保ちます。`ease` は `smoothstep`（既定）、`linear`、`smootherstep` から選びます。
+各キーの `yaw_deg` は回り込みの角度、`pitch_deg` はカメラの上下の角度（±80 度以内、正で見下ろす）、`lens_mm` は焦点距離です。`target_x_m`・`target_y_m` は注視する鉛直線の位置、`margin_top`・`margin_bottom` は上下の余白（各 0〜0.4、既定 0.08）です。
+出力の `distance_m` はカメラからこの鉛直線上の注視点までの距離で、ぼかしのピントに使います。照明や光粒の基準点 `dancer` は X・Y が 0、Z は静止時の最低点から身長の 86% の高さに固定します。
+`full` は静止時の足元から頭頂までをこの鉛直線上で合わせます。体の幅や手足の動き、手前に張り出す部分の収まりは別に確認してください。
+
+```sh
+uv run --no-sync --project tools/aether aether preview projects/aether-demo/spec.json projects/check --t 1 8 16 --scale 0.5
+uv run --no-sync --project tools/aether aether verify projects/check --spec projects/aether-demo/spec.json
+uv run --no-sync --project tools/aether aether replay projects/aether-demo/spec.json projects/check projects/check-again
+```
+
+- `--frames 4`（既定）はカメラ列から等間隔に選びます。`--t` は実際のコマ番号を表示順に指定します。ぼけの計算には選択前の隣のコマを使います。`--scale` は縦横の倍率（0 より大きく 1 以下、既定 1）です。
+- `--layers scene materials film`（既定）のうち必要な列だけを指定できます。`scene` は背景と深度、`materials` は照明・主線・シャッターを加える前の人物の RGBA、`film` は一括描画の色と深度です。`--layers scene` だけなら人物、`--layers materials` だけなら背景を省けます。
+- `--overlay FILE` を指定した順に辞書を再帰的に重ね、配列や値は入れ替えます。素材パスは元の設計書からの相対パスです。入力と差分を `source/` に複製し、順序、コマの選び方、倍率、対象の列も記録します。移動後も保存した差分で再生成できます。保存済みの粒子を使う場合はそのコピーの容量も見込んでください。
+- `preview_sheet.png` で並べ、`preview.json` は描いた列だけを記録します。深度値 65500 以上が画面の 25% を超えた場合、RGB のいずれかが 254 以上の画素が 5% を超えた場合、人物のアルファが 8 を超える部分が上下端 1% にかかった場合などに確認箇所を示します。寄りの構図や発光でも表示されます。採否は判定しません。
 
 ## 開発時の検証
 

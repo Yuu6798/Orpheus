@@ -93,6 +93,11 @@ def _face_guard(settings, camera, static, positions, n):
     strength = number(settings.get("strength", 1), "face_guard.strength", lower=0, upper=1)
     offset = vector(settings.get("offset_m", [0, 0, 0]), 3, "face_guard.offset_m")
     anchor = positions[selected].mean(axis=0) + offset
+    return _sightline(camera, n, anchor, radius, fade, strength)
+
+
+def _sightline(camera, n, anchor, radius, fade, strength):
+    """Protect the projected disk even when a defocused particle outside it overlaps the sightline."""
     local = (anchor - camera.position) @ camera.basis
     if local[2] <= 0 or strength == 0:
         return ()
@@ -116,12 +121,16 @@ def field(config, camera, shots, *, static=None, positions=None):
             "offset_m",
             "trail_s",
             "face_guard",
+            "keepout_radius_m",
+            "keepout_offset_m",
         ),
         "field",
     )
     kind = config["kind"]
     if kind not in DEFAULTS:
         raise ValueError(f"unknown field: {kind}")
+    if "keepout_offset_m" in config and "keepout_radius_m" not in config:
+        raise ValueError("keepout_offset_m requires keepout_radius_m")
     if "trail_s" in config and kind != "ribbon_trail":
         raise ValueError("trail_s is only valid for ribbon_trail")
     n = config.get("count", 128)
@@ -148,4 +157,17 @@ def field(config, camera, shots, *, static=None, positions=None):
         points, cov, alpha = _trail(np.arange(n), time, speed, radius, height, sigma, duration, shots, camera)
     else:
         points, cov, alpha = _volume(n, time * speed, radius, height, sigma, kind == "mist_volume")
-    return Gaussians(points + center, cov, np.broadcast_to(color, (n, 3)), opacity * alpha, guards)
+    world = points + center
+    if "keepout_radius_m" in config:
+        keep = number(config["keepout_radius_m"], "keepout_radius_m", positive=True)
+        anchor = camera.dancer + vector(config.get("keepout_offset_m", [0, 0, 0]), 3, "keepout_offset_m")
+        delta = world - anchor
+        distance = np.linalg.norm(delta, axis=1)
+        inside = distance < keep
+        direction = delta[inside].copy()
+        direction[distance[inside] < 1e-15] = [1, 0, 0]
+        world[inside] = anchor + unit(direction) * keep
+        alpha[inside] *= (distance[inside] / keep) ** 2
+        if kind == "bokeh_motes" and "face_guard" not in config:
+            guards = _sightline(camera, n, anchor, keep, keep / 2, 1)
+    return Gaussians(world, cov, np.broadcast_to(color, (n, 3)), opacity * alpha, guards)

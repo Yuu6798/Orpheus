@@ -11,6 +11,15 @@
     {"name": "ref", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "REF", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
+  "aether.preview": [
+    {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "frames", "options": ["--frames"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "select_t", "options": ["--t"], "required": false, "nargs": "+", "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "overlays", "options": ["--overlay"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_AppendAction"},
+    {"name": "scale", "options": ["--scale"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 1.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "layers", "options": ["--layers"], "required": false, "nargs": "+", "type": null, "choices": ["scene", "materials", "film"], "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
   "aether.render": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
@@ -20,6 +29,10 @@
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "ref", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "REF", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+  ],
+  "aether.shot": [
+    {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SHOT", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "CAMERAS", "action": "_StoreAction"}
   ],
   "aether.stage": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},

@@ -5,13 +5,14 @@ from PIL import Image
 from .contract import digest, write
 from .lighting import light_track, probe
 from .raster import cameras, options, rasterize
+from .shutter import exposure, stage_cloud
 from .stage_io import StageSource
 
 
 def save_frame(folder, layer, camera, pixels):
     name = f"{layer}/{camera.T:04d}.png"
     path = folder / name
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(pixels).save(path, format="PNG")
     f = camera.source_frame if camera.source_frame is not None else camera.T
     return dict(T=camera.T, f=f, file=name, sha256=digest(path), bytes=path.stat().st_size)
@@ -27,10 +28,11 @@ def stage(design, folder):
     shots = cameras(design.files[data["cameras"]])
     radius = data.get("light_probe_radius_m", 3)
     lights, rooms, depths = [], [], []
-    for camera in shots:
+    for index, camera in enumerate(shots):
         frame = source.at(camera.T)
+        shutter = exposure(data, shots, index, source, frame)
         lights.append(probe(frame, camera, radius))
-        rgb, depth = rasterize(frame.cloud(camera), camera, **options(data))
+        rgb, depth = rasterize(stage_cloud(frame, camera, shutter), camera, **options(data))
         rooms.append(save_frame(folder, "room", camera, rgb))
         depths.append(save_frame(folder, "room_depth", camera, depth))
     write(folder / "stage_light.json", light_track(lights, radius))

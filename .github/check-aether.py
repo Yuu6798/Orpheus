@@ -133,6 +133,25 @@ def check(tmp):
         if report["checks"][operation]["identical"] is not True:
             raise RuntimeError(f"demo replay mismatch for {operation}")
         run(tool, "verify", d / operation, "--spec", spec)
+    shot = dict(
+        schema_version="aether-shot/0.1",
+        accepted=False,
+        take="take",
+        resolution=[80, 60],
+        frames=2,
+        keys=[dict(u=0, framing="bust"), dict(u=1, framing="full")],
+    )
+    (d / "shot.json").write_text(json.dumps(shot), encoding="utf-8")
+    run(tool, "shot", d / "shot.json", d / "alternate.json")
+    overlay = dict(cameras="alternate.json", look=dict(ink_strength=0.6), lens=dict(shutter_angle_deg=180))
+    edit = tmp / "試写.json"
+    edit.write_text(json.dumps(overlay), encoding="utf-8")
+    preview = tmp / "preview"
+    run(tool, "preview", spec, preview, "--overlay", edit, "--scale", "0.5", "--t", "2")
+    if not (preview / "preview_sheet.png").is_file():
+        raise RuntimeError("preview did not produce a contact sheet")
+    run(tool, "verify", preview, "--spec", spec)
+    run(tool, "replay", spec, preview, tmp / "preview-again")
     ref = d / "render"
     run(tool, "replay", spec, ref, tmp / "again")
     run(tool, "freeze", spec, ref, tmp / "frozen")

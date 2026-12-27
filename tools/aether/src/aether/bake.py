@@ -6,7 +6,7 @@ from scipy import sparse
 from .contract import keys, load_npz, number, read
 from .lighting import unit
 from .materials import bilinear as bilinear
-from .materials import paint
+from .materials import paint, part_ink_table
 from .skin import array, interpolate_moves, interpolate_skin, names, validate_skin
 
 STATIC = "aether-static/0.1"
@@ -234,6 +234,7 @@ def sample(design):
         eps_n=np.array(number(config.get("eps_n_m", 0.0006), "eps_n_m", positive=True)),
         part=part[keep],
         part_names=mesh["part_names"],
+        part_ink=part_ink_table(mesh, table),
         line_width=samples @ mesh["line_width"],
         uv=uv[keep],
         face=face.astype(np.int32),

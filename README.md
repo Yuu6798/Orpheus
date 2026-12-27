@@ -276,6 +276,9 @@ uv run --no-sync --project tools/aether aether demo projects/aether-demo
 - **人物と背景を別々に描く**場合は、[`aether stage`](docs/aether.md#背景と遮蔽深度を書き出す) で背景と 16 ビットの深度画像を作ります。カメラ・コマ番号・深度範囲を揃え、背景と人物の色と深度を `mv dance passes` に渡します。`depth_occlusion` を指定すると、`room_depth` と `char_depth` が揃ったコマで手前の物が人物を隠します。
 - **ぼけた前景の奥まで一緒に描く**場合は、[`aether bake`](docs/aether.md#人物の粒子を作る) で Daedalus の人物を粒子に変換し、[`aether render`](docs/aether.md#同じ空間で描画する) で人物・霧・光・背景を同じ空間で描きます。完成した連番を `mv dance finish` で仕上げます。
 
+本描画の前に、[`aether shot`](docs/aether.md#画角と余白からカメラを作る) で画角と上下の余白を決め、[`aether preview`](docs/aether.md#代表コマで背景塗膜合成を比べる) で代表コマを試せます。背景・人物の塗膜・合成結果を並べると、手前の柱に隠れた姿勢も確認できます。
+姿勢やカメラを直した後は、[`aether render --reuse`](docs/aether.md#姿勢などを直したコマだけ描き直す) で前回と入力が同じコマを再利用できます。動きをぼかす設定では、前後のコマも照合します。
+
 カメラに近い粒子が画面を覆うときは [`lens.near_clip_m` と `near_fade_m`](docs/aether.md#背景と遮蔽深度を書き出す) で距離を調整できます。顔の手前の光粒だけを弱めるには [`face_guard`](docs/aether.md#同じ空間で描画する) を使います。
 
 <details>
@@ -385,13 +388,13 @@ Daedalus・Terpsichore・Aether はいずれも実験的なツールです。以
 
 ### カタログ全体の成熟度
 
-2026-12-27 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **427 操作・17 ワークフロー** があります。下の[開発用の環境](#開発)で `uv run --no-sync orpheus validate` を実行すると、その環境で参照できる件数と定義の整合性を確認できます。
+2026-12-28 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **429 操作・17 ワークフロー** があります。下の[開発用の環境](#開発)で `uv run --no-sync orpheus validate` を実行すると、その環境で参照できる件数と定義の整合性を確認できます。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 21 | 1 |
 | 実制作検証済み | 220 | 10 |
-| 実験的 | 186 | 5 |
+| 実験的 | 188 | 5 |
 | 外部実装 | 0 | 1 |
 
 例えば `mv story compile` は、[記載した変換と移植](docs/production-checks.md#絵コンテと拍の変換)で実制作検証済みです。単眼復元を含む `workflow.terpsichore` と、[低色差や明滅に課題が残るカット抽出](docs/production-checks.md#カット候補の限界)は実験的です。`uv run --no-sync orpheus show mv.story.compile` で対象範囲と限界を確認できます。
