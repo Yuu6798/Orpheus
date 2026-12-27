@@ -1099,7 +1099,7 @@ async function init(){
     [...$("films").children].forEach((b,k)=>active(b,k===i));
     $("motion").textContent=film.label;$("scrub").max=film.count-1;
     $("numbers").textContent=data.bones.length+" BONES · "+film.fps.toFixed(2)+" FPS";
-    while($("marks").length>1)$("marks").remove(1);
+    $("marks").options.length=1;
     for(const [text,at] of film.marks||[])$("marks").add(new Option(text,at));
     $("marks").hidden=!film.marks;
   }
