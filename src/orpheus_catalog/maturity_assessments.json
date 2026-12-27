@@ -1072,7 +1072,7 @@
       "ids": ["aether.shot", "aether.preview"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-28",
-      "review_basis": "合成した人物で画角の上下の余白、試写と本描画の色・深度の一致、差分を含む試写の再生成を確認した。",
+      "review_basis": "合成素材で上下の余白と差分を含む試写の再生成を確認した。実キャラクター 1 体で代表 4 コマの試写と本描画の色・深度を照合した。",
       "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
       "reason": "静止時の高さを基準とする画角や、端に触れた画素の通知だけでは、動く人物の収まりを判断できない。",
       "scope": "指定した画角と余白からのカメラ生成、選んだコマと列の試写、差分の重ね合わせと再生成。",
@@ -1080,7 +1080,8 @@
         {"path": "docs/aether.md", "section": "## 画角と余白からカメラを作る", "summary": "姿勢列の長さ、画角と余白の指定、動きの確認範囲。"},
         {"path": "docs/aether.md", "section": "## 代表コマで背景・塗膜・合成を比べる", "summary": "差分を使う試写と、列ごとの確認箇所。"},
         {"path": "tools/aether/tests/test_shot.py", "section": "def test_asymmetric_margins_match_world_vertical_axis", "summary": "仰角が違うときの上下の余白の投影。"},
-        {"path": "tools/aether/tests/test_preview.py", "section": "def test_all_layers_match_production_and_report_coverage", "summary": "合成素材で背景と合成の色・深度を本描画と照合。"}
+        {"path": "tools/aether/tests/test_preview.py", "section": "def test_all_layers_match_production_and_report_coverage", "summary": "合成素材で背景と合成の色・深度を本描画と照合。"},
+        {"path": "docs/evaluations.md", "section": "## 回り込みの試写と本描画を同じコマで比べる", "summary": "回り込み 60 コマのうち 4 コマで、等倍の試写と本描画のカラー・深度 PNG が一致。"}
       ],
       "limitations": ["静止時の縦の範囲を基準にする。人物の横幅や、動いた手足と髪の全コマの収まりは保証しない。省いた列の検査はしない。"],
       "promotion_criteria": ["実制作で作ったカメラの試写を元に構図を調整し、動きの大きいコマと仕上がりの両方を確認した記録を残す。"]
