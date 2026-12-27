@@ -1069,6 +1069,53 @@
       "promotion_criteria": ["基準の版を替えるときに、替えた理由と、差が出たコマを記録する。"]
     },
     {
+      "ids": ["aether.demo"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-27",
+      "review_basis": "合成人物の前後を光球が通るデモで、背景・人物・単一空間の各工程の再生成を確かめた。",
+      "next_review": "合成素材か検査内容を変更するとき、または次回リリース前。",
+      "reason": "手元の素材を使わずに二通りの描画と受け渡しを試すための見本。",
+      "scope": "合成素材、描画、検証、再生成、mv dance 用の設計書の作成。",
+      "evidence": [
+        {"path": "docs/aether.md", "section": "## 合成素材で両方式を試す", "summary": "デモを生成し、色と深度を見比べて再生成の結果を読む手順。"},
+        {"path": "tools/aether/tests/test_render.py", "section": "def test_demo_runs_all_three_replays_and_emits_straight_character_plates", "summary": "三工程の再生成の一致と、色とアルファを分けた人物の出力を照合。"}
+      ],
+      "limitations": ["合成デモの成功から実素材での見え方や採否は判断できない。"],
+      "promotion_criteria": ["合成の見本として維持し、実素材の確認は各描画工程に記録する。"]
+    },
+    {
+      "ids": ["aether.bake", "aether.stage", "aether.render"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-27",
+      "review_basis": "合成素材で人物の粒子の受け渡し、背景の遮蔽深度と照明、人物と背景の前後関係を確かめた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "テストで確かめた合成素材以外の髪や薄布の境界、動く背景での遮蔽には目視確認が要る。",
+      "scope": "人物の粒子化、背景の16bit深度と照明の書き出し、人物・効果・背景の単一空間での描画。",
+      "evidence": [
+        {"path": "docs/aether.md", "section": "## 描画方式の選び方", "summary": "背景と人物を別々に描く場合と、一緒に描く場合の工程と仕上げへの渡し方。"},
+        {"path": "tools/aether/tests/test_render.py", "section": "def test_inline_bake_and_file_handoff_match_even_after_relocation", "summary": "その場での粒子化と保存済みの粒子を使った描画を、移動後にも照合。"},
+        {"path": "tools/aether/tests/test_stage.py", "section": "def test_stage_cli_depth_light_snapshot_and_replay", "summary": "背景の深度と照明、別の場所での再生成を検査。"},
+        {"path": "tools/aether/tests/test_render.py", "section": "def test_one_depth_order_for_stage_and_character", "summary": "人物と背景の前後が入れ替わるときの色と深度を照合。"}
+      ],
+      "limitations": ["別の Python 環境が要る。別々に描いた深度を重ねるにはカメラ、コマ、距離範囲を揃える。"],
+      "promotion_criteria": ["実制作 1 本で人物の粒子化から合成と仕上げまで通し、髪や薄布の境界と遮蔽を確認した記録を残す。"]
+    },
+    {
+      "ids": ["aether.verify", "aether.replay", "aether.freeze"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-27",
+      "review_basis": "合成素材で、出力の照合と移動後の再生成、凍結先の検証を確かめた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "同じ実装・環境でファイルを再現できる範囲を確認した。",
+      "scope": "入力・出力・実装・環境の照合、全ファイルの再生成比較と凍結。",
+      "evidence": [
+        {"path": "docs/aether.md", "section": "## 出力を照合する", "summary": "対象ディレクトリの選び方と元の設計書・入力を含める検査。"},
+        {"path": "tools/aether/tests/test_contract.py", "section": "def test_seal_relocate_and_freeze", "summary": "作業場所を移したときの照合と凍結先の検査。"}
+      ],
+      "limitations": ["異なる OS や CPU でのバイト一致は保証しない。照合の成功は作品の採否を示さない。"],
+      "promotion_criteria": ["実制作 1 本で凍結先から環境を復元し、全ファイルの再生成と入力変更の検出を記録する。"]
+    },
+    {
       "ids": ["terpsichore.demo", "terpsichore.run", "terpsichore.observe", "terpsichore.sam3d", "terpsichore.match", "terpsichore.verify", "terpsichore.handoff", "terpsichore.replay", "terpsichore.freeze", "terpsichore.blender", "terpsichore.recipe"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-23",

@@ -1,4 +1,4 @@
-"""`mv` と `model3d` の外にある入口（orpheus・起動画面・scripts・tools・Terpsichore）の登録。
+"""`mv` と `model3d` の外にある入口（orpheus・起動画面・scripts・tools）の登録。
 
 1 項目 = `ITEMS` の 1 つの `_item(...)`。新しい入口は、近いものの隣へ差し込む。
 引数は手で書かず、`tool_parameters.json` に実際の構文解析器から写す
@@ -66,6 +66,13 @@ def _terpsichore(command: str, summary: str, **options) -> dict[str, Any]:
     docs = "docs/terpsichore-dance.md" if command.startswith("dance ") else "docs/terpsichore.md"
     return _item(f"terpsichore.{command.replace(' ', '.')}", [*_TERPSICHORE, *command.split()], summary, docs, domain="dance",
                  source="tools/terpsichore/src/terpsichore/cli.py", **options)
+
+
+def _aether(command: str, summary: str, *, tags=(), **options) -> dict[str, Any]:
+    argv = ["uv", "run", "--no-sync", "--project", "tools/aether", "aether", command]
+    return _item(f"aether.{command}", argv, summary, "docs/aether.md", domain="model3d",
+                 source="tools/aether/src/aether/cli.py", tools=["separate-python"],
+                 tags=[f"aether {command}", *tags], **options)
 
 
 def _daedalus(command: str, summary: str, **options) -> dict[str, Any]:
@@ -210,6 +217,22 @@ ITEMS: list[dict[str, Any]] = [
     _terpsichore("rig surfaces", "書き戻した骨格から、衣装の検査に渡す腕と衣装の面を全コマで取り出します。", outputs=["terpsichore-surfaces/0.1"],
                  external="always", tools=["blender"], external_note="--executable で渡した Blender を裏で起動する"),
     _terpsichore("recipe", "model3d が別プロセスで呼ぶ工程表を作ります。", outputs=["recipe.json"]),
+    _aether("demo", "合成人物と背景で、深度合成と単一空間の 4DGS 描画を試し、再生成まで照合します。",
+            aliases=["Aether のデモ", "4DGS を試す"],
+            outputs=["spec.json", "demo.json", "dance.json", "passes.json", "char", "char_depth", "render/aether_viewer.html"]),
+    _aether("bake", "Daedalus の人物の形・塗膜・骨の重みを、動かせるガウシアン粒子に移します。",
+            tags=["4DGS", "人物のベイク"], outputs=["splats_static.npz", "manifest.json"]),
+    _aether("stage", "3DGS・4DGS の背景を描き、深度合成用の色と 16bit 遮蔽深度、照明のキーを書き出します。",
+            aliases=["背景の深度オクルージョン"], tags=["16bit深度", "3DGS PLY", "動く背景", "パターン2"],
+            outputs=["room", "room_depth", "stage_light.json", "stage_passes.json", "manifest.json"]),
+    _aether("render", "背景・人物・効果を同じ空間で 4DGS 描画し、仕上げ用の連番と色・深度の比較画面を作ります。",
+            aliases=["ガウシアンスプラッティング", "単一空間4DGS描画"], tags=["Aether 描画", "光学ボケ", "パターン3"],
+            outputs=["frames_beauty", "frames_depth", "frames.json", "finish.json", "render.json", "aether_viewer.html", "manifest.json"]),
+    _aether("verify", "出力か凍結先のファイル・実装・環境を照合します。--spec で元の設計書と入力も確かめます。"),
+    _aether("replay", "別のフォルダーに粒子や描画を再生成し、元の出力と全ファイルをバイト単位で照合します。",
+            outputs=["manifest.json"]),
+    _aether("freeze", "再生成が一致した入力・出力・実装と依存のロックを一緒に保存します。",
+            outputs=["freeze.json", "take", "src/aether", "uv.lock"]),
     _daedalus("demo", "合成設定画で造形・塗膜・リグ・比較と動作確認を試します。", outputs=["spec.json", "take"]),
     _daedalus("build", "断面や自作の塗膜、組立コードを読み、リグ付きキャラクターを作ります。",
               outputs=["model.glb", "bind.npz", "look.json", "viewer.html", "manifest.json"]),
