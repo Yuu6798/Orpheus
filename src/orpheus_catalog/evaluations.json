@@ -9527,6 +9527,35 @@
         "実作品の見え方"
       ],
       "source": "docs/evaluations.md の「風に乗る花びらの到達点と再描画の範囲を測る」"
+    },
+    {
+      "id": "eval.aether.petals_film.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "髪と花びらが同じ風で動く5カットの映像で、花びらの到達位置と瞳の前景を検算し、高速版でも標準版と同じ画像を得られるか",
+      "targets": ["workflow.daedalus", "aether.render"],
+      "design": "実キャラクターと演出用の背景を使った12秒の技術試験。1920×1080・30 fpsで人物の曲線ぶれ、薄レンズ、霧、光粒、花びらを併用し、NumPy（without）と4スレッドのNumba（with）で全コマを描画。両方のPNGを照合し、瞳に重なる前景を保護の前後で比較した。 髪の物理計算は240 Hzで行った。別の簡易モデルで4.5秒続く干渉も調べた。",
+      "results": [
+        {"metric": "film_time", "label": "全360コマの描画と保存の時間", "unit": "seconds", "stat": "single", "with": 2347.7529, "without": 6924.1966, "ratio": 0.339065},
+        {"metric": "equal_png", "label": "色と16bit深度のSHA-256が一致したPNG", "unit": "count", "stat": "single", "value": 720},
+        {"metric": "goal_count", "label": "到達位置を検算した花びらの数", "unit": "count", "stat": "single", "value": 13},
+        {"metric": "goal_error", "label": "描画と別刻みの検算を含む到達誤差", "unit": "mm", "stat": "max", "value": 0.000008758900650634325},
+        {"metric": "guarded_iris", "label": "瞳を囲む画素に手前の光粒または花びらが重なるコマ。保護ありと保護なしの比較", "unit": "frames", "stat": "single", "with": 0, "without": 34, "ratio": 0},
+        {"metric": "wind_components", "label": "基準点・関節・花びらの位置で両ツールの値が一致した風速成分", "unit": "count", "stat": "single", "value": 21681},
+        {"metric": "film_hair_contact", "label": "映像の髪と髪飾りの鎖で測っためり込み", "unit": "mm", "stat": "max", "value": 0.015967191232660327},
+        {"metric": "persistent_contact", "label": "別の簡易モデルで4.5秒続く干渉の補正後と補正前", "unit": "mm", "stat": "max", "with": 10.924183336989287, "without": 10.924183336989287, "ratio": 1}
+      ],
+      "headline": "人物約286万粒の全360コマで色と深度のPNG計720枚が一致した。花びら13枚の到達誤差は最大0.00000876 mm未満。",
+      "limitations": [
+        "同じWindows PCで各1回。他の処理も並行し、実行時の負荷が異なる。",
+        "瞳の検算は前景の光粒と花びらに限定した。作品の採否は人が判断する。"
+      ],
+      "not_measured": [
+        "異なるCPUやOS間での画像の一致",
+        "髪、袖、霧による遮蔽"
+      ],
+      "source": "docs/evaluations.md の「実キャラクターと花びらを同時に描いた全コマで色と深度を照合する」"
     }
   ]
 }
