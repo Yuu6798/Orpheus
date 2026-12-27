@@ -316,8 +316,23 @@ def environment():
     return info
 
 
-def context(command, design):
+def backend_info(backend):
+    if backend == "numpy":
+        return dict(name=backend)
+    if backend != "numba":
+        raise ValueError("unknown render backend")
+    try:
+        import llvmlite
+        import numba
+    except (ImportError, OSError) as exc:
+        raise ValueError("the numba backend needs uv sync --locked --extra fast in tools/aether") from exc
+    return dict(name=backend, numba=numba.__version__, llvmlite=llvmlite.__version__)
+
+
+def context(command, design, backend="numpy"):
     record = dict(command=command, inputs=design.inputs(), code=engine(), environment=environment())
+    if command == "render":
+        record["backend"] = backend_info(backend)
     if design.preview is not None:
         record["preview"] = design.preview
     record["context_sha256"] = hashlib.sha256(canonical(record).encode()).hexdigest()
@@ -367,18 +382,25 @@ def destination(target):
             shutil.rmtree(work)
 
 
-def build(command, spec, target, produce, *, preview=None, overlays=None):
+def build(command, spec, target, produce, *, backend="numpy", preview=None, overlays=None):
     original = Design.load(spec, command, preview=preview, overlays=overlays)
-    seal = context(command, original)
+    seal = context(command, original, backend)
     with destination(target) as folder:
         snapshot = original.copy(folder / "source", command)
-        if snapshot.data != original.data or seal != context(command, snapshot):
+        if snapshot.data != original.data or seal != context(command, snapshot, backend):
             raise ValueError("input changed during snapshot")
-        result = produce(command, snapshot, folder)
+        if backend == "numpy":
+            result = produce(command, snapshot, folder)
+        else:
+            result = produce(command, snapshot, folder, backend=backend)
+        # The manifest already digests the entire snapshot. Check those very bytes
+        # against the original seal, including any additions or removals.
+        files = hashes(folder)
+        copied = {k.removeprefix("source/"): v for k, v in files.items() if k.startswith("source/")}
         current = Design.load(spec, command, preview=preview, overlays=overlays)
-        if seal != context(command, current) or seal != context(command, snapshot):
+        if copied != seal["inputs"] or seal != context(command, current, backend):
             raise ValueError("input or engine changed during build")
-        write(folder / "manifest.json", dict(schema_version=MANIFEST, accepted=False, files=hashes(folder), **seal))
+        write(folder / "manifest.json", dict(schema_version=MANIFEST, accepted=False, files=files, **seal))
     return dict(result, accepted=False)
 
 
@@ -423,12 +445,22 @@ def verify(ref, spec=None):
     command = record["command"]
     options = _replay_options(folder, record)
     snapshot = Design.load(folder / "source/spec.json", command, **options)
-    expected = context(command, snapshot)
+    backend = "numpy"
+    if command == "render":
+        if not isinstance(record.get("backend"), dict):
+            raise ValueError("render has no backend record, rebuild with this version")
+        backend = record["backend"]["name"]
+    expected = context(command, snapshot, backend)
     if diff := [k for k, value in expected.items() if record.get(k) != value]:
         raise ValueError(f"manifest mismatch: {diff}")
     if spec is not None and Design.load(spec, command, **options).inputs() != record["inputs"]:
         raise ValueError("input mismatch")
-    return dict(technical_pass=True, accepted=False, operation=command, files=len(record["files"]), frozen=frozen)
+    report = dict(technical_pass=True, accepted=False, operation=command, files=len(record["files"]), frozen=frozen)
+    if command == "render":
+        if read(folder / "render.json")["backend"] != backend:
+            raise ValueError("render backend mismatch")
+        report["backend"] = backend
+    return report
 
 
 def replay(spec, ref, target, produce):
@@ -437,7 +469,7 @@ def replay(spec, ref, target, produce):
         raise ValueError("replay output must be outside reference")
     original = Path(ref) / "take" if report["frozen"] else Path(ref)
     options = _replay_options(original, read(original / "manifest.json"))
-    build(report["operation"], spec, target, produce, **options)
+    build(report["operation"], spec, target, produce, backend=report.get("backend", "numpy"), **options)
     verify(target, spec)
     diff = changes(hashes(original), hashes(target))
     return dict(technical_pass=not diff, identical=not diff, changed=diff, accepted=False)

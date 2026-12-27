@@ -23,6 +23,7 @@
   "aether.render": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "backend", "options": ["--backend"], "required": false, "nargs": null, "type": null, "choices": ["numpy", "numba"], "default": "numpy", "metavar": null, "action": "_StoreAction"},
     {"name": "reuse", "options": ["--reuse"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PREVIOUS", "action": "_StoreAction"}
   ],
   "aether.replay": [

@@ -26,12 +26,12 @@ class Layers:
     rim: float | None = None
 
 
-def _scene(data, static, track, camera, shots, stage, shutter=None, *, layers=("film",)):
+def _scene(data, static, track, camera, shots, stage, shutter=None, *, layers=("film",), backend="numpy"):
     """Compute each requested layer once. Drop the surface derivatives before rasterization."""
     room = stage_cloud(stage, camera, shutter) if "scene" in layers or "film" in layers else None
     if not ("film" in layers or "materials" in layers):
         return Layers(scene=room)
-    surface = deform(static, *track.at(camera.T))
+    surface = deform(static, *track.at(camera.T), backend=backend)
     materials = None
     if "materials" in layers:
         materials = Gaussians(surface.mu, surface.cov, base_rgb(static, surface.normal, camera), static["opacity"])
@@ -64,14 +64,14 @@ def inputs(design, *, scene_only=False):
     return static, track, shots
 
 
-def render(design, folder, *, previous=None):
+def render(design, folder, *, previous=None, backend="numpy"):
     data = design.data
     static, track, shots = inputs(design)
     first = shots[0]
     if shots[-1].T - first.T + 1 != len(shots):
         raise ValueError("render needs contiguous camera frames for dance finish")
     source = StageSource(design)
-    frame_inputs = FrameInputs(data, static, shots)
+    frame_inputs = FrameInputs(data, static, shots, backend)
     rows, beauty = [], []
     for index, camera in enumerate(shots):
         stage = source.at(camera.T)
@@ -82,9 +82,9 @@ def render(design, folder, *, previous=None):
             beauty.append({k: hit[k] for k in ("T", "f", "file", "sha256", "bytes")})
             del stage, shutter
             continue
-        scene = _scene(data, static, track, camera, shots, stage, shutter)
+        scene = _scene(data, static, track, camera, shots, stage, shutter, backend=backend)
         del stage, shutter
-        rgb, depth = rasterize(scene.film, camera, **options(data))
+        rgb, depth = rasterize(scene.film, camera, backend=backend, **options(data))
         row = save_frame(folder, "frames_beauty", camera, rgb)
         beauty.append(row)
         z = save_frame(folder, "frames_depth", camera, depth)
@@ -110,6 +110,7 @@ def render(design, folder, *, previous=None):
         resolution=first.size,
         fps=first.fps,
         character_splats=len(static["mu"]),
+        backend=backend,
         morph_source=track.source,
         fields=[cfg["kind"] for cfg in data.get("fields", [])],
     )

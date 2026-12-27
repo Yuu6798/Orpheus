@@ -295,7 +295,7 @@ jobs:
       - name: Aether (isolated package, Gaussian rendering and portable replay)
         if: matrix.python-version == '3.13' && needs.changes.outputs.python_aether == 'true'
         run: |
-          uv sync --locked --project tools/aether
+          uv sync --locked --project tools/aether --extra fast
           uv run --no-sync --project tools/aether ruff check tools/aether
           uv run --no-sync --project tools/aether ruff format --check tools/aether
           uv run --no-sync ty check --project tools/aether --python tools/aether/.venv --error-on-warning
@@ -529,7 +529,7 @@ jobs:
       - name: Audit the separate Aether lock
         if: matrix.python-version == '3.13'
         run: |
-          uv export --project tools/aether --locked --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/aether-requirements.txt"
+          uv export --project tools/aether --locked --all-extras --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/aether-requirements.txt"
           uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/aether-requirements.txt"
 
   blender-vrm:

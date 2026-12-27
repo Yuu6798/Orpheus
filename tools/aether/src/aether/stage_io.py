@@ -101,7 +101,7 @@ def _ply(path):
 
 def _packed(path, t):
     dynamic = path.suffix.lower() == ".splat4d"
-    dtype = np.dtype([("T", "<u4"), *SPLAT] if dynamic else SPLAT)
+    dtype: np.dtype = np.dtype([("T", "<u4"), *SPLAT] if dynamic else SPLAT)
     with path.open("rb") as stream:
         if dynamic and stream.read(8) != b"SPLAT4D1":
             raise ValueError("expected SPLAT4D1 or an NPZ sequence")

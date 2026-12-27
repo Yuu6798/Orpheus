@@ -136,6 +136,17 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 光粒を人物の周りから遠ざけるには、効果ごとに `keepout_radius_m` と `keepout_offset_m` を指定します。
 [設定範囲・処理順・制限](../tools/aether/README.md#主線と光と動きの設定)も確認してください。
 
+### 高速版を使う
+
+通常は NumPy で描きます。人物の変形と粒子の重ね合わせに Numba を使う場合は、次のように実行します。
+
+```sh
+uv sync --locked --project tools/aether --extra fast
+uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.json projects/aether-fast --backend numba
+```
+
+初回はコンパイルの時間が掛かります。再生成は `render.json` と `manifest.json` に記録した実装を使います。高速版で凍結した出力の復元時も `uv sync` に `--extra fast` を付けてください。
+
 ### 姿勢などを直したコマだけ描き直す
 
 ```sh

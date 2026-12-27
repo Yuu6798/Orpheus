@@ -244,9 +244,14 @@ def _lbs_normals(data, transforms, mask):
     return unit(rotated)
 
 
-def deform(data, transforms, weights=None):
+def deform(data, transforms, weights=None, *, backend="numpy"):
     rest = data["mu"] if weights is None else _morph(data, weights)
-    mu, d_u, d_v = _skin(data, transforms, rest, differentials=True)
+    if backend == "numba":
+        from .fast import differentials
+
+        mu, d_u, d_v = differentials(data, transforms, rest)
+    else:
+        mu, d_u, d_v = _skin(data, transforms, rest, differentials=True)
     cross = np.cross(d_u, d_v)
     collapsed = np.linalg.norm(cross, axis=1) < 1e-15
     normal = unit(cross)

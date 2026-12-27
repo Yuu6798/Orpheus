@@ -36,6 +36,19 @@ Pop-Location
 
 ## 記録と再生成
 
+### 描画を高速化する
+
+標準の `--backend numpy` は追加のインストール不要です。標準版も高速版も本体の解析環境と同じ NumPy を使います。人物の変形とタイル内の合成に CPU の複数コアを使うときは、任意の依存を追加します。
+
+```sh
+uv sync --locked --project tools/aether --extra fast
+uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.json projects/aether-fast --backend numba
+```
+
+初回は機械語にコンパイルする時間が掛かります。並列数を指定する場合は起動前に環境変数 `NUMBA_NUM_THREADS` を設定します。奥行き順と加算のまとまりは並列数に依存しません。色の丸めや遮蔽深度の境界に近いタイルは NumPy で再計算します。
+
+使った実装を `render.json` の `backend` に、追加の依存の版を `manifest.json` に残します。`--reuse` で異なる実装のコマを混ぜることはありません。`replay` と `freeze` は記録した実装を使います。高速版の凍結先で環境を作り直すときも `uv sync --locked --no-dev --extra fast` を使ってください。
+
 以下の `aether` は上の `uv run --no-sync --project tools/aether aether` を省略したものです。
 設計書中のパスはすべて設計書の親フォルダーを起点に、区切りを `/` で書きます。
 絶対パス、親への移動、フォルダー外へのリンク、実行コードは使いません。
@@ -47,7 +60,7 @@ Pop-Location
 | `aether stage SPEC DIR` | 背景の RGB、16 bit 遮蔽深度、照明と要素表を出力 |
 | `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
 | `aether preview SPEC DIR` | [代表コマ](#カメラと試写)の背景・塗膜・合成結果と確認用の一覧を出力 |
-| `aether render SPEC DIR [--reuse PREVIOUS]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
+| `aether render SPEC DIR [--reuse PREVIOUS] [--backend BACKEND]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
 | `aether replay SPEC DIR NEW` | DIR と同じ工程を NEW で再実行し、マニフェストも含む全ファイルを比較 |
 | `aether freeze SPEC DIR BUNDLE` | 再生成が一致したときだけ、実装・依存ロック・入力・出力をまとめて保存 |

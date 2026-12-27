@@ -25,6 +25,7 @@ def parser():
     add("bake", "spec target", "人物の塗膜と変形情報を粒子に移す")
     add("stage", "spec target", "背景と遮蔽深度、照明のキーを書き出す")
     render = add("render", "spec target", "背景・人物・効果を同じ空間で描く")
+    render.add_argument("--backend", choices=["numpy", "numba"], default="numpy", help="計算に使う実装")
     render.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="同じ入力のコマを前回の描画から写す")
     shot = commands.add_parser("shot", help="画角と余白の指定からカメラの連番を作る")
     shot.add_argument("spec", type=Path, metavar="SHOT")
@@ -44,7 +45,7 @@ def parser():
     return cli
 
 
-def produce(command, design, folder, *, previous=None):
+def produce(command, design, folder, *, previous=None, backend="numpy"):
     if command == "preview":
         from .preview import produce_preview
 
@@ -52,7 +53,7 @@ def produce(command, design, folder, *, previous=None):
     if command == "render":
         from .render import render
 
-        return render(design, folder, previous=previous)
+        return render(design, folder, previous=previous, backend=backend)
     if command == "bake":
         from .bake import bake
 
