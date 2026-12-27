@@ -23,7 +23,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 304px;min-height:0}
 nav{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--paper);border:1px solid var(--line);padding:4px;gap:3px;border-radius:10px;z-index:2;white-space:nowrap}
 nav button{border:none;padding:5px 14px;font-size:13px}
 #area{position:absolute;inset:71px 16px 44px;display:grid;place-items:center}
-#frame{position:relative}#screen,#sheet{display:block;width:100%;height:100%;position:absolute;inset:0}#screen{cursor:grab;touch-action:none}#screen:active{cursor:grabbing}#sheet{pointer-events:none;opacity:0}
+#area{cursor:grab;touch-action:none}#area:active{cursor:grabbing}#frame{position:relative}#screen,#sheet{display:block;width:100%;height:100%;position:absolute;inset:0;pointer-events:none}#sheet{opacity:0}
 #desk.dusk{background:linear-gradient(#3a2c52,#6b4a72 48%,#c58670 80%,#5f4356)}#desk.dusk:before{display:none}#desk.dusk #tip{color:#e8d9e6}
 #tip{position:absolute;bottom:11px;color:var(--light);font-size:12px}#status{position:absolute;left:21px;top:27px;color:var(--teal);font-size:11px}
 #failure{max-width:85%;white-space:pre-wrap;position:absolute;z-index:3;color:#a02c19;background:white;padding:16px;border-radius:8px}
@@ -60,9 +60,10 @@ dialog .row{flex-wrap:wrap}dialog .row h2{margin-bottom:0}dialog .row select{wid
 </header>
 <main>
 <div id="desk">
+<canvas id="screen" aria-label="キャラクターの 3D プレビュー"></canvas>
 <nav aria-label="カメラ"><button data-view="front">正面</button><button data-view="left">左</button><button data-view="right">右</button><button data-view="back">後ろ</button><button data-view="portrait">顔</button><button data-view="face">横顔</button><button data-view="oblique">左斜め</button><button data-view="oblique_right">右斜め</button><button id="reset">↺ 戻す</button></nav>
 <small id="status" role="status">WEBGL 2</small>
-<div id="area"><div id="frame"><canvas id="screen" aria-label="キャラクターの 3D プレビュー"></canvas><img id="sheet" alt=""></div></div>
+<div id="area"><div id="frame"><img id="sheet" alt=""></div></div>
 <p id="tip">ドラッグで回転　·　ホイールで拡大　·　スペースで再生</p>
 <pre id="failure" hidden></pre>
 </div>
@@ -807,7 +808,7 @@ async function expressions({program,vertices,uv,parts,restBuffer,uvBuffer}){
   for(const name of table.order)button("faces",table.faces[name].label,choose,"face",name);
   for(const [v,text] of [["a","あ"],["i","い"],["u","う"],["e","え"],["o","お"]])if(table.vowels[v])button("vowels",text,speak,"vowel",v);
   if(Object.keys(table.vowels).length){button("vowels","続けて",speak,"vowel","run");$("vowels").hidden=false}
-  $("faceBox").hidden=false;$("blinkBox").hidden=!table.blink;$("gazeBox").hidden=!gaze;
+  $("faceBox").hidden=false;$("faces").hidden=table.order.length<2;$("blinkBox").hidden=!table.blink;$("gazeBox").hidden=!gaze;
   $("blink").onchange=$("gazeX").oninput=$("gazeY").oninput=live;
   face.rest=()=>{$("gazeX").value=$("gazeY").value=0;$("blink").checked=false;choose("rest")};
   press();
@@ -920,6 +921,9 @@ async function init(){
   let layer=0, held=null;  // how many pictures of this view are averaged, and the lights they were drawn with
   $("followBox").hidden=!(finish&&finish.follow);$("follow").checked=!!(finish&&finish.follow);
   $("duskBox").hidden=!(finish&&finish.dusk);
+  // What the canvas shows, in points of the drawing: its size, and its middle against that of the frame. Only a sheet
+  // laid over the model and a saved picture keep to the frame. On the desk, hair may swing beyond it.
+  let shown={size:[1,1],off:[0,0]};
   let mode=0, angle=0, tilt=0, zoom=1, view=data.views.front?"front":Object.keys(data.views)[0], playing=false, pose=-1, paused=0;
   const active=(e,on)=>e.setAttribute("aria-pressed",String(on));
   const modes=["仕上がり","色","影","線幅","法線","ウェイト","形","部位"];
@@ -977,7 +981,7 @@ async function init(){
     if(finish||moving())wake();
   }
   function render(){
-    const frame=data.views[view],size=frame.size,scale=frame.scale||1;
+    const frame=data.views[view],size=frame.size,scale=frame.scale||1,point=unit/(scale*zoom);
     const selected=+$("part").value;
     const alive=calm&&free(), posture=alive?-1-beat:pose;
     const current=$("swing").checked?film.swung:film.stiff;
@@ -993,7 +997,8 @@ async function init(){
     if(frame.follow_head&&pose>=0){
       for(let i=0;i<3;i++)center[i]+=film.head[3*pose+i];
     }
-    const span=size.map(v=>v*unit/(scale*zoom));
+    for(let i=0;i<3;i++)center[i]+=(right[i]*shown.off[0]-up[i]*shown.off[1])*point;
+    const span=shown.size.map(v=>v*point);
     const hips=data.hips; // the shadows are drawn around the body, which goes where the hips go
     const anchor=[0,1,2].map(i=>matrices[i]*hips[0]+matrices[4+i]*hips[1]+matrices[8+i]*hips[2]+matrices[12+i]
         -hips[i]+(i===2?height*.5:0));
@@ -1038,7 +1043,7 @@ async function init(){
       vector(main,"lightX[0]",held.maps.flatMap(m=>m.x));vector(main,"lightY[0]",held.maps.flatMap(m=>m.y));
       vector(main,"lightBox[0]",held.maps.flatMap(m=>m.box));gl.uniform2fv(uniform(main,"lightBias[0]"),held.maps.flatMap(m=>m.bias));
       scalar(main,"lightWide",Math.tan(finish.soft_deg*Math.PI/360));scalar(main,"body",tall/1.6);
-      scalar(main,"turn",still[2]);scalar(main,"fine",finishing.line(span[1]/tall));
+      scalar(main,"turn",still[2]);scalar(main,"fine",finishing.line(size[1]*point/tall));
       const evening=finish.dusk&&$("dusk").checked;
       scalar(main,"dusk",evening?1:0);
       if(evening){
@@ -1071,12 +1076,13 @@ async function init(){
   }
 
   function resize(){
-    const size=data.views[view].size;
-    const fit=Math.min($("area").clientWidth/size[0],$("area").clientHeight/size[1]);
-    const px=Math.min(devicePixelRatio*1.35,2.5);
+    const size=data.views[view].size, area=$("area"), desk=[$("desk").clientWidth,$("desk").clientHeight];
+    const fit=Math.max(.001,Math.min(area.clientWidth/size[0],area.clientHeight/size[1]));
+    const px=Math.min(devicePixelRatio*1.35,2.5,Math.sqrt(8e6/(desk[0]*desk[1])));
     $("frame").style.width=fit*size[0]+"px";$("frame").style.height=fit*size[1]+"px";
-    canvas.width=Math.max(1,Math.round(fit*px*size[0]));
-    canvas.height=Math.max(1,Math.round(fit*px*size[1]));
+    const middle=[area.offsetLeft+area.clientWidth/2,area.offsetTop+area.clientHeight/2];
+    shown={size:desk.map(v=>Math.max(1,v)/fit),off:middle.map((v,i)=>(desk[i]/2-v)/fit)};
+    [canvas.width,canvas.height]=desk.map(v=>Math.max(1,Math.round(px*v)));
     draw();
   }
   function overlay(value=0){
@@ -1140,15 +1146,16 @@ async function init(){
     if(!$("blinkBox").hidden&&$("blink").checked!==$("breath").checked)$("blink").click();
     draw();
   };
+  const hold=$("area");
   let drag;
-  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,tilt]};
-  canvas.onpointermove=e=>{
+  hold.onpointerdown=e=>{hold.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,tilt]};
+  hold.onpointermove=e=>{
     if(!drag)return;
     angle=drag[2]-(e.clientX-drag[0])*.012;tilt=Math.max(-1.48,Math.min(1.48,drag[3]+(e.clientY-drag[1])*.009));
     overlay();for(const b of document.querySelectorAll("[data-view]"))active(b,false);draw();
   };
-  canvas.onlostpointercapture=()=>{drag=null};
-  canvas.onwheel=e=>{e.preventDefault();overlay();zoom=Math.min(6,Math.max(.25,zoom*Math.exp(-e.deltaY*.0015)));draw()};
+  hold.onlostpointercapture=()=>{drag=null};
+  hold.onwheel=e=>{e.preventDefault();overlay();zoom=Math.min(6,Math.max(.25,zoom*Math.exp(-e.deltaY*.0015)));draw()};
   $("bind").onclick=()=>{stop();pose=-1;draw()};
   $("scrub").oninput=e=>{stop();overlay();pose=+e.target.value;draw()};
   $("marks").onchange=e=>{if(e.target.value){stop();overlay();pose=+e.target.value;draw()}};
@@ -1178,7 +1185,7 @@ async function init(){
   });
   function capture(){
     const size=data.views[view].size;
-    canvas.width=size[0];canvas.height=size[1];draw();
+    shown={size,off:[0,0]};canvas.width=size[0];canvas.height=size[1];draw();
     while(finish&&layer<pictures.most)render();
     const url=canvas.toDataURL("image/png");
     resize();return url;

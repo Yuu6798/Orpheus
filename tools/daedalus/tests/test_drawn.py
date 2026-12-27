@@ -10,11 +10,14 @@ import pytest
 from PIL import Image, ImageDraw
 from scipy.ndimage import binary_closing, binary_fill_holes
 
-from daedalus.build import build
+from daedalus.build import Assembly, build
 from daedalus.cli import main
-from daedalus.contract import read, write
+from daedalus.contract import Design, read, write
+from daedalus.coords import Coords
+from daedalus.craft.moods import BLINK, REST, Cast
 from daedalus.craft.pieces import Piece, square
-from daedalus.drawn import boards, face, hairs, lines, maps, solids
+from daedalus.craft.stills import Stills, reached
+from daedalus.drawn import boards, bust, face, hairs, lines, maps, solids
 from daedalus.drawn.bust import Head
 from daedalus.drawn.combing import comb
 from daedalus.drawn.crown import beneath, cap
@@ -184,6 +187,50 @@ def test_the_head_is_built_from_the_tables_and_lies_on_the_drawing(design, take)
     flower, side = (at[part == names.index(name)] for name in ("cushion.0", "hair.side"))
     beside = side[np.abs(side[:, 2] - flower[:, 2].mean()) < 20]
     assert flower[:, 0].max() > np.percentile(beside[:, 0], 90)
+
+
+def test_the_open_eyes_close(take):
+    """There is no drawing of closed eyes. Nothing of an iris may be left to see, from no side."""
+    stills = Stills(take)
+    assert stills.table["order"] == [REST] and stills.table["blink"]
+    assert sorted(stills.mesh["move_names"].tolist()) == ["eyeL.blink", "eyeR.blink"]
+
+    def iris(view, name, share=1.0):
+        frame = stills.views[view]
+        top, end = (frame["origin"][1] + row * frame["scale"] for row in (225, 310))
+        picture = stills.draw(reached(stills.table, name, share), view, box=(0, top, frame["size"][0], end))
+        return int((np.abs(np.asarray(picture.convert("RGB"), float) - DOLL["IRIS"][1]).max(axis=-1) < 25).sum())
+
+    whole = iris("front", REST)
+    assert whole > 2000 and 0.1 * whole < iris("front", BLINK, 0.5) < 0.7 * whole
+    assert iris("front", BLINK) == iris("left", BLINK) == 0
+
+
+def test_a_design_keeps_its_own_faces(design):
+    r = read(design / "read.json")
+    ctx = Assembly(Design.load(design / "spec.json"), Coords(0.00055, 2950))
+    ctx.expressions(cast := Cast())
+    names = [part.part_id for part in bust.assemble(ctx, r)]
+    assert ctx.cast is cast and {"lid.L", "lid.R", "lash.L", "lash.R"} <= set(names)
+
+
+def test_the_hair_of_a_head_swings_and_its_face_does_not(take):
+    report = read(take / "sway.json")
+    assert report["bones"] > 30 and report["inside_mm"] < 1 and report["apart_mm"] < 10
+    skeleton = read(take / "skeleton.json")
+    with np.load(take / "model.npz") as model:
+        names, part = [str(v) for v in model["part_names"]], model["part"]
+        hangs = np.array([b.startswith(("hair.", "cushion.")) for b in skeleton["names"]])[model["joints"]]
+        share = np.where(hangs, model["weights"], 0).sum(axis=1) / model["weights"].sum(axis=1)
+        rows = 2950 - model["vertices"][:, 2] / 0.00055
+    for i, name in enumerate(names):
+        mine = share[part == i]
+        if name.startswith("hair.") or name == "under":
+            low = rows[part == i] > 300
+            assert not low.any() or mine[low].min() > 0.9, name
+            assert mine[rows[part == i] < 100].max(initial=0) < 0.01, name
+        else:  # the flower sits above the roots of the hair
+            assert mine.max() == 0, name
 
 
 @pytest.fixture

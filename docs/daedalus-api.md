@@ -219,6 +219,7 @@ sway.bar(name, bone, a, b, radius, end=None, *, solid=None)      # 体の代わ�
 chain = sway.chain(name, nodes, at, feel, *, follow=None, hang="Hips", gap=0.0, avoid=(棒の名前, ...), wall=None)   # 骨 name.00, name.01, ...
 sway.sheet(chains, stretch=1.08, even=0.06, *, ring=False, holds=None)      # 髪は 1.3, 0.1。輪の裾と袖は ring=True。中を通る手足は外へ出ない（holds=() で切る）
 sway.hair_over_cloth(hair_chains, cloth_chains) | sway.face(name, sway.relief(points, across, rows, back=True), bands)   # 髪を布の外に、胴の面の外に
+sway.face(name, Field(frame, solid, low, high, step=6.0), [(bone, None, None)])   # 頭のように、まわり全部が曲がった体。solid(点) < 0 が体の中、low・high は鎖が動く部屋の角 (横, 奥, 行)
 Feel(stiff, hz, damping=0.45, carry=0.3, bend=None)               # stiff・hz は数か fade(根もと, 先, power)。bend は 1 節の折れの上限（度）
 LONG_HAIR | FRONT_LOCK | SIDE_LOCK | FRINGE | SKIRT | SLEEVE | RIBBON | PENDANT | HAIRPIN     # 出発点
 # weights.py — 鎖に重みを掛ける

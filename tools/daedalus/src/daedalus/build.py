@@ -59,7 +59,7 @@ class Assembly:
     def sway(self, frame, limits=None, **options):
         """The chains of hair and cloth, a new `craft.sway.Sway`. Declare all of them before you ask for `skeleton`."""
         if self.chains is not None:
-            raise ValueError("a character has one set of chains")
+            raise ValueError("a character has one set of chains: ctx.chains")
         self.chains = Sway(frame, limits, **options)
         return self.chains
 
@@ -73,7 +73,7 @@ class Assembly:
     def expressions(self, cast):
         """Keep the table of faces, a `craft.moods.Cast`. The parts carry the shapes that it names."""
         if self.cast is not None:
-            raise ValueError("a character has one table of expressions")
+            raise ValueError("a character has one table of expressions: ctx.cast")
         self.cast = cast
 
     def section(self, name, trail=()):

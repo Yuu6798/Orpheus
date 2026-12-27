@@ -6,8 +6,10 @@ from scipy.ndimage import gaussian_filter, gaussian_filter1d
 
 from ..craft import curves as V
 from ..craft import eyes, forms, pen
+from ..craft.moods import BLINK, Cast
+from ..craft.patch import fill
 from ..craft.pieces import Frame, Piece, quad_uv, quads
-from . import maps, traced
+from . import blink, maps, traced
 from .skull import Skull
 
 A = np.array
@@ -47,6 +49,21 @@ def skin_picture(grid, r, wide, deep, front="face", cell=10):
     b = chart(s["side"])(f.back, f.y)
     f.c = (b + (a - b) * face[..., None]).astype(np.float32)
     return f, face
+
+
+def under_lids(f, face, r):
+    """Clean skin where the eyes are, from the skin around them. It shows when the lids come down.
+
+    A drawing without eyes may still keep a trace of them, and nobody sees it while they are open.
+    """
+    e, q = r["eyes"][r["use"]], r["skins"]["face"]
+    shut = blink.Shut(A(e["opening"]))
+    x, y = np.meshgrid(q["x"], q["rows"])
+    clean = dict(q, rgb=fill(A(q["rgb"]), shut.covers(np.abs(x), y, 4.0) > 0.5, soft=0, grain=0))
+    k = shut.covers(np.abs(f.x), f.y, 1.0) * face
+    on = k > 0
+    at = f.x[on], f.y[on]
+    f.c[on] += (k[on][:, None] * (chart(clean)(*at) - chart(q)(*at))).astype(np.float32)
 
 
 def marks(f, face, r):
@@ -159,7 +176,7 @@ def boxed(loops, pad):
     return (*(np.min([q.min(0) for q in loops], 0) - pad), *(np.max([q.max(0) for q in loops], 0) + pad))
 
 
-def eye_parts(ctx, sheet, depth, r):
+def eye_parts(ctx, sheet, depth, r, uv_at):
     e = r["eyes"][r["use"]]
     opening = A(e["opening"])
     top = traced.lash_line(opening)
@@ -210,15 +227,15 @@ def eye_parts(ctx, sheet, depth, r):
         eye = eyes.Eye(depth, s, under=top, over=top - [0, 6], opening=resampled(opening, 90), scale=1.0)
         plate = eye.plate(core, lift=0.30)
         plate.uv = eyes.on_box(plate.points, plate.faces, box)
-        yield sheet.part(plate, "eye." + side, "eye")
-        yield sheet.part(
-            traced.laid(lash, depth, s, lift=0.45, bulge=0.4, box=lbox, step=0.5, extra=roof),
-            "lash." + side,
-            "lash",
-        )
-        yield sheet.part(
-            traced.laid([low], depth, s, lift=0.40, bulge=0.2, box=qbox, step=0.35), "lower." + side, "lower"
-        )
+        standing = traced.laid(lash, depth, s, lift=0.45, bulge=0.4, box=lbox, step=0.5, extra=roof)
+        line = traced.laid([low], depth, s, lift=0.40, bulge=0.2, box=qbox, step=0.35)
+        closing, shut = blink.Closing(depth, s, opening, standing, lash), f"eye{side}.{BLINK}"
+        yield sheet.part(plate, "eye." + side, "eye", moves={shut: closing.lowered(plate.points, behind=True)})
+        piece, closed = closing.lashes()
+        yield sheet.part(piece, "lash." + side, "lash", moves={shut: closed})
+        piece, closed = closing.lid(uv_at)
+        yield sheet.part(piece, "lid." + side, "skin", line=0, moves={shut: closed})
+        yield sheet.part(line, "lower." + side, "lower", moves={shut: closing.lowered(line.points)})
         yield sheet.part(
             traced.laid(brow, depth, s, lift=0.5, bulge=0.4, box=bbox, step=0.6), "brow." + side, "brow"
         )
@@ -298,9 +315,15 @@ def assemble(ctx, r):
         oval, r, lambda y: np.interp(y, head.rows, head.w), lambda y: np.interp(y, head.rows, head.m), cell=14
     )
     marks(f, face, r)
+    under_lids(f, face, r)
     ctx.picture("face", f.c)
     yield sheet.part(Piece(grid.reshape(-1, 3), quads(*size, ring=True), quad_uv(*size, ring=True)), "head", "skin")
-    yield from eye_parts(ctx, sheet, head.depth, r)
+    front = (grid[..., 1] < np.interp(grid[..., 2], head.rows, head.m)) & (
+        np.abs(grid[..., 0]) < 0.95 * head.w.max()
+    )
+    yield from eye_parts(ctx, sheet, head.depth, r, eyes.locate(grid, front))
+    if ctx.cast is None:  # a design may have given its own table of faces
+        ctx.expressions(Cast())
     yield from ear_parts(ctx, sheet, grid, r)
     g, w, c = neck(r, head)
     f, _ = skin_picture(g, r, w, c, "neck", cell=6)
