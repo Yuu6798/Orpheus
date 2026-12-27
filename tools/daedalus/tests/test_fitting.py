@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw
+from scipy import ndimage as N
 
 from daedalus.craft.fitting import Band, Reach, Sight, clear, dense, stand_off, taut
 from daedalus.craft.pieces import Piece, quads
@@ -259,6 +260,14 @@ def ribbon(view, cord):
     return np.where(a[..., None] > 0, TONE, (30.0, 20, 40)), a
 
 
+def striped(layer, cord):
+    """The same ribbon with a dark line around it and a pale stripe along its middle."""
+    c, a = layer
+    deep = N.distance_transform_edt(a > 0.5) * things.STEP
+    c = np.where((deep > 0.32 * cord)[..., None], (240.0, 235, 220), c)
+    return np.where(((deep > 0) & (deep < 1.8))[..., None], (30.0, 20, 40), c), a
+
+
 def bead(layer, across, row, half, tone=(230, 120, 90)):
     """The same layer with a round thing in another colour on it, with a dark line around that. half: half its width and
     its height."""
@@ -442,6 +451,40 @@ def test_what_is_worn_in_the_middle_of_a_chain_does_not_cut_it(under, cord, half
         assert share(q["paint"], other) < 0.002 and share(q["paint"], own) > 0.5
 
 
+@pytest.mark.parametrize("cord", [3.0, 15.0, 30.0])
+@pytest.mark.parametrize("leaf", [(16.0, 32.0), (-18.0, -28.0)])
+def test_a_loose_leaf_beside_a_flower_cuts_no_ring_and_goes_with_the_flower(cord, leaf):
+    front, left = (drawn(view, cord=cord, hang=()) for view in ("front", "left"))
+    row = row_at(0)
+    layer = bead(flower(front, 0.0, row, 26), leaf[0], row + leaf[1], (7, 4))
+    worn, chain = sorted(things.charms(layer, left), key=lambda q: q["kind"], reverse=True)
+    assert (worn["kind"], chain["kind"]) == ("cushion", "chain") and "sides" in chain
+    assert worn["at"] == [pytest.approx(0, abs=6), None] and np.ptp(chain["paint"]["box"][::2]) > 220
+
+
+@pytest.mark.parametrize(("dx", "dy"), [(26, 24), (-26, 24), (28, 20)])
+def test_a_leaf_as_thick_as_the_ribbon_goes_with_the_flower_as_a_whole(dx, dy):
+    front, left = (ribbon(view, 20.0) for view in ("front", "left"))
+    worn, chain = things.charms(bead(flower(front, 0.0, row_at(0), 26), dx, row_at(0) + dy, (6, 10)), left)
+    assert (worn["kind"], chain["kind"]) == ("cushion", "chain") and "sides" in chain
+    # The flower alone is 51 wide
+    assert np.ptp(worn["paint"]["box"][::2]) > 56 and share(chain["paint"], (230, 120, 90)) < 0.002
+
+
+def test_what_has_no_two_pixels_alike_has_a_colour_too():
+    many = np.stack(np.meshgrid(*3 * [np.arange(0, 256, 16.0)]), axis=-1).reshape(-1, 3)
+    assert len(things.tones(many)) and np.isfinite(things.far(many, things.tones(many))).all()
+
+
+def test_a_leaf_that_lies_under_the_end_of_a_cord_does_not_take_its_place(under):
+    (_, y), row = oval(90, 3.0), row_at(90)
+    front, left = (drawn(view, cord=8.0, hang=()) for view in ("front", "left"))
+    layer = bead(flower(left, y, row, 36), y + 44, row + 24, (3, 10))
+    chain = next(q for q in things.charms(front, layer) if "sides" in q)
+    # The two long stretches of it are its parts, and the leaf is none
+    assert [np.ptp(v["box"][::2]) > 90 for v in chain["sides"]] == [True, True] and ring_of(chain, under).closed
+
+
 def test_a_stone_on_the_edge_of_a_cord_does_not_cut_it_and_keeps_no_end_of_it():
     row = row_at(0)
 
@@ -485,6 +528,41 @@ def test_a_flower_whose_edge_is_seen_in_front_is_read_apart_from_a_wide_band(und
     for paint in (chain["paint"], *chain["sides"]):
         assert share(paint, (230, 120, 90)) < 0.02 and share(paint, TONE) > 0.9
     assert share(worn["paint"], TONE) < 0.05
+
+
+@pytest.mark.parametrize(
+    ("cord", "size", "angle"),
+    [(30.0, 26, 0), (44.0, 34, 0), (20.0, 37, 0), (44.0, 38, 15), (30.0, 30, 35), (30.0, 33, 70)],
+)
+def test_a_flower_keeps_the_petals_that_do_not_leave_its_ribbon(under, cord, size, angle):
+    (x, y), row, a = oval(angle, 3.0), row_at(angle), np.radians(angle)
+    front, left = (striped(ribbon(view, cord), cord) for view in ("front", "left"))
+    front = flower(front, x, row, size, np.cos(a))
+    if angle > 20:
+        left = flower(left, y, row, size, np.sin(a))
+    worn, chain = things.charms(front, left)
+    assert (worn["kind"], chain["kind"]) == ("cushion", "chain") and ring_of(chain, under).closed
+    assert worn["at"] == [pytest.approx(x, abs=4), pytest.approx(y, abs=4) if angle > 20 else None]
+    # From petal to petal, with a little of the ribbon beside them. Nothing of them stays with the ribbon
+    box, flat = np.reshape(worn["paint"]["box"], (2, 2)), np.sin(a) if worn["view"] == "left" else np.cos(a)
+    assert np.ptp(box, axis=0) == pytest.approx((1.95 * size * flat + 3, 1.9 * size + 3), abs=6)
+    assert share(chain["paint"], (230, 120, 90)) < 0.005 and share(worn["paint"], (240, 235, 220)) < 0.03
+
+
+def test_a_flower_whose_petals_run_along_the_edge_of_a_wide_ribbon_is_no_part_of_it(under):
+    front, left = (ribbon(view, 44.0) for view in ("front", "left"))
+    worn, chain = things.charms(flower(front, 0.0, row_at(0) - 8, 39.1), left)
+    assert (worn["kind"], chain["kind"]) == ("cushion", "chain") and ring_of(chain, under).closed
+    assert np.ptp(worn["paint"]["box"][::2]) == pytest.approx(1.95 * 39.1, abs=6)
+
+
+@pytest.mark.parametrize("angle", [50, 55])
+def test_a_wide_ribbon_goes_on_behind_a_flower_that_hides_its_end(under, angle):
+    (x, y), row, a = oval(angle, 3.0), row_at(angle), np.radians(angle)
+    front = flower(ribbon("front", 40.0), x, row, 50, np.cos(a))
+    worn, chain = things.charms(front, flower(ribbon("left", 40.0), y, row, 50, np.sin(a)))
+    assert worn["at"] == [pytest.approx(x, abs=8), pytest.approx(y, abs=8)]
+    assert chain["paint"]["box"][2] < 90 and ring_of(chain, under).closed  # short in front, but a ring
 
 
 def test_a_flower_on_a_ribbon_is_read_apart_from_it(under):

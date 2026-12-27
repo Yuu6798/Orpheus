@@ -1,6 +1,6 @@
 """Reading horns, ornaments and bands from their own layers: which things there are, and how each is drawn."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from PIL import Image
@@ -21,8 +21,8 @@ DISC = np.hypot(*np.mgrid[-3:4, -3:4]) < 3.3  # what an opening with it takes aw
 @dataclass
 class Thing:
     """One thing of a layer. mask lies on the grid that starts at the corner of BOX, box is on the table. on: it is worn
-    on a cord, which goes on behind it. tips: the rows where a cord ends, left and right. parts: those of a cord that
-    something cuts in the drawing."""
+    on a cord, which goes on behind it. tips: the rows where a cord ends, left and right. reach: from where to where it
+    goes, behind what hides its ends too. parts: those of a cord that something cuts in the drawing."""
 
     thick: bool
     mask: np.ndarray
@@ -30,6 +30,7 @@ class Thing:
     area: float
     on: bool = False
     tips: tuple = ()
+    reach: tuple = ()
     parts: list = field(default_factory=list)
 
     @classmethod
@@ -117,27 +118,33 @@ def off_ribbon(p, a):
     # What shows its edge, as a flower at the side does in front, may be no thicker than the ribbon. But there the
     # ribbon gets taller at once, and not little by little as it does on a slope, and it does so at its upper edge too,
     # unlike above a pendant
-    tall, top = (np.pad(v * STEP, 24) for v in (p.mask.sum(0), p.mask.argmax(0)))
+    pad = 48
+    tall, top = (np.pad(v * STEP, pad) for v in (p.mask.sum(0), p.mask.argmax(0)))
     high, n = N.label(N.binary_closing(tall > 1.25 * thick, np.ones(7)))
     cols, rows, more = np.arange(len(tall)), np.arange(len(p.mask))[:, None] * STEP, []
     for i in range(1, n + 1):
         on = cols[high == i]
-        beside = [[on[0] - 24, on[0] - 12], [on[-1] + 12, on[-1] + 24]]
-        near = np.ravel([q for q in beside if tall[q].min() > 0 and tall[q].max() <= 1.25 * thick]).astype(int)
-        if len(on) * STEP < 8 or not len(near):
-            continue
         x = (cols - on.mean()) / len(on)
-        upper, lower = (np.polyval(np.polyfit(x[near], v[near], len(near) // 2), x) for v in (top, top + tall))
-        rises = (upper - top)[on].max() > max(0.15 * thick, 3)
-        if not rises or tall[on].max() < 1.25 * tall[near].min():
+        for gap in (12, 30):  # right beside it, and past the petals that lie on the ribbon there
+            beside = [[on[0] - gap - 12, on[0] - gap], [on[-1] + gap, on[-1] + gap + 12]]
+            near = np.ravel([q for q in beside if tall[q].min() > 0 and tall[q].max() <= 1.25 * thick]).astype(int)
+            if len(near) < (2 if gap == 12 else 4):
+                continue
+            upper, lower = (np.polyval(np.polyfit(x[near], v[near], len(near) // 2), x) for v in (top, top + tall))
+            rises = (upper - top)[on].max() > max(0.15 * thick, 3)
+            if rises and tall[on].max() >= 1.25 * tall[near].min():
+                break
+        else:
             continue
-        m = p.mask & (high == i)[24:-24]
+        if len(on) * STEP < 8:
+            continue
+        m = p.mask & (high == i)[pad:-pad]
         if not (m & worn).any():
             more.append(m)
         elif (m & worn).any(1).sum() < 0.9 * m.any(1).sum():  # only the middle of it is that thick
             worn |= m
         else:  # the ribbon does not leave its own lines
-            worn |= m & ((rows < upper[24:-24] - 1.5) | (rows > lower[24:-24] + 1.5))
+            worn |= m & ((rows < upper[pad:-pad] - 1.5) | (rows > lower[pad:-pad] + 1.5))
     if len(more) < 3:  # as many as that are pendants
         worn = np.any([worn, *more], axis=0)
     if not worn.any():
@@ -178,11 +185,54 @@ def let_go(t, p, c):
     t.become(t.mask & ~gone)
 
 
+def tones(c):
+    """The colours that make up what is painted: those that a fair share of the pixels has, and always the first."""
+    step, n = np.unique(c // 32, axis=0, return_counts=True)
+    return 32 * step[n >= min(0.03 * n.sum(), n.max())] + 16
+
+
+def far(c, tones):
+    """How far colours are from the nearest of some tones."""
+    return np.min([np.linalg.norm(c - tone, axis=-1) for tone in tones], axis=0)
+
+
+def take_back(t, p, c, cords):
+    """The other way round, on a wide ribbon: what a thing shows beside its thick middle is no thicker than the ribbon
+    and was taken for a part of it. It has a colour of the thing that the ribbon has nowhere else, and it is short.
+    cords: all of the layer. What the thing cuts off from the ribbon may be too short to tell its colours.
+    Returns whether nothing is left of p: a loose leaf of a flower, as thick as the ribbon."""
+    thick, x = thickness(p), np.arange(p.mask.shape[1]) * STEP + BOX[0]
+    away = np.any([q.mask for q in cords if thickness(q) > 0.5 * thick], axis=0)
+    away &= (x < t.box[0] - thick) | (x > t.box[2] + thick)
+    if thick < 12 or not away.any():
+        return False
+    b = tuple(slice(max(index(t.box[i] - thick, i), 0), index(t.box[i + 2] + thick, i)) for i in (1, 0))
+    c_, own, ribbon, its = c[b], p.mask[b], tones(c[away]), tones(c[t.mask])
+    name, _ = N.label(N.binary_opening(own & (far(c_, ribbon) > 40) & (far(c_, its) < 40), DISC), ONES)
+    plain = [v for v in ribbon if far(v, its) > 40]  # what the ribbon alone has, unlike the lines around both
+    gone = np.zeros_like(own)
+    for i in np.unique(name[N.binary_dilation(t.mask[b], ONES, iterations=int(4 / STEP))]):
+        m = name == i
+        if i and np.ptp(np.flatnonzero(m.any(0))) * STEP < thick:
+            gone |= N.binary_dilation(m, ONES, iterations=int(2.5 / STEP)) & own  # with the line around it
+    gone &= far(c_, plain) > 40 if plain else True
+    if gone.any():
+        back = np.zeros_like(p.mask)
+        back[b] = gone
+        t.become(t.mask | back)
+        if not (p.mask & ~back).any():
+            return True
+        p.become(p.mask & ~back)
+    return False
+
+
 def trim(p, t):
     """Takes the ragged ends off a wide ribbon: beside a thing on it that hides a part of its width."""
     thick, ragged = thickness(p), np.zeros(p.mask.shape[1], bool)
     ragged[index(t.box[0] - 3, 0) : index(t.box[2] + 3, 0)] = thick > 12
     p.become(p.mask & ~(ragged & (p.mask.sum(0) * STEP < 0.9 * thick)))
+    if thick > 12:
+        p.tips = end(p, -1), end(p, 1)
 
 
 def level(p):
@@ -220,30 +270,39 @@ def strung(found, c):
             p.become(p.mask | t.mask)
             rest = [q for q in rest if q is not t]
             continue
-        for p in cords:
-            if (p.lace or p.wide > 1.5 * p.tall) and (close & p.mask).any():
+        for p in list(cords):
+            # A short one may be the end of a wide ribbon
+            alike = any(q.lace and 0.6 < thickness(p) / thickness(q) < 1.6 for q in cords)
+            if (alike or p.wide > 1.5 * p.tall) and (close & p.mask).any():
+                if take_back(t, p, c, cords):
+                    cords = [q for q in cords if q is not p]
+                    continue
                 let_go(t, p, c)
                 trim(p, t)
 
-    def after(p):
-        """The cord that goes on where this one ends."""
-        for q in sorted(cords, key=lambda q: q.box[0]):
-            gap, step = q.box[0] - p.box[2], abs(q.tips[0] - p.tips[1])
-            behind = any(t.box[0] < p.box[2] + 12 and t.box[2] > q.box[0] - 12 for t in rest if t.thick)
-            if (p.lace or q.lace) and -6 < gap < (140 if behind else 40) and step < 0.35 * abs(gap) + 8:
-                return q
+    def misfit(p, q):
+        """How far the cord q is from going on where p ends, long ones before short ones. None if it does not."""
+        gap, step = q.box[0] - p.box[2], abs(q.tips[0] - p.tips[1])
+        behind = any(t.box[0] < p.box[2] + 12 and t.box[2] > q.box[0] - 12 for t in rest if t.thick)
+        if (p.lace or q.lace) and -6 < gap < (140 if behind else 40) and step < 0.35 * abs(gap) + 8:
+            return not (p.lace and q.lace), step + 0.1 * abs(gap)
         return None
 
-    while two := next(((p, q) for p in cords if (q := after(p)) is not None), None):
-        p, q = two
+    # The best pair first: a loose leaf of a flower is no end of the ribbon beside it
+    while pairs := [(v, p, q) for p in cords for q in cords if (v := misfit(p, q)) is not None]:
+        _, p, q = min(pairs, key=lambda v: v[0])
         cords = [r for r in cords if r is not p and r is not q]
         a, b = p.parts or [p], q.parts or [q]
         if q.box[0] - p.box[2] < 6:  # nothing is missing between them
             a, b = a[:-1], [both(a[-1], b[0]), *b[1:]]
         cords.append(both(p, q, tips=(p.tips[0], q.tips[1]), parts=a + b))
     for t in thick:
-        around_it = [p for p in cords if p.lace and p.box[0] < t.middle[0] < p.box[2]]
-        t.on = any(p.box[1] < t.box[3] and p.box[3] > t.box[1] for p in around_it)
+        for p in cords:
+            if p.lace and p.box[1] < t.box[3] and p.box[3] > t.box[1]:
+                t.on |= p.box[0] < t.middle[0] < p.box[2]
+                if t.box[0] < p.box[2] + 3 and t.box[2] > p.box[0] - 3:
+                    b = p.reach or p.box[::2]
+                    p.reach = min(b[0], t.box[0]), max(b[1], t.box[2])
     return rest + cords
 
 
@@ -276,8 +335,8 @@ def things(c, a):
 
     while two := pair():
         p, q = (found[i] for i in two)
-        mask = p.mask | q.mask
-        found[two[0]] = Thing((p if p.area >= q.area else q).thick, mask, span(mask), p.area + q.area)
+        mask, thick = p.mask | q.mask, (p if p.area >= q.area else q).thick
+        found[two[0]] = replace(p, thick=thick, mask=mask, box=span(mask), area=p.area + q.area, parts=[])
         del found[two[1]]
     return sorted(found, key=lambda q: -q.area)
 
@@ -298,14 +357,18 @@ def around(p, alike=90):
     """Whether a thing is a cord or a ribbon that goes around the head: thin for its length, with an upper edge that
     stays level. A wide one has to reach from side to side, as wide as it is for `alike` percent of that. A bow is no
     ribbon, and a hairband goes over the head."""
-    on = p.mask.any(0)
-    thick, half, most = np.percentile(p.mask.sum(0)[on], [30, 45, alike]) * STEP
-    top = np.percentile(p.mask.argmax(0)[on], [5, 95])
-    if p.wide > 180 and most < 1.2 * thick:
+    on = np.flatnonzero(p.mask.any(0))
+    tall, top = p.mask.sum(0)[on], p.mask.argmax(0)[on]
+    first, last = p.reach or p.box[::2]
+    wide = last - first
+    hidden = max(round(wide / STEP) - len(on), 0)  # columns where something lies before it: there it goes on
+    thick, half, most = np.percentile(np.r_[tall, np.full(hidden, np.median(tall))], [30, 45, alike]) * STEP
+    top = np.percentile(top, [5, 95])
+    if wide > 180 and most < 1.2 * thick:
         limit = 0.3
     else:
         limit = 0.12 if half < 1.2 * thick or not p.thick else 0
-    return thick < limit * p.wide and np.ptp(top) * STEP < 0.3 * p.wide
+    return thick < limit * wide and np.ptp(top) * STEP < 0.3 * wide
 
 
 def horns(front, side):
@@ -346,7 +409,7 @@ def charms(front, side):
             used += [v for v in there if v.middle[0] < -50 and not v.lace and match(p, [v], 0.3)]
         else:
             hangs = p.tall > 1.6 * wide  # then it may touch a chain in the other drawing
-            q = match(p, [q for q in there if p.lace or not q.lace])
+            q = match(p, [q for q in there if p.lace or not (q.lace or around(q))])
             q = q or (match(p, [q for q in there if q.wide > 2.2 * wide]) if hangs else None)
             alone += [p] if q is None and s > 0 else []
         if q is not None:
