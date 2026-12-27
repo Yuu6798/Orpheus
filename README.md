@@ -255,7 +255,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 | ツール | 作例と確認先 |
 | --- | --- |
-| [Daedalus](docs/daedalus.md) | [合成人形](docs/daedalus.md#まず合成人形を動かす)を `viewer.html` で回し、設定画と重ねて髪・顔・衣装を確認します。[レイヤー分解図から頭を作る](docs/daedalus-drawn.md#見本で試す)ときは[斜めの絵](docs/daedalus-drawn.md#斜めの絵があるとき)も使えます。 |
+| [Daedalus](docs/daedalus.md) | [合成人形](docs/daedalus.md#まず合成人形を動かす)を `viewer.html` で回し、設定画と重ねて髪・顔・衣装を確認します。[レイヤー分解図から頭を作る見本](docs/daedalus-drawn.md#見本で試す)では、「描画設定」の「息づかい」でまばたきと髪の揺れを確認できます。造形には[斜めの絵](docs/daedalus-drawn.md#斜めの絵があるとき)も使えます。 |
 | [Terpsichore](docs/terpsichore.md) | [18 拍の譜面](docs/terpsichore-dance.md#最初の-18-拍)から踊りを作り、`take/review.html` で拍ごとの姿勢を確認します。[既存の骨格への移植](docs/terpsichore.md#既存の-vrm-などの骨格を踊らせる)もできます。 |
 | [model3d](docs/model3d.md) | [静止画の寄りやパンを 3D のショット表に移す](docs/recipes/image-to-stage.md)と、時刻と画角を確認できます。Blender では[照明を付けて舞台で描く](docs/model3d/stage.md#舞台で描く)ほか、[要素別に出力](docs/model3d/passes.md#要素別に描く)できます。 |
 | [Aether](docs/aether.md#描画方式の選び方) | 人物と 3DGS・4DGS の背景を重ねます。`aether_viewer.html` で描画済みの色と深度を比較し、視点を変えるときは `cameras.json` を編集して描き直します。 |
