@@ -14,7 +14,7 @@ from daedalus.build import build
 from daedalus.cli import main
 from daedalus.contract import read, write
 from daedalus.craft.pieces import Piece, square
-from daedalus.drawn import hairs, lines, maps, solids
+from daedalus.drawn import boards, face, hairs, lines, maps, solids
 from daedalus.drawn.bust import Head
 from daedalus.drawn.combing import comb
 from daedalus.drawn.crown import beneath, cap
@@ -23,7 +23,7 @@ from daedalus.drawn.heads import FrontHead, SideHead
 from daedalus.drawn.kit import PARTS, Kit, crops
 from daedalus.drawn.mane import Beside, Choice, Places, Strip, blunt, head_of_hair
 from daedalus.drawn.mantle import Hull, Mantle, mantles, oval
-from daedalus.drawn.recipe import gaps, head, spec
+from daedalus.drawn.recipe import fits, gaps, head, spec
 from daedalus.drawn.skull import MUZZLE
 from daedalus.drawn.strands import OUT, pointed, rooted
 from daedalus.drawn.traced import sheet
@@ -342,6 +342,76 @@ def test_crops_are_cut_and_asked_for(kit, tmp_path, small):
     with pytest.raises(ValueError, match="sheet needs the name"):
         crops(small[0](lambda t: (words(t), t.pop("sheet"))), tmp_path / "none")
     assert not (tmp_path / "none").exists()
+
+
+BALD = '''"""The head without hair."""
+
+from daedalus.contract import read
+from daedalus.drawn.bust import assemble as bust
+
+
+def assemble(ctx):
+    yield from bust(ctx, read(ctx.design.file("read")))
+'''
+
+
+@pytest.fixture(scope="module")
+def rounder(kit, design):
+    """The kit with two drawings of the turned head, whose cheeks are rounder than front and side can tell."""
+    folder = design.parent / "rounder"
+    folder.mkdir()
+    table, plan = read(design / "read.json"), read(design / "spec.json")
+    at = np.array(table["skull"]["at"])
+    at[:, 4] += 0.4 * np.clip((np.array(table["skull"]["rows"]) - 290) / 40, 0, 1)
+    table["skull"]["at"] = at.tolist()
+    write(folder / "read.json", table)
+    (folder / "build.py").write_text(BALD, encoding="utf-8")
+    views = {view: plan["views"][view] for view in ("oblique", "oblique_right")}
+    worn = {name: m for name, m in plan["materials"].items() if m["group"] == "face"}
+    write(folder / "spec.json", plan | dict(files={"read": "read.json"}, materials=worn, views=views))
+    build(folder / "spec.json", design.parent / "turned")
+    data = read(kit) | {"turned": {}}
+    for view in views:
+        picture = Image.open(design.parent / "turned" / f"{view}.png")
+        picture.save(kit.parent / f"{view}.png")
+        data["turned"][view] = {"picture": f"{view}.png", "box": [0, 0, *picture.size]}
+    write(kit.parent / "turned.json", data)
+    return kit.parent / "turned.json", np.array(table["skull"]["rows"]), at[:, 4]
+
+
+def test_a_drawing_half_from_the_side_tells_how_round_the_cheek_is(rounder, tables):
+    path, rows, drawn = rounder
+    layers = Kit(path)
+    table = face.read(layers)
+    plain, now = (np.array(t["skull"]["at"])[:, 4] for t in (tables["read"], table))
+    cheek = (rows > 320) & (rows < 390)
+    assert (drawn - plain)[cheek].min() > 0.3 and (now - plain)[cheek].min() > 0.2
+    assert np.array_equal(now[rows < 280], plain[rows < 280])  # above the lower lid nothing is asked for
+    for view, side in (("oblique", 1), ("oblique_right", -1)):
+        seen = table["turned"][view]
+        near(seen["turn"], (45, 0, 0), 2.5)
+        before, after = seen["miss"]
+        assert before > 3 and after < 0.7
+        eye, far = (seen["found"][name][0] for name in ("near", "far"))
+        assert side * (eye - far) > 0  # in the drawing as it is, not turned over
+    assert "turned" not in tables["read"] and boards.turned(layers, table).width > 1000
+    assert set(fits(table)["oblique"]) == {"degrees", "fits", "miss_mm"}
+
+
+def test_a_drawing_of_something_else_says_why(rounder, tables):
+    path, *_ = rounder
+    data = read(path)
+    good = data["turned"]["oblique"]
+    for match, drawings in (
+        ("turned needs a picture", {"front": good}),
+        ("turned needs a picture", {"oblique": {"box": [0, 0, 9, 9]}}),
+        ("box of turned.oblique does not lie inside", {"oblique": good | {"box": [0, 0, 9, 9999]}}),
+        ("turned.oblique_right", {"oblique_right": good}),  # it looks the other way
+        ("turned.oblique: no face", {"oblique": good | {"box": [0, 0, 300, 300]}}),
+    ):
+        write(path.parent / "wrong.json", data | {"turned": drawings})
+        with pytest.raises(ValueError, match=match):
+            face.read(Kit(path.parent / "wrong.json").check())
 
 
 def test_a_head_that_cannot_be_read_says_why(kit):

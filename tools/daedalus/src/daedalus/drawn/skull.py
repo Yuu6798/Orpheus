@@ -126,7 +126,13 @@ class Skull:
         q = np.interp(
             GRID, [UP, 200, 300, 350, 400, DOWN], [2.0, np.median(self.p), np.median(self.p), 2.0, 1.85, 1.75]
         )
-        self.p = q
+        self.marks_of = dict(mouth=mouth, corner=corner, inner=inner, rows=rows, lips=lips)
+        self.rounded(q)
+
+    def rounded(self, power):
+        """Give every ring its power: how square its front is. What lies in the surface keeps its depth."""
+        mouth, corner, inner, rows, lips = self.marks_of.values()
+        self.p = power
         self.set = self.corners = None
         self._table()
         if lips is not None and mouth is not None:
@@ -162,7 +168,8 @@ class Skull:
         self.fine = np.column_stack([np.interp(y, GRID, c) for c in self.at.T])
         self.fine[:, :5] = gaussian_filter1d(self.fine[:, :5], 1.5, axis=0, mode="nearest")
 
-    def _get(self, row):
+    def ring(self, row):
+        """Half the width, the front, the depth of the widest place, the back, the power, the nose and its reach."""
         r = np.clip(np.asarray(row, float), 0, 518.999)
         i = r.astype(int)
         t = (r - i)[..., None]
@@ -171,7 +178,7 @@ class Skull:
     def depth(self, across, row):
         """The front of the skin. Beyond the side of the face it runs on, steeply."""
         x = np.abs(np.asarray(across, float))
-        w, f, m, _, p, out, reach = self._get(row)
+        w, f, m, _, p, out, reach = self.ring(row)
         q = np.clip(x / np.maximum(w, 1e-6), 0, 1)
         d = m + (f - m) * np.maximum(1 - q**p, 0) ** (1 / p)
         d = d + out * np.exp(-((x / reach) ** 1.7)) + 4.0 * np.maximum(x - w, 0)
@@ -204,7 +211,7 @@ class Skull:
         # More columns where the nose and the eyes are
         a = a - 16 * np.sin(np.radians(a))
         s, c = np.sin(np.radians(a))[None], np.cos(np.radians(a))[None]
-        w, f, m, b, p, out, reach = (v[:, None] for v in self._get(rows))
+        w, f, m, b, p, out, reach = (v[:, None] for v in self.ring(rows))
         n = np.where(c > 0, p, 2.0)
         x = w * np.sign(s) * np.abs(s) ** (2 / n)
         t = np.where(c > 0, f - m, b - m) * np.abs(c) ** (2 / n) + m

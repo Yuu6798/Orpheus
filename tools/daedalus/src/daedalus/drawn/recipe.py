@@ -209,6 +209,18 @@ def spec(r, h, o):
     )
 
 
+def fits(r):
+    """How the drawings of the turned head were read. miss_mm: the far cheek beside the drawn one, before and after."""
+    return {
+        view: dict(
+            degrees=round(q["turn"][0], 1),
+            fits=round(q["score"], 3),
+            miss_mm=[round(v * UNIT, 2) for v in q["miss"]],
+        )
+        for view, q in r["turned"].items()
+    }
+
+
 def gaps(table, path):
     """Where a table holds no number although one belongs there."""
     if isinstance(table, dict | list):
@@ -260,5 +272,7 @@ def head(kit, target):
             charms=[q["kind"] for q in o["charms"]],
             accepted=False,
         )
+        if "turned" in r:
+            report["turned"] = fits(r)
         write(out / "report.json", report)
     return report
