@@ -84,6 +84,7 @@ only-include = [
     "src/daedalus/drawn/strands.py",
     "src/daedalus/drawn/things.py",
     "src/daedalus/drawn/traced.py",
+    "src/daedalus/drawn/turned.py",
     "src/daedalus/drawn/views.py",
     "src/daedalus/exporters/__init__.py",
     "src/daedalus/exporters/_blender_worker.py",

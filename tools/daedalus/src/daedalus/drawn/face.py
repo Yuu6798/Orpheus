@@ -3,6 +3,7 @@
 import numpy as np
 from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, gaussian_filter1d, label
 
+from . import turned
 from .features import EyeKit, ear, mouth, mouth_corner, profile_eye
 from .heads import DOWN, UP, FrontHead, SideHead
 from .lines import F, contours, even, lab, look, plain
@@ -455,6 +456,8 @@ def read(kit):
         rows=(brow, o[:, 1].min() - 2, o[:, 1].max() + 2),
         lips=lips,
     )
+    rim = outline(f)
+    seen = turned.read(kit, f, sk, best, off, row, lips, rim["width"])
     neck = []
     p, r = f.pose(f.loop), sk.to_table(s.loop)
     for y in np.arange(sk.throat[1] + 14, DOWN + 120, 6.0):
@@ -479,9 +482,10 @@ def read(kit):
                 f, best["iris"]["centre"][1], row, lambda y: np.interp(y, sk.rows, np.array(sk.at)[:, 0]), off=off
             ),
             skins=skins(f, s, sk, et),
-            outline=outline(f),
+            outline=rim,
             nape=sk.nape,
             ear_inside=None if et is None else ear_inside(s, sk, et),
             ear_tip=[float(np.abs(p[(p[:, 1] > 200) & (p[:, 1] < 380), 0]).max())],
+            **(dict(turned=seen) if seen else {}),
         )
     )

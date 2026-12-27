@@ -158,6 +158,19 @@ def faces(kit, r):
     return row(out)
 
 
+def turned(kit, r):
+    """The drawings of the turned head with the line that was read, and the far edge of the head without and with it."""
+    out = []
+    for view, picture in kit.turned():
+        q = r["turned"][view]
+        lines = {"drawn": q["line"], "front and side": q["edges"][0], "now": q["edges"][1]}
+        lines |= {name: [at] for name, at in q["found"].items()}
+        p, room = np.vstack(list(lines.values())), 40 * q["scale"]
+        lo, hi = np.maximum(p.min(0) - room, 0), np.minimum(p.max(0) + room, picture.size)
+        out.append(overlay(picture, (*lo, *hi), lines, zoom=1000 / (hi[1] - lo[1]), rest=False))
+    return row(out) if out else None
+
+
 def worn(kit, r, o, scale=2):
     """The layers of horns and ornaments, and beside them the same painted anew from what was read."""
     out = []
@@ -185,6 +198,8 @@ def worn(kit, r, o, scale=2):
 def checks(kit, r, o, combs):
     """Yields (name, picture) for the folder `check` of a design."""
     yield "face", faces(kit, r)
+    if (picture := turned(kit, r)) is not None:
+        yield "turned", picture
     for key, comb in combs.items():
         yield f"locks_{key}", locks(comb)
     if (picture := worn(kit, r, o)) is not None:

@@ -94,18 +94,24 @@ def unread(picture: Image.Image, lines: Mapping[str, Any], near: float = 3, **dr
 
 
 def overlay(
-    picture: Image.Image, box: Sequence[float], lines: Mapping[str, Any], zoom: float = 8, step: int = 0
+    picture: Image.Image,
+    box: Sequence[float],
+    lines: Mapping[str, Any],
+    zoom: float = 8,
+    step: int = 0,
+    rest: bool = True,
 ) -> Image.Image:
     """The same enlarged box with the read lines on it: a dot on each point, and the name beside the first.
 
     The drawn lines that are still `unread` are pink. Look at them and read on, until only the short strands inside
-    the locks are left.
+    the locks are left. rest=False leaves them as they are, where only a few lines are wanted.
     """
     sheet = magnify(picture, box, zoom, step)
     size = (sheet.width - MARGIN, sheet.height - MARGIN)
     area = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
-    rest = Image.fromarray(unread(picture, lines).astype(np.uint8) * 200)
-    sheet.paste(PINK, (MARGIN, MARGIN), rest.resize(size, Image.Resampling.BILINEAR, box=area))
+    if rest:
+        missed = Image.fromarray(unread(picture, lines).astype(np.uint8) * 200)
+        sheet.paste(PINK, (MARGIN, MARGIN), missed.resize(size, Image.Resampling.BILINEAR, box=area))
     inked, font = sheet.copy(), ImageFont.load_default(12)
     pen = ImageDraw.Draw(inked)
     for k, (name, line) in enumerate(lines.items()):
