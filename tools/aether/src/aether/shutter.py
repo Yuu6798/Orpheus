@@ -11,7 +11,7 @@ from .raster import Camera
 
 @dataclass(frozen=True)
 class Exposure:
-    angle: float
+    lens: dict
     current: Camera
     before: Camera
     after: Camera
@@ -20,7 +20,15 @@ class Exposure:
 
     def blur(self, cloud, start, end):
         return apply_motion_blur(
-            cloud, start, end, self.current, self.before, self.after, self.angle, self.after.T - self.before.T
+            cloud,
+            start,
+            end,
+            self.current,
+            self.before,
+            self.after,
+            self.lens["shutter_angle_deg"],
+            self.after.T - self.before.T,
+            lens=self.lens,
         )
 
     def character(self, cloud, static, track):
@@ -57,7 +65,7 @@ def exposure(data, shots, index, source, stage):
     # No point correspondence across births/deaths. Camera motion is still well-defined.
     if start.shape != stage.mu.shape or end.shape != stage.mu.shape:
         start = end = stage.mu
-    return Exposure(angle, current, before, after, start, end)
+    return Exposure(data["lens"], current, before, after, start, end)
 
 
 def stage_cloud(stage, camera, shutter):

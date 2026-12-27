@@ -185,7 +185,7 @@ def test_reuse_a_slice_from_a_moved_freeze(character, tmp_path):
     assert [row["T"] for row in contract.read(new / "frames.json")["frames"]] == [2]
 
 
-@pytest.mark.parametrize("change", ["pose", "acting", "camera", "stage"])
+@pytest.mark.parametrize("change", ["pose", "acting", "camera", "zoom", "shift", "stage"])
 def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path, change):
     old, new, whole = [tmp_path / n for n in ("old", "reuse", "whole")]
     data = contract.read(character)
@@ -208,9 +208,15 @@ def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path,
         weights = np.zeros((4, 2))
         weights[1, 1] = 0.9
         np.savez(tmp_path / "take/acting.npz", morph_track=weights)
-    elif change == "camera":
+    elif change in ("camera", "zoom", "shift"):
         shots = contract.read(cameras)
-        shots["frames"][1]["matrix"][0][3] += 0.04
+        edit = shots["frames"][1]
+        if change == "zoom":
+            edit["focal_px"] *= 1.5
+        elif change == "shift":
+            edit["principal_px"][0] += 4
+        else:
+            edit["matrix"][0][3] += 0.04
         contract.write(cameras, shots)
     else:
         stage = tmp_path / "bg.npz"
@@ -227,3 +233,7 @@ def test_shutter_rebuilds_neighbours_when_one_frame_changes(character, tmp_path,
     before, after = [contract.read(p / "render.json")["samples"] for p in (old, new)]
     changed = [a["T"] for a, b in zip(before, after, strict=True) if a["input_sha256"] != b["input_sha256"]]
     assert changed == [1, 2, 3]
+    if change in ("zoom", "shift"):
+        # T=1 and T=3 keep their own camera. Only the exposure can change these pixels.
+        for i in (0, 2):
+            assert before[i]["sha256"] != after[i]["sha256"]

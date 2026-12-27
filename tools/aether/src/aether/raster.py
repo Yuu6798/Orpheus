@@ -142,7 +142,11 @@ def coc(camera, z, lens):
     return 0.5 * camera.focal * diameter * np.abs(z - camera.focus) / (z * camera.focus)
 
 
-def _clip_at_eye(valid, local, covariance, camera, lens, limit):
+def _tile_limit(camera):
+    return ((np.asarray(camera.size) + TILE - 1) // TILE) * TILE
+
+
+def clip_at_eye(valid, local, covariance, camera, lens):
     """Reject off-axis splats whose 4σ bounding sphere reaches Z=0, before division.
 
     For regular splats the projected EWA can legitimately extend past a 3D sphere.
@@ -163,14 +167,14 @@ def _clip_at_eye(valid, local, covariance, camera, lens, limit):
     blur = np.sqrt(0.3) * depth / camera.focal
     if "aperture_f" in lens:
         blur = np.hypot(blur, 0.5 * _aperture(camera, lens) * (depth - camera.focus) / camera.focus)
-    for sign, edge in ((-1, camera.principal), (1, limit - camera.principal)):
+    for sign, edge in ((-1, camera.principal), (1, _tile_limit(camera) - camera.principal)):
         slope = edge / camera.focal
         distance = sign * xy - slope * depth
         extent = SUPPORT * np.hypot(sigma * np.hypot(1, slope), blur)
         valid[near] &= ~np.any(crosses & (distance > extent), axis=1)
 
 
-def _footprint(local, cov, opacity, camera, lens):
+def _project_geometry(local, cov, camera):
     z = local[:, 2]
     xy = local[:, :2] / z[:, None]
     uv = xy * camera.focal + camera.principal
@@ -181,6 +185,26 @@ def _footprint(local, cov, opacity, camera, lens):
     # All rays share the same basis. Rotate their rows with a single matrix multiplication.
     world_jac = (jac.reshape(-1, 3) @ camera.basis.T).reshape(-1, 2, 3)
     cov = world_jac @ cov @ world_jac.transpose(0, 2, 1)
+    return uv, cov
+
+
+def shutter_gain(local, cov, pixels, camera, lens):
+    """Area ratio for a rank-one covariance update, before normal lens processing."""
+    _, projected = _project_geometry(local, cov, camera)
+    # With an aperture, _footprint already pays for the pixel filter and CoC.
+    # Without one the original footprint includes the uncompensated pixel filter.
+    pad = 0.0 if "aperture_f" in lens else 0.3
+    xx, yy = projected[:, 0, 0] + pad, projected[:, 1, 1] + pad
+    xy = projected[:, 0, 1]
+    dx, dy = pixels.T
+    det = np.maximum(0, xx * yy - xy**2)
+    extra = np.maximum(0, (yy * dx**2 + xx * dy**2 - 2 * xy * dx * dy) / 12)
+    return np.sqrt(np.divide(det, det + extra, out=np.ones_like(det), where=extra > 0))
+
+
+def _footprint(local, cov, opacity, camera, lens):
+    z = local[:, 2]
+    uv, cov = _project_geometry(local, cov, camera)
     xx, yy = cov[:, 0, 0], cov[:, 1, 1]
     det = xx * yy - cov[:, 0, 1] ** 2
     blur = coc(camera, z, lens) ** 2 + 0.3
@@ -201,7 +225,7 @@ def project(cloud, camera, lens, *, return_order=False, stats=None):
     """Clip per view before dividing by Z. Sort only visible footprints, preserving input order at ties."""
     n = len(cloud.mu)
     near = lens.get("near_clip_m", 0)
-    limit = ((np.asarray(camera.size) + TILE - 1) // TILE) * TILE
+    limit = _tile_limit(camera)
     centers = np.empty((n, 2))
     depths = np.empty(n)
     covariance = np.empty((n, 2, 2))
@@ -219,7 +243,7 @@ def project(cloud, camera, lens, *, return_order=False, stats=None):
             count = int(np.count_nonzero((local[:, 2] > 0) & (cloud.opacity[section] > 0)))
             in_front += count
             near_clipped += count - int(np.count_nonzero(valid))
-        _clip_at_eye(valid, local, cloud.cov[section], camera, lens, limit)
+        clip_at_eye(valid, local, cloud.cov[section], camera, lens)
         if not valid.any():
             continue
         if not valid.all():

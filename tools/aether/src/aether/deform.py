@@ -8,7 +8,7 @@ from .bake import STATIC
 from .contract import keys, load_npz, number, read
 from .lighting import unit
 from .materials import base_rgb, validate_ink, validate_matcaps
-from .raster import Gaussians
+from .raster import Gaussians, clip_at_eye, shutter_gain
 from .skin import LEVELS, array, validate_skin
 
 
@@ -181,21 +181,49 @@ def positions_only(data, transforms, weights=None):
     return mu
 
 
-def apply_motion_blur(cloud, prev_mu, next_mu, camera, prev_cam, next_cam, shutter_angle_deg, step_frames):
-    """Integrate linear motion relative to the camera. A uniform segment adds d dᵀ / 12."""
+def _shutter_motion(previous, following, camera, prev_cam, next_cam, depth, scale):
+    # Project each sample with its own intrinsics. The difference includes zoom, lens shift
+    # and perspective, even when the camera and the subject both move along the optical axis.
+    start = previous[:, :2] / previous[:, 2:] * prev_cam.focal
+    end = following[:, :2] / following[:, 2:] * next_cam.focal
+    pixels = (end - start + (next_cam.principal - prev_cam.principal)) * scale
+    # Lift the image displacement to the current constant-depth plane. Its projection
+    # is exactly the same displacement, with no spurious change of sorting depth.
+    metres = (pixels * (depth / camera.focal)[:, None]) @ camera.basis[:, :2].T
+    return pixels, metres
+
+
+def apply_motion_blur(
+    cloud, prev_mu, next_mu, camera, prev_cam, next_cam, shutter_angle_deg, step_frames, *, lens=None
+):
+    """Integrate a uniform line segment in the current view while conserving its projected mass."""
     if not shutter_angle_deg or not step_frames:
         return cloud
     scale = shutter_angle_deg / 360.0 / step_frames
+    lens = lens or {}
     cov = cloud.cov.astype(float, copy=True)
+    opacity = cloud.opacity.astype(float, copy=True)
     for start in range(0, len(cov), 16384):
         s = slice(start, start + 16384)
         before = (prev_mu[s] - prev_cam.position) @ prev_cam.basis
         after = (next_mu[s] - next_cam.position) @ next_cam.basis
-        delta = ((after - before) * scale) @ camera.basis.T
+        local = (cloud.mu[s] - camera.position) @ camera.basis
+        # A segment passing through the eye has no finite screen-space displacement.
+        # Keep the original point for clipping and avoid extrapolating across that pole.
+        valid = (before[:, 2] > 0) & (after[:, 2] > 0) & (local[:, 2] > 0)
+        # A long streak is not physical support. Keep off-axis walls clipped at the eye.
+        clip_at_eye(valid, local, cloud.cov[s], camera, lens)
+        if not valid.any():
+            continue
+        if not valid.all():
+            before, after, local = before[valid], after[valid], local[valid]
+            s = start + np.flatnonzero(valid)
+        pixels, delta = _shutter_motion(before, after, camera, prev_cam, next_cam, local[:, 2], scale)
+        opacity[s] *= shutter_gain(local, cloud.cov[s], pixels, camera, lens)
         cov[s] += (delta[:, :, None] * delta[:, None, :]) / 12
-    if not np.isfinite(cov).all():
-        raise ValueError("non-finite shutter covariance")
-    return replace(cloud, cov=cov)
+    if not np.isfinite(cov).all() or not np.isfinite(opacity).all():
+        raise ValueError("non-finite shutter footprint")
+    return replace(cloud, cov=cov, opacity=opacity)
 
 
 def _lbs_normals(data, transforms, mask):

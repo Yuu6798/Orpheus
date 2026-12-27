@@ -60,6 +60,21 @@ def test_indoor_near_plane_side_splats_do_not_blackout_screen():
     assert dep[0, 0] == 0
 
 
+def test_shutter_cannot_bring_back_an_offscreen_splat_crossing_the_eye():
+    # A wall near the eye may have a huge projected speed while remaining outside the frustum.
+    camera = _cam()
+    wall = np.array([[2.0, 1.0, -0.01]])
+    cloud = Gaussians(wall, np.eye(3)[None] * 0.0025, np.zeros((1, 3)), np.ones(1))
+    lens = {"aperture_f": 2}
+    moving = apply_motion_blur(cloud, wall, wall + [0, 0, 0.009], camera, camera, camera, 180, 1, lens=lens)
+    for scene in (cloud, moving):
+        *_, stats = project_with_stats(scene, camera, lens)
+        assert stats["frustum_culled"] == 1
+        rgb, depth = rasterize(scene, camera, lens=lens, background_rgb=(1, 1, 1))
+        assert np.all(rgb == 255)
+        assert not depth.any()
+
+
 def test_tiling_subdivision_is_bit_identical(monkeypatch):
     c = _cam((40, 32))
     n = 150
@@ -93,6 +108,59 @@ def test_analytic_motion_blur_stretches_covariance_along_velocity():
 
     same = apply_motion_blur(cloud, mu0, mu1, c0, c0, c1, 0.0, 1)
     np.testing.assert_array_equal(same.cov, cloud.cov)
+
+
+@pytest.mark.parametrize(
+    "lens", [{}, {"aperture_f": 1.4}, {"aperture_f": 4.0, "near_clip_m": 0.25, "near_fade_m": 3.0}]
+)
+def test_shutter_preserves_projected_mass_with_and_without_lens_filter(lens):
+    cam = _cam()
+    # An off-axis anisotropic splat exercises the cross term in the projected area.
+    mu = np.array([[0.3, -0.1, -2.0], [0.0, 0.0, -3.0]])
+    cov = np.array([[[0.003, 0.001, 0], [0.001, 0.002, 0], [0, 0, 0.0004]], np.eye(3) * 0.001])
+    cloud = Gaussians(mu, cov, np.full((2, 3), 4.0), np.array([0.17, 0.5]))
+    end = mu + [[0.25, 0.15, 0.6], [0, 0, 0]]
+    moving = apply_motion_blur(cloud, mu, end, cam, cam, cam, 270, 1, lens=lens)
+    _, _, before, colors, peaks = raster.project(cloud, cam, lens)
+    _, _, after, blurred_colors, blurred_peaks = raster.project(moving, cam, lens)
+
+    def mass(shapes, opacity):
+        return opacity * np.sqrt(np.linalg.det(shapes))
+
+    assert blurred_peaks[0] < peaks[0]
+    np.testing.assert_allclose(mass(after, blurred_peaks), mass(before, peaks), rtol=1e-12)
+    np.testing.assert_array_equal(after[1], before[1])
+    np.testing.assert_array_equal(colors, blurred_colors)
+    np.testing.assert_array_equal(cloud.opacity, [0.17, 0.5])
+
+
+@pytest.mark.parametrize("focal,shift", [(140, [0, 0]), (80, [2, -6]), (140, [2, -6])])
+def test_shutter_follows_zoom_and_principal_point(focal, shift):
+    cam = _cam()
+    end = replace(cam, T=2, focal=focal, principal=cam.principal + shift)
+    p = np.array([[0.3, 0.15, -3.0]])
+    cloud = Gaussians(p, np.eye(3)[None] * 0.001, np.ones((1, 3)), np.array([0.6]))
+    moving = apply_motion_blur(cloud, p, p, cam, cam, end, 180, 1)
+    uv, _, base, _, _ = raster.project(cloud, cam, {})
+    next_uv = raster.project(cloud, end, {})[0]
+    center, _, shape, _, _ = raster.project(moving, cam, {})
+    delta = (next_uv[0] - uv[0]) * 0.5
+    np.testing.assert_array_equal(center, uv)
+    np.testing.assert_allclose(shape[0], base[0] + np.outer(delta, delta) / 12, atol=1e-12)
+
+
+def test_shutter_leaves_compensated_dolly_zoom_stationary_and_avoids_eye_crossing():
+    cam = _cam()
+    # Double both object distance and focal length; neither projected coordinate moves.
+    end = replace(cam, T=2, focal=cam.focal * 2, position=np.array([0.0, 0.0, 3.0]))
+    p = np.array([[0.3, 0.1, -3.0], [0.2, 0.0, -2.0], [0.0, 0.0, -1.0]])
+    last = p.copy()
+    last[1:, 2] = [3, 5]
+    cloud = Gaussians(p, np.tile(np.eye(3) * 0.001, (3, 1, 1)), np.ones((3, 3)), np.ones(3))
+    with np.errstate(all="raise"):
+        moving = apply_motion_blur(cloud, p, last, cam, cam, end, 360, 1)
+    np.testing.assert_array_equal(moving.cov, cloud.cov)
+    np.testing.assert_array_equal(moving.opacity, cloud.opacity)
 
 
 def test_ink_lines_and_highlight_rolloff(character, tmp_path):
