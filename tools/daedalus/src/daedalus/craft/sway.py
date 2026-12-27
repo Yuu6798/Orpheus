@@ -24,7 +24,7 @@ from dataclasses import astuple, dataclass
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial.transform import Rotation
 
 from ..rig import quaternion as Q
@@ -147,6 +147,39 @@ class Relief:
         return (p[:, 1] - at(self.depth)) * out * k, n * k[:, None]
 
 
+class Field:
+    """How far points are from the skin of a body, all around it: a shape for `Sway.face`, like `Relief`.
+
+    A bar is as thick as the body was where a chain lay at rest. That does for a leg. A lock that slides from the
+    temple to the cheek needs the real shape of the head.
+
+    solid      a function of drawing points, below 0 inside the body
+    low, high  two corners of the room in which the chains move, (across, back, row)
+    """
+
+    def __init__(self, frame, solid, low, high, step=6.0):
+        self.frame, self.low, self.step = frame, np.asarray(low, float), step
+        axes = [np.arange(a, b + step, step) for a, b in zip(low, high, strict=True)]
+        inside = solid(np.stack(np.meshgrid(*axes, indexing="ij"), -1)) < 0
+        if not inside.any():
+            raise ValueError("the body lies outside the room between low and high")
+        o, *ends = frame.metres(np.vstack([np.zeros(3), np.eye(3)]))
+        pixel = np.linalg.norm(ends[0] - o)
+        self.ways = (np.array(ends) - o) / pixel  # where every axis of the drawing points in the room
+        # Counted from node to node, and the skin runs halfway between the last one inside and the first one outside
+        far = np.where(inside, 0.5 - distance_transform_edt(inside), distance_transform_edt(~inside) - 0.5)
+        self.far = gaussian_filter(far, 1.0) * step * pixel
+        self.slope = np.gradient(self.far)
+
+    def gap(self, p):
+        """How far points lie outside, and the outward directions."""
+        x, forward, row = self.frame.coords.from_xyz(p)
+        at = ((self.frame.drawing(np.stack([x, -forward, row], axis=-1)) - self.low) / self.step).T
+        far, *n = (map_coordinates(q, at, order=1, mode="nearest") for q in (self.far, *self.slope))
+        n = np.stack(n, axis=-1) @ self.ways
+        return far, n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
 def relief(points, across, rows, back=False, beside=0.0, reach=0.75, soft=0.8, rounds=3000):
     """Depths of the outermost points of the trunk over a grid of the sheet: (rows, columns), drawing pixels.
 
@@ -198,6 +231,10 @@ class Sway:
         self.bars, self.faces, self.hair, self.cloth = [], [], [], []
         self.sheets = 0
         self._at = {}
+
+    def __bool__(self):
+        """Whether anything hangs."""
+        return bool(self.bones)
 
     # ---- Declare
 
@@ -321,7 +358,8 @@ class Sway:
         )
 
     def face(self, name, shape, bands):
-        """The front or the back of the trunk, a `Relief`, for hair that lies on it.
+        """The skin of a part of the body: a `Relief` of the front or the back of the trunk for hair that lies on it,
+        or a `Field` all around the head.
 
         Between two bars there is a crease in which a tip gets caught. bands = [(bone, top row, bottom row), ...]
         says which bone carries which rows, with None for an open end.

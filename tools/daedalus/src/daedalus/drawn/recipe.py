@@ -15,6 +15,7 @@ from ..craft.pieces import Frame, quads
 from . import boards, bust, face, hairs, mane, things
 from .chains import Ring, Strand, chain
 from .crown import beneath
+from .flow import Bald, Flow
 from .kit import Kit
 from .mantle import mantles, temple
 from .solids import bring_out, gear, lay_on, placed
@@ -26,7 +27,8 @@ SCALE = 1.75  # pixels per unit in the pictures of a take
 MARGIN = 14
 BUILD = '''"""The head that `daedalus head` read from the layers.
 
-To add something of your own, yield it after the parts of `head`: a `Piece` through `Frame(ctx.coords).part`.
+To add something of your own, yield it after the parts of `head`: a `Piece` through `Frame(ctx.coords).part`. If it
+swings, give it a chain, `ctx.chains.chain(...)`. Your own table of faces, `ctx.expressions(cast)`, goes before `head`.
 """
 
 from daedalus.drawn.recipe import assemble as head
@@ -40,8 +42,14 @@ def assemble(ctx):
 def assemble(ctx):
     """Yields the bald head, the hair, and what is worn. ctx: see `daedalus.build.Assembly`."""
     r, h, o = (read(ctx.design.file(key)) for key in FILES)
-    yield from bust.assemble(ctx, r)
     sheet, skull = Frame(ctx.coords), bust.Head(r["skull"])
+    lobes = []  # where the ears end
+    for part in bust.assemble(ctx, r):
+        if part.part_id.startswith("ear."):
+            across, forward, row = ctx.coords.from_xyz(part.vertices)
+            low = row > row.max() - 6
+            lobes.append(np.array([across[low].mean(), -forward[low].mean(), row.max()]))
+        yield part
     eye = r["eyes"][r["use"]]["iris"]["centre"][1]
     locks, (under, below), _ = mane.head_of_hair(h, skull, eye, density=2.4, worn=o["charms"])
     picture, groups = mane.finish(locks, [q[1:] for q in h["palette"]])
@@ -51,13 +59,17 @@ def assemble(ctx):
     skin = dense(skin.reshape(-1, 3), quads(*skin.shape[:2], ring=True), 2.0)
     hair = [dense(p.points, p.faces, 2.0) for p in groups.values()]
     under = beneath(under, hair, skin)
-    for group, piece in groups.items():
-        yield sheet.part(piece, group, "hair")
-    yield sheet.part(under, "under", "under")
-
     near, far, _ = mantles(h["body"], skull, eye, temple(h))
     ring, half, middle = bust.neck(r, skull)
     deep = 0.5 * np.ptp(ring[..., 1], axis=1)
+
+    # Hair swings on through the end of the loop that a head without a motion plays
+    loop = "motion" not in ctx.spec and ctx.spec.get("pose") != "tour"
+    sway = ctx.sway(sheet, laps=2 if loop else 1) if ctx.chains is None else ctx.chains
+    flow = Flow(sheet, sway, np.vstack(hair), Bald(skull, ring))
+    for group, piece in groups.items():
+        yield sheet.part(piece, group, "hair", shares=flow.shares(piece.points))
+    yield sheet.part(under, "under", "under", shares=flow.shares(under.points))
 
     def before(across, row):
         """How far in front the hair lies."""
@@ -122,7 +134,12 @@ def assemble(ctx):
         if material not in done:
             ctx.picture(material, picture.astype(np.float32))
             done.add(material)
-        yield sheet.part(piece, name, material)
+        follows = None  # the head
+        if name.startswith("cushion"):
+            follows = flow.worn(name, piece.points, lobes)
+        elif name.startswith("chain"):
+            follows = flow.shares(piece.points)
+        yield sheet.part(piece, name, material, shares=follows)
 
 
 def code(rgb):

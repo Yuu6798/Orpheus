@@ -13,14 +13,14 @@ uv run --no-sync daedalus verify ../../projects/doll/take --spec ../../projects/
 uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/doll/take ../../projects/doll/again
 ```
 
-`take/viewer.html` を WebGL2 対応のブラウザーで開きます。ネット接続は要りません。ドラッグで回転、ホイールで拡大、スペースで再生・停止、数字の 1〜8 で表示モードを選べます。「息づかい」で立ち姿が息をし、「自動回転」で 12 秒に 1 周します。設定画の濃さを変えると基本姿勢の正射影に戻ります。影や線、法線補正、揺れを切り替えて原因を切り分けてください。
+`take/viewer.html` を WebGL2 対応のブラウザーで開きます。ネット接続は要りません。ドラッグで回転、ホイールで拡大、スペースで再生・停止、数字の 1〜8 で表示モードを選べます。「息づかい」で立ち姿が息をし、「自動回転」で 12 秒に 1 周します。設定画の濃さを変えると基本姿勢の正射影に戻ります。絵は、設定画の枠の外も、窓の端まで描きます。重ねる設定画と、保存する PNG は、枠のままです。影や線、法線補正、揺れを切り替えて原因を切り分けてください。
 
 - `demo` は合成設定画と目・まつ毛などの層マスクも生成します。`--detailed` で高精細塗膜、透かし模様、顔の起伏、自由曲線の髪、左右の斜めカメラを加えます。
 - ソース一式には小さな [設計書](examples/spec.json) と [組立コード](examples/build.py) もあります。`uv run --no-sync daedalus build examples/spec.json ../../projects/mini` で外部素材なしに組み立てられます。この例は紙の照合を省いています。
 - 髪・目・布・飾りを描き込んだ見本は [設計書](examples/craft_spec.json) と [組立コード](examples/craft_build.py) です。`uv run --no-sync daedalus build examples/craft_spec.json ../../projects/craft-doll` で 40 秒ほどかかります。使っている部品は [作り方の部品](#作り方の部品craft) にあります。
 - 表情 8 つと母音 5 つ、まばたきを付けた粗い頭は [設計書](examples/face_spec.json) と [組立コード](examples/face_build.py) です。`uv run --no-sync daedalus build examples/face_spec.json ../../projects/face-doll` で 10 秒ほどかかります。ビューアーの「表情」の欄で切り替わり、`uv run --no-sync python -m daedalus.craft.stills ../../projects/face-doll ../../projects/face-doll.png` で全部の顔が 1 枚に並びます。
 - 髪と袖と裾を揺らして歩く人形は [設計書](examples/move_spec.json) と [組立コード](examples/move_build.py) です。`uv run --no-sync daedalus build examples/move_spec.json ../../projects/move-doll` で 30 秒ほどかかります。補助の骨を全部付け、光がついて回るビューアーで開きます。
-- 設定画をレイヤーに分けた絵から頭を読む見本は [架空のキャラの絵](examples/layers.py) です。`uv run --no-sync python examples/layers.py ../../projects/toy`、`uv run --no-sync daedalus head ../../projects/toy/kit.json ../../projects/toy-design`、`uv run --no-sync daedalus build ../../projects/toy-design/spec.json ../../projects/toy-take` の順で、合わせて 90 秒ほどかかります。
+- 設定画をレイヤーに分けた絵から頭を読む見本は [架空のキャラの絵](examples/layers.py) です。`uv run --no-sync python examples/layers.py ../../projects/toy`、`uv run --no-sync daedalus head ../../projects/toy/kit.json ../../projects/toy-design`、`uv run --no-sync daedalus build ../../projects/toy-design/spec.json ../../projects/toy-take` の順で、合わせて 2 分ほどかかります。できた頭は、まばたきをし、髪が揺れます。
 - 実際のキャラの素材と設計、生成物は Orpheus の Git 管理外の `projects/` に置きます。`take/source` と `freeze` は入力一式を含みます。単一 HTML にも設定画の比較枠、モデル、塗膜と動きが入ります。
 
 ## コマンド
@@ -32,7 +32,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `demo DIR [--detailed]` | 合成入力と `DIR/take` を作り、照合して検査する |
 | `build SPEC DIR` | 入力を保存し、設計書の指定に従って `DIR` に組み立てる |
 | `crops KIT DIR` | 設定画から正面・横顔・目を切り出し、レイヤー分解の依頼文（`image-job/0.1`）を `DIR` に書く。送信はしない |
-| `head KIT DIR` | レイヤーに分けた絵から頭を読み、設計書・表・確認用の絵を `DIR` に書く。続けて `build DIR/spec.json` で組む（[手引き](../../docs/daedalus-drawn.md)） |
+| `head KIT DIR` | レイヤーに分けた絵から頭を読み、設計書・表・確認用の絵を `DIR` に書く。続けて `build DIR/spec.json` で、まばたきと髪の揺れまで付いた頭を組む（[手引き](../../docs/daedalus-drawn.md)） |
 | `measure TAKE DIR [--model3d PATH]` | 設定画と重ねて `*_over.png` と `notes.json` を作る |
 | `verify TAKE [--spec SPEC]` | 設計コードを実行せず、保存した入力、エンジン、環境、成果物と形・骨・重ね着を検査する。凍結先のフォルダーも指定できる。`--spec` は元ファイルも照合する |
 | `replay SPEC REF DIR [--model3d PATH]` | 新しい場所に組み直し、マニフェストを含む全ファイルを比較する |
