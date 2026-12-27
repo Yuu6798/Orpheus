@@ -8,11 +8,10 @@ from typing import Any
 
 import numpy as np
 
+from . import films
 from .contract import MANIFEST, Design, destination, digest, engine, environment, hashes, read, write
 from .coords import Coords
-from .craft.gait import walking
 from .craft.sway import Sway
-from .craft.tries import tour
 from .exporters.glb import export
 from .exporters.model3d import surface_plan
 from .exporters.terpsichore import export_bind
@@ -28,9 +27,7 @@ from .look.outline import rim_tube
 from .look.paint import atlas, painted
 from .measure import review
 from .parts import waistband
-from .physics.motion import rate
-from .physics.pose import contacts, playback
-from .physics.swing import apply
+from .physics.pose import contacts
 from .render import render
 from .rig.bind import bind, layer_report
 from .rig.skeleton import humanoid
@@ -219,43 +216,31 @@ def construct(design, folder):
     skeleton = assembly.skeleton
     bind(mesh, parts, coords, skeleton, config)
     soles = export_bind(folder, skeleton, mesh)
-    motion, air, way, marks = spec.get("motion"), 0.0, None, []
-    if isinstance(motion, dict) and "gait" in motion:
-        if unknown := set(motion) - {"gait", "fps"}:
-            raise ValueError(f"motion with a gait takes only gait and fps, not {sorted(unknown)}")
-        fps, source = rate(motion.get("fps", [30, 1])), "gait"
-        take = walking(skeleton, mesh, motion["gait"], fps)
-        base, air, way = take.matrices, take.air, take.way
-        write(folder / "gait.json", dict(take.report, accepted=False))
-    elif motion is None and spec.get("pose") == "tour":
-        fps, source = (30, 1), "tour"
-        base, marks = tour(skeleton, fps=fps)
-    else:
-        base, fps, source = playback(skeleton, design)
+    film = films.main(design, skeleton, mesh)
+    others = list(films.others(design, skeleton, mesh))
+    if film.report:
+        write(folder / "gait.json", dict(film.report, accepted=False))
     checks = config.get("surface_checks", [])
     if not isinstance(checks, list):
         raise ValueError("rig.surface_checks must be a list")
     for check in checks:
-        surface_plan(check, mesh["part_names"], len(base))
-    played = dict(source=source, fps=fps, frames=len(base), soles=soles, accepted=False)
-    write(folder / "playback.json", played | (dict(marks=marks) if marks else {}))
-    transforms, drivers, points = apply(skeleton, base, fps, coords, config)
+        surface_plan(check, mesh["part_names"], len(film.base))
+    played = dict(source=film.source, fps=film.fps, frames=len(film.base), soles=soles, accepted=False)
+    write(folder / "playback.json", played | (dict(marks=film.marks) if film.marks else {}))
+    transforms, points, report = film.swing(skeleton, coords, config, assembly.chains)
     write(folder / "contact.json", dict(accepted=False, feet=contacts(skeleton, mesh, transforms)))
-    if drivers:
-        write(folder / "swing.json", drivers)
+    if film.drivers:
+        write(folder / "swing.json", film.drivers)
         np.savez(folder / "swing.npz", **{f"chain_{i}": p for i, p in enumerate(points)})
-    swayed = None
-    if assembly.chains:
-        swayed, report = assembly.chains.run(skeleton, base, fps, air, way)
-        transforms[:, -swayed.shape[1] :] = swayed
+    if report:
         write(folder / "sway.json", dict(report, accepted=False))
     layers = layer_report(mesh, config.get("layer_checks", []), transforms)
     write(folder / "layers.json", layers)
     write(folder / "skeleton.json", skeleton.record())
-    np.savez(folder / "poses.npz", matrices=transforms, fps=np.array(fps))
+    np.savez(folder / "poses.npz", matrices=transforms, fps=np.array(film.fps))
     save_obj(folder / "model.obj", mesh)
     np.savez(folder / "model.npz", **mesh)
-    export(folder, mesh, skeleton, spec.get("vrm"), transforms if "motion" in spec else None, fps)
+    export(folder, mesh, skeleton, spec.get("vrm"), transforms if "motion" in spec else None, film.fps)
     views = coords.cameras(spec)
     for view, frame in views.items():
         image = render(mesh, paint, coords, view, frame["size"], frame["origin"], frame.get("scale", 1))
@@ -272,7 +257,13 @@ def construct(design, folder):
         image.save(folder / f"clay_{view}.png")
     write(folder / "normals.json", dict(views=audit, accepted=False))
     review(design, folder, folder)
-    write_viewer(folder, design, mesh, skeleton, base, fps[0] / fps[1], views, drivers, swayed)
+    for other in others:
+        films.beside(other, skeleton, coords, config, assembly.chains)
+    if others:
+        shown = [dict(label=f.label, source=f.source, fps=f.fps, frames=len(f.base)) for f in others]
+        write(folder / "motions.json", dict(motions=shown, accepted=False))
+    breath = films.breath(skeleton, coords, config, assembly.chains)
+    write_viewer(folder, design, mesh, skeleton, views, [film, *others], breath)
     return dict(parts=len(parts), vertices=len(mesh["vertices"]), triangles=len(mesh["faces"]))
 
 

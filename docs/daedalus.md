@@ -13,7 +13,7 @@ uv run --no-sync --project tools/daedalus daedalus verify projects/doll/take --s
 uv run --no-sync --project tools/daedalus daedalus replay projects/doll/spec.json projects/doll/take projects/doll/replayed
 ```
 
-1. `projects/doll/take/viewer.html` を WebGL2 対応のブラウザーで開きます。通信は要りません。正面・横顔・斜めから、目の位置と前髪の隙間、肩や袖の重なりを見ます。
+1. `projects/doll/take/viewer.html` を WebGL2 対応のブラウザーで開きます。通信は要りません。正面・横顔・斜めから、目の位置と前髪の隙間、肩や袖の重なりを見ます。「自動回転」を入れると、手を離したまま一周を見られます。
 2. 設定画の濃さを上げると正射影の基本姿勢に戻ります。色、影、線幅、法線、ウェイト、形の順に表示を切り替えます。再生中の肩ではヤコビアン法線の有無も比べます。
 3. `*_over.png` と `notes.json` の上位の行を開きます。断面や毛束を 1 か所直し、`build projects/doll/spec.json projects/doll/v2` で新しい版を作ります。前の版と同じ角度で見比べてください。
 
