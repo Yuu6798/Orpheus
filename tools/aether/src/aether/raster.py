@@ -1,6 +1,6 @@
 """CPU EWA splatting. Model3d cameras are camera-to-world, looking along local -Z."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -84,15 +84,44 @@ def cameras(path, *, fallback_fps=30):
 
 
 @dataclass(frozen=True)
+class MoteGuard:
+    """A soft screen-space mask for a range of foreground light particles."""
+
+    start: int
+    stop: int
+    center: np.ndarray
+    depth: float
+    radius_px: float
+    fade_px: float
+    fade_m: float
+    strength: float
+
+    def mask(self, pixels):
+        radius = self.radius_px + self.fade_px
+        if np.any(np.abs(pixels[0] - self.center) > radius + TILE):
+            return None
+        distance = np.linalg.norm(pixels - self.center, axis=1)
+        t = np.clip((radius - distance) / self.fade_px, 0, 1)
+        return self.strength * t * t * (3 - 2 * t)
+
+
+@dataclass(frozen=True)
 class Gaussians:
     mu: np.ndarray
     cov: np.ndarray
     rgb: np.ndarray
     opacity: np.ndarray
+    guards: tuple[MoteGuard, ...] = ()
 
     @classmethod
     def join(cls, *groups):
-        return cls(*(np.concatenate([getattr(g, key) for g in groups]) for key in ("mu", "cov", "rgb", "opacity")))
+        offset, guards = 0, []
+        for group in groups:
+            for guard in group.guards:
+                guards.append(replace(guard, start=offset + guard.start, stop=offset + guard.stop))
+            offset += len(group.mu)
+        arrays = [np.concatenate([getattr(g, key) for g in groups]) for key in ("mu", "cov", "rgb", "opacity")]
+        return cls(*arrays, guards=tuple(guards))
 
 
 def coc(camera, z, lens):
@@ -136,7 +165,7 @@ def _footprint(local, cov, opacity, camera, lens):
     return uv, cov, opacity
 
 
-def project(cloud, camera, lens):
+def project(cloud, camera, lens, *, return_order=False):
     """Clip per view before dividing by Z. Sort only visible footprints, preserving input order at ties."""
     n = len(cloud.mu)
     near = lens.get("near_clip_m", 0)
@@ -166,7 +195,8 @@ def project(cloud, camera, lens):
         covariance[section], alpha[section] = cov, opacity
     ids = np.flatnonzero(visible)
     order = ids[np.argsort(depths[ids], kind="stable")]
-    return centers[order], depths[order], covariance[order], cloud.rgb[order], alpha[order]
+    projected = centers[order], depths[order], covariance[order], cloud.rgb[order], alpha[order]
+    return (*projected, order) if return_order else projected
 
 
 def _tile_batch(samples, x0, y0, width, counts, nx):
@@ -248,7 +278,18 @@ def _unresolved(color, depth, transmission, peak, remaining):
     return np.flatnonzero((depth == 0) | (low != high).any(axis=1))
 
 
-def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None):
+def _protect(alpha, batch, order, z, active, masks):
+    source = order[batch]
+    for guard, mask in masks:
+        rows = (source >= guard.start) & (source < guard.stop) & (z[batch] < guard.depth)
+        if rows.any():
+            # Attenuate coverage before computing transmittance, including the
+            # defocused wings of off-axis motes. Leave every other layer intact.
+            t = np.minimum(1, (guard.depth - z[batch[rows]]) / guard.fade_m)
+            alpha[rows] *= 1 - (t * t * (3 - 2 * t))[:, None] * mask[active]
+
+
+def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None, order=None, masks=()):
     """Front-to-back transmittance, including threshold crossings at a batch boundary."""
     color = np.zeros((len(xy), 3))
     depth = np.zeros(len(xy))
@@ -257,6 +298,8 @@ def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None):
     for start in range(0, len(ids), BATCH):
         batch = ids[start : start + BATCH]
         alpha = _alpha(xy[active], uv[batch], inverse[batch], opacity[batch])
+        if masks:
+            _protect(alpha, batch, order, z, active, masks)
         trans = np.empty((len(batch) + 1, alpha.shape[1]))
         trans[0] = transmission[active]
         np.subtract(1, alpha, out=trans[1:])
@@ -291,7 +334,9 @@ def rasterize(
     """RGB8 and near-white Z16. Uncovered pixels have the far code (zero)."""
     width, height = camera.size
     near, far = depth_range_m
-    uv, z, cov, rgb, alpha = project(cloud, camera, lens or {})
+    uv, z, cov, rgb, alpha, order = project(cloud, camera, lens or {}, return_order=True)
+    if not cloud.guards:
+        order = None
     xx, xy, yy = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 1]
     inverse = np.column_stack((yy, -2 * xy, xx)) / (xx * yy - xy**2)[:, None]
     frame = np.zeros((height, width, 4 if transparent else 3), dtype=np.uint8)
@@ -306,7 +351,8 @@ def rasterize(
     for x, y, ids in _tiles(uv, cov, camera.size):
         h, w = min(TILE, height - y), min(TILE, width - x)
         pixels = tile[:h, :w].reshape(-1, 2) + [x, y]
-        color, hit, trans = _composite(ids, pixels, uv, inverse, alpha, rgb, z, tau_occ, peak)
+        masks = [(g, m) for g in cloud.guards if (m := g.mask(pixels)) is not None]
+        color, hit, trans = _composite(ids, pixels, uv, inverse, alpha, rgb, z, tau_occ, peak, order, masks)
         if transparent:
             coverage = 1 - trans
             straight = np.divide(color, coverage[:, None], out=np.zeros_like(color), where=coverage[:, None] > 0)

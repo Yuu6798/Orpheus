@@ -108,6 +108,7 @@ def validate(data):
             "depth_range_m",
             "tau_occ",
             "light_probe_radius_m",
+            "character_light",
             "lens",
             "background_rgb",
             "take",
@@ -130,6 +131,12 @@ def validate(data):
         raise ValueError("lens.near_fade_m requires lens.near_clip_m")
     for key, value in lens.items():
         number(value, f"lens.{key}", positive=True)
+    light = data.get("character_light", {})
+    keys(light, ("rim_gain", "forward_gain", "highlight_knee"), "character_light")
+    for key, value in light.items():
+        level = number(value, f"character_light.{key}", lower=0)
+        if key == "highlight_knee" and level >= 1:
+            raise ValueError("character_light.highlight_knee must be below 1")
     for field in ("take", "cameras", "morph_weights", "splats_static"):
         if field in data:
             relative(data[field])

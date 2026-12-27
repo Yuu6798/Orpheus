@@ -42,6 +42,9 @@ uv run --no-sync --project tools/aether aether stage projects/aether-demo/spec.j
 `dance.json` に `depth_occlusion` を指定すると、両方の深度があるコマで人物の見える割合が距離差に応じて変わります。
 デモの `passes.json` と `dance.json` が設定例です。
 
+カメラ直前の床や壁が画面全体を覆うときは、設計書の `lens` に `"near_clip_m": 0.3, "near_fade_m": 0.1` などを加えます。
+この例では各コマで 30 cm より近い粒子を除き、40 cm で元の不透明度に戻します。深度を記録する `depth_range_m` は変わりません。人物や霧にも効くため、実際の画角で距離を調整します。
+
 ## 人物の粒子を作る
 
 ```sh
@@ -52,6 +55,9 @@ uv run --no-sync --project tools/aether aether bake projects/aether-demo/spec.js
 上の例で新しく作った粒子を使うには、同じ場所に設計書を複製し、`splats_static` を `rebake/splats_static.npz` に変えます。
 デモの元の設計書は `bake/splats_static.npz` を参照します。この項目を省くと描画時に粒子を作ります。
 
+試写では `bake.preview` に `{"part_prefixes": ["hair_back."], "density_scale": 0.25}` などを指定し、別の出力先にベイクできます。
+部位名の先頭が一致する面のうち、開いた境界辺を持つ面とフェザーは元の密度を保ちます。試写用の粒子を使うと `render.json` に `preview: true` が残ります。
+
 ## 同じ空間で描画する
 
 ```sh
@@ -60,6 +66,10 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 
 `frames_beauty` に仕上げ用の RGB 連番、`frames_depth` に遮蔽深度、`aether_viewer.html` に両者の比較画面ができます。
 `finish.json` は描画先のフォルダーで使います。仕上げの動画は検証対象の外へ書き出してください。
+
+顔の手前だけ光粒を抑えるには、`fields` の `bokeh_motes` に `"face_guard": {"part": "head", "radius_m": 0.135, "fade_m": 0.07}` などを設定します。
+部位名は実際の素材に合わせます。変形後の部位の重心を追う円の中で、手前の光粒の不透明度を下げるため、深度も変わる場合があります。
+人物側のハイライトは設計書直下の `"character_light": {"highlight_knee": 0.85}` で圧縮できます。背景と光粒の明るさは保たれます。
 
 ## 出力を照合する
 

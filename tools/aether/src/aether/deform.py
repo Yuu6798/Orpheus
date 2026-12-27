@@ -195,7 +195,17 @@ def deform(data, transforms, weights=None):
     return Surface(mu, d_u, d_v, normal, cov, int(np.count_nonzero(collapsed)))
 
 
-def illuminate(data, surface, camera, light):
+def _roll_off(color, knee):
+    """Compress only lit character highlights. Scaling all channels together preserves their ratios."""
+    peak = color.max(axis=1)
+    high = peak > knee
+    excess = peak[high] - knee
+    shoulder = 1 - knee
+    mapped = knee + shoulder * (excess / (excess + shoulder))
+    color[high] *= (mapped / peak[high])[:, None]
+
+
+def illuminate(data, surface, camera, light, settings=None):
     """Tint with the SH probe, and add light travelling from behind the dancer towards the lens."""
     view = unit(camera.position - surface.mu)
     source = np.array(light["backlight_direction"])
@@ -206,5 +216,9 @@ def illuminate(data, surface, camera, light):
     gain = np.array(tint["shadow"]) + shade[:, None] * (np.array(tint["light"]) - tint["shadow"])
     rim = (1 - facing) ** 2 * np.clip(0.55 + 0.45 * (surface.normal @ source), 0, 1)
     forward = np.clip(-(view @ source), 0, 1) ** 6 * (data["feather"] > 0)
-    color = base_rgb(data, surface.normal, camera) * gain + (0.6 * rim + 0.45 * forward)[:, None] * back
+    settings = settings or {}
+    scatter = (0.6 * settings.get("rim_gain", 1)) * rim + (0.45 * settings.get("forward_gain", 1)) * forward
+    color = base_rgb(data, surface.normal, camera) * gain + scatter[:, None] * back
+    if "highlight_knee" in settings:
+        _roll_off(color, settings["highlight_knee"])
     return Gaussians(surface.mu, surface.cov, color, data["opacity"])

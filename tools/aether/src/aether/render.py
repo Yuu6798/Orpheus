@@ -17,8 +17,10 @@ def _scene(data, static, track, camera, shots, stage):
     """Keep the deformed surface and its derivatives out of the rasterizer's working set."""
     light = probe(stage, camera, data.get("light_probe_radius_m", 3))
     surface = deform(static, *track.at(camera.T))
-    char = illuminate(static, surface, camera, light)
-    effects = [field(config, camera, shots) for config in data.get("fields", [])]
+    char = illuminate(static, surface, camera, light, data.get("character_light"))
+    effects = [
+        field(config, camera, shots, static=static, positions=surface.mu) for config in data.get("fields", [])
+    ]
     return Gaussians.join(char, *effects, stage.cloud(camera)), surface.collapsed
 
 
