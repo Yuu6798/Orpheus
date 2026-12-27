@@ -112,6 +112,7 @@ only-include = [
     "src/daedalus/parts/__init__.py",
     "src/daedalus/parts/waistband.py",
     "src/daedalus/physics/__init__.py",
+    "src/daedalus/physics/lookahead.py",
     "src/daedalus/physics/motion.py",
     "src/daedalus/physics/pose.py",
     "src/daedalus/physics/swing.py",
