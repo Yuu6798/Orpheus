@@ -475,6 +475,19 @@ def test_drawn_lines_that_nobody_has_read_stay_pink():
     assert len(pink) > 300 and 116 <= pink[:, 0].min() and pink[:, 0].max() <= 124
 
 
+def test_lines_that_begin_together_keep_their_names_readable():
+    sheet = Image.new("RGB", (200, 120), "#e8dcd0")
+    down, away = [(20, 20), (20, 60), (20, 100)], [(20, 20), (80, 60), (140, 100)]
+
+    def drawn(**lines):
+        return np.asarray(reading.overlay(sheet, (0, 0, 200, 120), lines, zoom=4, rest=False)).astype(int)
+
+    alone, both = drawn(first=down), drawn(first=down, second=away)
+    name = (alone != drawn(**{" ": down})).any(-1)
+    assert name.sum() > 100 and np.array_equal(both[name], alone[name])
+    assert (both != drawn(**{"first": down, " ": away})).any(-1).sum() > 100  # the second has its name too
+
+
 @pytest.mark.parametrize("view", ["front", "back", "left", "right"])
 def test_views_drawn_at_another_size_meet_in_the_tables_and_in_the_camera(view):
     head = Frame(C, 1 / 5, origin=(0, 12, 100), at=(0, 2, 20))
