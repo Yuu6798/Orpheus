@@ -7,10 +7,15 @@
      "words": {"hair": "teal bob hair", "bangs": "the bangs and the long side locks before the ears", ...},
      "layers": {"front": {"back": "front/1.png", "head": "front/2.png", "bangs": "front/3.png"},
                 "left": {"hair": "left/1.png", "head": "left/2.png"},
-                "eyes": {"white": "eyes/1.png", "iris": "eyes/2.png", "lash": "eyes/3.png", "brow": "eyes/4.png"}}}
+                "eyes": {"white": "eyes/1.png", "iris": "eyes/2.png", "lash": "eyes/3.png", "brow": "eyes/4.png"}},
+     "turned": {"oblique": {"picture": "sheet.png", "box": [1210, 40, 1620, 500]}}}
 
 A crop is the middle and the width of a part of the sheet, in its pixels. Every layer of one view has the size of the
 whole crop and is transparent where it shows nothing. All paths are relative to the folder of `kit.json`.
+
+`turned` can be left out. It names drawings of the same head turned half to the side, as they are, without layers:
+`oblique` looks to the left of the picture, `oblique_right` to the right. The box (left, top, right, bottom) holds the
+head and little else. They tell how round the cheek is between the front and the side.
 """
 
 import functools
@@ -71,6 +76,7 @@ EYES = (
 # prompt, shape of the canvas, number of the first layer after hair and head
 REQUESTS = {"front": (FRONT, (4, 3), 4), "left": (LEFT, (1, 1), 3), "eyes": (EYES, (21, 9), 0)}
 WORDS = ("hair", "short", "eyes", "bare", "bangs")
+TURNED = ("oblique", "oblique_right")
 
 
 class Kit:
@@ -89,6 +95,16 @@ class Kit:
         for view, parts in self.layers.items():
             if view not in PARTS or not isinstance(parts, dict) or set(parts) - set(PARTS[view]):
                 raise ValueError(f"layers of {view!r}: the views and their parts are {PARTS}")
+        self._turned = self.data.get("turned", {})
+        if not isinstance(self._turned, dict) or not all(
+            view in TURNED
+            and isinstance(q, dict)
+            and "picture" in q
+            and not set(q) - {"picture", "box"}
+            and numbers(q.get("box", [0, 0, 1, 1]), 4)
+            for view, q in self._turned.items()
+        ):
+            raise ValueError(f"turned needs a picture, and a box of four numbers around the head, for {TURNED}")
         self._open = functools.lru_cache(None)(self._read)
 
     def _read(self, view, part):
@@ -105,8 +121,19 @@ class Kit:
             raise ValueError(f"the kit has no layer {view}.{part}")
         return picture
 
+    def turned(self):
+        """The drawings of the turned head (RGB, on white), cut to their boxes: (view, picture)."""
+        for view, q in self._turned.items():
+            with Image.open(self.path.parent / relative(q["picture"])) as image:
+                sheet = Image.new("RGB", image.size, "white")
+                sheet.paste(image.convert("RGB"), mask=image.convert("RGBA").getchannel("A"))
+            left, top, right, bottom = (round(v) for v in q.get("box", (0, 0, *sheet.size)))
+            if not (0 <= left < right <= sheet.width and 0 <= top < bottom <= sheet.height):
+                raise ValueError(f"the box of turned.{view} does not lie inside its picture of {sheet.size}")
+            yield view, sheet.crop((left, top, right, bottom))
+
     def check(self):
-        """Stop when a layer is missing, empty, opaque, or of another size than the others of its view."""
+        """Stop when a layer is missing, empty, opaque, or of another size than the others, or a drawing is not there."""
         missing = [f"{view}.{part}" for view, part in NEED if part not in self.layers.get(view, {})]
         if missing:
             raise ValueError("the kit lacks layers: " + ", ".join(missing))
@@ -120,6 +147,7 @@ class Kit:
                     raise ValueError(f"layer {view}.{part} is empty")
                 if alpha.min() > 127:
                     raise ValueError(f"layer {view}.{part} is opaque everywhere: it needs a transparent background")
+        dict(self.turned())
         return self
 
 
