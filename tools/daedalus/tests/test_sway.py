@@ -10,7 +10,7 @@ from scipy.spatial.transform import Rotation
 from daedalus.coords import Coords
 from daedalus.craft import sway as W
 from daedalus.craft.pieces import Frame
-from daedalus.craft.sway import Feel, Relief, Sway, fade, relief
+from daedalus.craft.sway import Feel, Field, Relief, Sway, fade, relief
 from daedalus.craft.weights import Rig
 from daedalus.rig import quaternion as Q
 from daedalus.rig.skeleton import frames, humanoid
@@ -429,6 +429,53 @@ def test_the_front_of_the_trunk_carries_hair():
         return 1000 * float(-front.gap(p[:, 2:].reshape(-1, 3))[0].min())
 
     assert deepest(()) > 15 and deepest("front") < 4
+
+
+def test_a_field_knows_the_body_all_around_it():
+    middle, half = np.array([5.0, -10.0, 220.0]), np.array([30.0, 40.0, 50.0])
+
+    def egg(p):
+        return (((p - middle) / half) ** 2).sum(-1) - 1
+
+    frame = Frame(C)
+    field = Field(frame, egg, (-60, -80, 140), (70, 60, 300), step=3.0)
+    ways = np.array([[1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], float)
+    skin = middle + ways * half
+    for off, by in ((-8, 2), (0, 1.6), (12, 1.6)):  # half a step, and a little for what is smoothed away
+        gap, way = field.gap(frame.metres(skin + off * ways))
+        assert np.allclose(gap / C.px_to_m, off, atol=by)
+        outward = frame.metres(skin + ways) - frame.metres(skin)
+        assert (np.einsum("ij,ij->i", way, outward / np.linalg.norm(outward, axis=1, keepdims=True)) > 0.98).all()
+    assert field.gap(frame.metres([[900.0, 0, 220]]))[0][0] > 0  # far away it is outside too
+    with pytest.raises(ValueError, match="outside the room"):
+        Field(frame, egg, (200, 200, 200), (260, 260, 260))
+
+
+def test_a_lock_slides_around_the_head_and_not_into_it():
+    """The head is narrow at the temple and wide at the cheek. A bar only knows how thick it is where the lock hangs."""
+    bones = humanoid(C, {})
+    head = joint(bones, "Head")
+
+    def deepest(avoid):
+        def solid(p):
+            x, y, row = np.moveaxis(p - head, -1, 0)
+            half = 20 + 8 * np.clip((row + 40) / 30, 0, 1)
+            return np.where(np.abs(row + 20) < 45, (x / half) ** 2 + (y / 30) ** 2 - 1, 9.0)
+
+        sway = Sway(Frame(C))
+        nodes = line(head + (23, -8, -45), head + (31, -10, 15), 4)
+        sway.chain("lock", nodes, "Head", W.LONG_HAIR, gap=1.0, avoid=avoid)
+        field = Field(Frame(C), solid, head - (60, 60, 80), head + (60, 60, 60), step=2.0)
+        sway.face("head", field, [("Head", None, None)])
+        full = sway.grow(bones)
+        base = clip(full, 2.0, Head="y-40")
+        out, _ = sway.run(full, base, (60, 1))
+        i = full.index("Head")
+        p = np.einsum("tji,tnj->tni", base[:, i, :3, :3], tips(sway, out) - base[:, i, None, :3, 3])
+        return 1000 * float(-field.gap(p.reshape(-1, 3))[0].min())
+
+    free, kept = deepest(()), deepest("head")
+    assert free > 10 and kept < 1.5, (free, kept)
 
 
 def test_chains_become_bones_and_mistakes_are_named():

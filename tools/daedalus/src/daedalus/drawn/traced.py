@@ -32,10 +32,14 @@ def lash_line(opening, lower=False):
     return t[np.r_[True, np.diff(np.maximum.accumulate(t[:, 0])) > 1e-6]]
 
 
+def cover(loops, box, step):
+    """The grid that `sheet` cuts its triangles from."""
+    return gaussian_filter(field(loops, box, step), 0.6)
+
+
 def sheet(loops, box, step=0.6, level=0.5):
     """A triangulation of outlined regions: points (n,2), triangles, distance of every point from the edge."""
-    a = field(loops, box, step)
-    a = gaussian_filter(a, 0.6)
+    a = cover(loops, box, step)
     h, w = a.shape
     inside = a >= level
     far = distance_transform_edt(inside) * step
