@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -23,7 +24,8 @@ def parser():
     add("demo", "target", "合成素材を作り、描画・検証・再生成を試す")
     add("bake", "spec target", "人物の塗膜と変形情報を粒子に移す")
     add("stage", "spec target", "背景と遮蔽深度、照明のキーを書き出す")
-    add("render", "spec target", "背景・人物・効果を同じ空間で描く")
+    render = add("render", "spec target", "背景・人物・効果を同じ空間で描く")
+    render.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="同じ入力のコマを前回の描画から写す")
     add("verify", "ref", "出力または凍結先を照合する").add_argument(
         "--spec", type=Path, help="元の入力とも照合する"
     )
@@ -32,11 +34,11 @@ def parser():
     return cli
 
 
-def produce(command, design, folder):
+def produce(command, design, folder, *, previous=None):
     if command == "render":
         from .render import render
 
-        return render(design, folder)
+        return render(design, folder, previous=previous)
     if command == "bake":
         from .bake import bake
 
@@ -56,7 +58,12 @@ def dispatch(command, **options):
 
         return demo(produce=produce, **options)
     if command in contract.COMMANDS:
-        return contract.build(command, produce=produce, **options)
+        make = produce
+        if command == "render" and (ref := options.pop("reuse", None)) is not None:
+            from .reuse import Previous
+
+            make = partial(produce, previous=Previous(ref, options["target"]))
+        return contract.build(command, produce=make, **options)
     if command == "verify":
         return contract.verify(**options)
     if command == "replay":

@@ -72,6 +72,16 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 部位名は実際の素材に合わせます。変形後の部位の重心を追う円の中で、手前の光粒の不透明度を下げるため、深度も変わる場合があります。
 人物側のハイライトは設計書直下の `"character_light": {"highlight_knee": 0.85}` で圧縮できます。背景と光粒の明るさは保たれます。
 
+### 姿勢などを直したコマだけ描き直す
+
+```sh
+uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.json projects/aether-edited --reuse projects/aether-render
+```
+
+前回の出力を作ったあと、元の設計書や姿勢を編集して実行します。前回の出力内にある `source` は残しておきます。出力先には別の空のフォルダーを指定します。
+
+同じ実装と環境で検証できた `render` の出力またはその凍結先を使います。`render.json` の各コマの `input_sha256` が一致すると、カラーと深度を一緒に写します。人物の粒子、姿勢、表情、カメラ、背景、光学・照明と効果の設定が判定に入ります。`ribbon_trail` がある場合は軌跡のためにカメラ全体を照合します。写した数は実行結果の `reused` に出ます。指定しても作品の出力や再生成の手順は変わりません。
+
 ## 出力を照合する
 
 ```sh

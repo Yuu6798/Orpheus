@@ -226,7 +226,7 @@ ITEMS: list[dict[str, Any]] = [
             aliases=["背景の深度オクルージョン"], tags=["16bit深度", "3DGS PLY", "動く背景", "パターン2"],
             outputs=["room", "room_depth", "stage_light.json", "stage_passes.json", "manifest.json"]),
     _aether("render", "背景・人物・効果を同じ空間で 4DGS 描画し、仕上げ用の連番と色・深度の比較画面を作ります。",
-            aliases=["ガウシアンスプラッティング", "単一空間4DGS描画"], tags=["Aether 描画", "光学ボケ", "パターン3"],
+            aliases=["ガウシアンスプラッティング", "単一空間4DGS描画"], tags=["Aether 描画", "光学ボケ", "パターン3", "コマの再利用", "--reuse"],
             outputs=["frames_beauty", "frames_depth", "frames.json", "finish.json", "render.json", "aether_viewer.html", "manifest.json"]),
     _aether("verify", "出力か凍結先のファイル・実装・環境を照合します。--spec で元の設計書と入力も確かめます。"),
     _aether("replay", "別のフォルダーに粒子や描画を再生成し、元の出力と全ファイルをバイト単位で照合します。",

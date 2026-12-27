@@ -44,7 +44,7 @@ Pop-Location
 | --- | --- |
 | `aether stage SPEC DIR` | 背景の RGB、16 bit 遮蔽深度、照明と要素表を出力 |
 | `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
-| `aether render SPEC DIR` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
+| `aether render SPEC DIR [--reuse PREVIOUS]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
 | `aether replay SPEC DIR NEW` | DIR と同じ工程を NEW で再実行し、マニフェストも含む全ファイルを比較 |
 | `aether freeze SPEC DIR BUNDLE` | 再生成が一致したときだけ、実装・依存ロック・入力・出力をまとめて保存 |
@@ -126,6 +126,8 @@ NPZ の版を記す場合はスカラー文字列 `schema_version="aether-stage/
 
 同じ設計書を複数工程に渡せます。次の例では `take/`、`cameras.json`、`stage.npz` を設計書と同じフォルダーに置きます。
 このフォルダーで `aether bake spec.json bake` を実行し、続いて `aether render spec.json render` を実行します。
+
+姿勢を直したあとに `aether render spec.json next --reuse render` とすると、検証済みの前回の結果から入力が同じコマのカラーと深度を写します。前回の出力は変更せず、新しい出力先を用意してください。コマごとの入力の SHA-256 は `render.json` の `samples[].input_sha256` に、写した数は実行時だけ `reused` に出ます。`ribbon_trail` を使うときはカメラ表全体を比較します。
 `splats_static` を省いた場合は、render の中で同じベイクを行います。ベイク設定や塗膜を変えたら、再ベイクした先を指定します。
 
 ```json
