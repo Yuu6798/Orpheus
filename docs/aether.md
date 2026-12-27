@@ -1,0 +1,91 @@
+# Aether で背景と人物を描く
+
+## 描画方式の選び方
+
+| 作りたいもの | 使う命令 | 次の工程 |
+| --- | --- | --- |
+| 人物を別に描き、手前にある背景の物体で人物を隠す（パターン2） | `aether stage` で背景と遮蔽深度を作る | 人物の色と深度を加えて `mv dance passes` |
+| 背景・人物・光や霧を同じ空間で描く（パターン3） | `aether bake` で人物を粒子に変え、`aether render` で一緒に描く | 連番と `finish.json` を `mv dance finish` に渡す |
+
+ソース一式と uv 0.13.5 以上が必要です。Aether は専用の Python 3.13 環境で CPU を使います。
+以下の例はリポジトリ直下で実行し、デモの素材を使います。出力には新規か空のフォルダーを指定します。
+自分の素材を使うときは [設計書と各入力の仕様](../tools/aether/README.md)を参照してください。
+`aether-spec/0.1` のパスは設計書と同じフォルダーを起点に `/` で区切ります。
+
+## 合成素材で両方式を試す
+
+```sh
+uv sync --locked --project tools/aether
+uv run --no-sync --project tools/aether aether demo projects/aether-demo
+```
+
+`projects/aether-demo/render/aether_viewer.html` を開き、左右の仕切りを動かして色と深度を比較します。
+光球が人物の前後を通る 16 コマです。視点を変えるときは `cameras.json` を編集して描き直します。
+`demo.json` の `checks` には背景、人物の粒子化、単一空間の描画を検証し、再生成した結果が残ります。
+
+本体の環境も用意済みなら、次の 2 行で両方式を動画にできます。
+`--directory` で各設計書の置き場所から `mv` を起動し、照合対象の外へ書き出します。
+
+```sh
+uv run --no-sync --directory projects/aether-demo mv dance passes dance.json --out ../aether-passes
+uv run --no-sync --directory projects/aether-demo/render mv dance finish finish.json --out ../../aether-finish
+```
+
+## 背景と遮蔽深度を書き出す
+
+```sh
+uv run --no-sync --project tools/aether aether stage projects/aether-demo/spec.json projects/aether-stage
+```
+
+`room` は背景の色、`room_depth` は手前が白の 16bit PNG、`stage_light.json` は照明の候補です。
+`stage_passes.json` の背景要素に人物の `char` と `char_depth` を加え、カメラ・コマ番号・`depth_range_m` を揃えます。
+`dance.json` に `depth_occlusion` を指定すると、両方の深度があるコマで人物の見える割合が距離差に応じて変わります。
+デモの `passes.json` と `dance.json` が設定例です。
+
+## 人物の粒子を作る
+
+```sh
+uv run --no-sync --project tools/aether aether bake projects/aether-demo/spec.json projects/aether-demo/rebake
+```
+
+`take/model.npz` と `materials.json`、塗膜から `splats_static.npz` を作ります。
+上の例で新しく作った粒子を使うには、同じ場所に設計書を複製し、`splats_static` を `rebake/splats_static.npz` に変えます。
+デモの元の設計書は `bake/splats_static.npz` を参照します。この項目を省くと描画時に粒子を作ります。
+
+## 同じ空間で描画する
+
+```sh
+uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.json projects/aether-render
+```
+
+`frames_beauty` に仕上げ用の RGB 連番、`frames_depth` に遮蔽深度、`aether_viewer.html` に両者の比較画面ができます。
+`finish.json` は描画先のフォルダーで使います。仕上げの動画は検証対象の外へ書き出してください。
+
+## 出力を照合する
+
+```sh
+uv run --no-sync --project tools/aether aether verify projects/aether-demo/render --spec projects/aether-demo/spec.json
+```
+
+`manifest.json` のある工程の出力か、`freeze.json` のある凍結先を指定します。
+`--spec` を付けると元の設計書と入力も照合します。検査結果は標準出力の JSON で確認します。
+作品の採否は人が決めます。マニフェストとレポートの `accepted` は常に `false` です。
+
+## 別の場所に再生成する
+
+```sh
+uv run --no-sync --project tools/aether aether replay projects/aether-demo/spec.json projects/aether-demo/render projects/aether-replay
+```
+
+元の出力と同じ工程を実行し、マニフェストを含む全ファイルをバイト単位で比較します。
+同じ実装と環境で照合してください。終了コードは成功で 0、再生成の差異で 1、入力・検証エラーで 2 です。
+
+## 入力と結果を凍結する
+
+```sh
+uv run --no-sync --project tools/aether aether freeze projects/aether-demo/spec.json projects/aether-demo/render projects/aether-frozen
+```
+
+再生成が一致したときだけ、`take` に結果と入力の控え、`src/aether` に実装を保存します。
+依存パッケージは `uv.lock` から復元します。凍結先を移したら、そのフォルダーで `uv sync --locked --no-dev`、
+`uv run --no-sync aether verify .` の順に実行します。

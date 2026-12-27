@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from orpheus_catalog import capability_catalog, catalog_tools, resources
+from orpheus_catalog import capability_catalog, catalog_tools, docs_reader, resources
 from orpheus_catalog._capability_catalog_impl import _argument, _walk_parser
 from orpheus_catalog.capability_validation import validate_catalog
 
@@ -42,6 +42,9 @@ def _parser(source, monkeypatch):
     if "terpsichore" in source:
         monkeypatch.syspath_prepend(str(ROOT / "tools/terpsichore/src"))
         module = importlib.import_module("terpsichore.cli")
+    elif source.startswith("tools/aether/"):
+        monkeypatch.syspath_prepend(str(ROOT / "tools/aether/src"))
+        module = importlib.import_module("aether.cli")
     elif source.startswith("tools/preview/"):
         module = importlib.import_module("tools.preview.__main__")
     else:
@@ -188,11 +191,36 @@ def test_gpu_commands_declared_offline_neither_connect_nor_start_a_program(monke
         assert argv[0] in offline and cli.main(argv) == 0
 
 
+def test_aether_is_discoverable_without_loading_its_python_environment(monkeypatch):
+    monkeypatch.setitem(sys.modules, "aether", None)
+    monkeypatch.setitem(sys.modules, "aether.cli", None)
+    index = capability_catalog.build_catalog(runtime=False)
+    commands = ("demo", "bake", "stage", "render", "verify", "replay", "freeze")
+    assert index["components"]["aether"]["commands"] == len(commands)
+    for command in commands:
+        item = capability_catalog.get_item(index, f"aether.{command}")
+        hit = capability_catalog.search_catalog(index, f"aether {command}", limit=1)["results"][0]
+        assert hit["item"]["id"] == item["id"]
+        argv = ["uv", "run", "--no-sync", "--project", "tools/aether", "aether", command]
+        assert item["entrypoint"] == {"argv": argv, "docs": "docs/aether.md"}
+        assert item["maturity"] == "experimental"
+        assert item["requires"]["tools"] == ["separate-python"]
+        assert all(item["requires"][key]["mode"] == "never" for key in ("network", "external_process"))
+        section, = docs_reader.excerpt_for_item(item)["sections"]
+        assert " ".join(argv) in section["text"]
+    assert capability_catalog.get_item(index, "aether.verify")["inputs"] == ["ref"]
+    stage = capability_catalog.search_catalog(index, "深度オクルージョン", limit=1)["results"][0]["item"]
+    assert stage["id"] == "aether.stage" and "room_depth" in stage["outputs"]
+    assert capability_catalog.search_catalog(index, "mv dance passes", limit=1)["results"][0]["item"]["id"] == "mv.dance.passes"
+
+
 def test_source_only_entries_are_not_offered_by_a_wheel(monkeypatch):
     monkeypatch.setattr(resources, "SOURCE_TREE", False)
     components, items = catalog_tools.capabilities()
     ids = {item["id"] for item in items}
-    assert {"orpheus.search", "app.start"} <= ids and not any(id.startswith(("script.", "tool.", "terpsichore.")) for id in ids)
+    assert {"orpheus.search", "app.start"} <= ids
+    assert not any(id.startswith(("script.", "tool.", "terpsichore.", "aether.")) for id in ids)
+    assert components["aether"]["state"] == "missing" and components["aether"]["commands"] == 0
     assert components["script"]["state"] == "missing" and components["orpheus"]["state"] == "available"
 
 
