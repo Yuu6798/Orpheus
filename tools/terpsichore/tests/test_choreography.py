@@ -138,14 +138,24 @@ def steps_taken(dance, monkeypatch, failed):
     return calls, dance.solve()[1]
 
 
-def test_hands_that_touch_are_placed_again_before_the_rest_is_mended(build, monkeypatch):
+@pytest.mark.parametrize(
+    "failed,kept,asked",
+    [
+        ([[7, 8], [8, 9], [7], []], 3, [(1, [6, 7]), (1, [6, 7], "anew"), (3, [6])]),
+        # Small steps helped once: from the new place they are tried again, although the rough stage did not help.
+        ([[7, 8], [8], [7, 8], []], 3, [(1, [6, 7]), (2, [7], "anew"), (2, [7])]),
+        # Nothing helped: the same small steps are not taken twice.
+        ([[7, 8], [8, 9], [7, 9]], 0, [(1, [6, 7]), (1, [6, 7], "anew")]),
+    ],
+)  # fmt: skip
+def test_hands_that_touch_are_placed_again_before_the_rest_is_mended(build, monkeypatch, failed, kept, asked):
     dance = rehearse(short(), cast(Body(), build), FPS)
     dance.arms[1].touch[20:26] = 1.0
-    calls, report = steps_taken(dance, monkeypatch, [None, [7, 8], [8, 9], [7], []])
+    calls, report = steps_taken(dance, monkeypatch, [None, *failed])
     near = calls[2][1]  # the frames around the touch: a third of a second more on both sides
     assert near == list(range(min(near), max(near) + 1)) and 9 <= min(near) <= 11 and 34 <= max(near) <= 36
-    assert calls == ["brief", "whole", (0, near), (1, [6, 7]), (1, [6, 7], "anew"), (3, [6])]
-    assert not report["support"]["failed_frames"]
+    assert calls == ["brief", "whole", (0, near), *asked]
+    assert report["support"]["failed_frames"] == failed[kept]
 
 
 def test_only_the_stretch_that_fails_is_solved_again(solved, monkeypatch):

@@ -217,6 +217,7 @@ class Dance:
         """
         frames = np.array(report["support"]["failed_frames"]) - 1
         for spot in np.split(frames, np.flatnonzero(np.diff(frames) > 2 * MEND * self.rate) + 1):
+            moved = False  # something helped here: small steps from the new place are another try
             for anew in ways:
                 failed = report["support"]["failed_frames"]
                 here = [i - 1 for i in failed if spot[0] - MEND * self.rate <= i - 1 <= spot[-1] + MEND * self.rate]
@@ -226,8 +227,8 @@ class Dance:
                 self.who.fitted(other)
                 better = self.report(m, other)
                 if len(better["support"]["failed_frames"]) < len(failed):
-                    motion, path, report = other, after, better
-                elif anew is not None:
+                    motion, path, report, moved = other, after, better, True
+                elif anew is not None and not moved:
                     break
         return motion, report
 
