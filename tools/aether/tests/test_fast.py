@@ -131,6 +131,33 @@ def test_morph_gradients_including_omitted_influences_and_fallback(character, mo
             assert getattr(ref, key).tobytes() == getattr(out, key).tobytes()
 
 
+def test_fast_film_matches_preview_with_ink_shutter_and_guard(character, tmp_path):
+    cfg = contract.read(character)
+    cfg.update(
+        lens=dict(shutter_angle_deg=210, aperture_f=1.4),
+        look=dict(ink_strength=0.6, highlight_rolloff=0.8),
+        fields=[
+            dict(
+                kind="bokeh_motes",
+                count=33,
+                radius_m=0.015,
+                height_m=0.01,
+                sigma_m=0.002,
+                keepout_radius_m=0.004,
+                face_guard=dict(part="strand", radius_m=0.008),
+            )
+        ],
+    )
+    contract.write(character, cfg)
+    preview, film = tmp_path / "preview", tmp_path / "film"
+    assert cli.main(["preview", str(character), str(preview), "--layers", "film"]) == 0
+    assert cli.main(["render", str(character), str(film), "--backend", "numba"]) == 0
+    for label, path in (("film", "frames_beauty"), ("film_depth", "frames_depth")):
+        assert contract.hashes(preview / label) == contract.hashes(film / path)
+    assert contract.verify(preview, character)["operation"] == "preview"
+    assert contract.verify(film, character)["backend"] == "numba"
+
+
 def test_cli_records_backend_replays_and_separates_reuse(character, tmp_path):
     base, accelerated, replayed, copied = [tmp_path / p for p in ("base", "fast", "replay", "copy")]
     assert cli.main(["render", str(character), str(base)]) == 0

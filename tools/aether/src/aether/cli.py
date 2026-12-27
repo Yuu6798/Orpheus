@@ -27,6 +27,16 @@ def parser():
     render = add("render", "spec target", "背景・人物・効果を同じ空間で描く")
     render.add_argument("--backend", choices=["numpy", "numba"], default="numpy", help="計算に使う実装")
     render.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="同じ入力のコマを前回の描画から写す")
+    shot = commands.add_parser("shot", help="画角と余白の指定からカメラの連番を作る")
+    shot.add_argument("spec", type=Path, metavar="SHOT")
+    shot.add_argument("target", type=Path, metavar="CAMERAS")
+    preview = add("preview", "spec target", "代表コマの背景・塗膜・合成結果を比較する")
+    selection = preview.add_mutually_exclusive_group()
+    selection.add_argument("--frames", type=int, help="等間隔に選ぶコマ数（既定 4）")
+    selection.add_argument("--t", type=int, nargs="+", dest="select_t", help="カメラの T を表示順に指定")
+    preview.add_argument("--overlay", type=Path, action="append", dest="overlays", help="差分 JSON を順番に重ねる")
+    preview.add_argument("--scale", type=float, default=1.0, help="画像の倍率（0 より大きく 1 以下）")
+    preview.add_argument("--layers", choices=("scene", "materials", "film"), nargs="+", help="出力する列と順序")
     add("verify", "ref", "出力または凍結先を照合する").add_argument(
         "--spec", type=Path, help="元の入力とも照合する"
     )
@@ -36,6 +46,10 @@ def parser():
 
 
 def produce(command, design, folder, *, previous=None, backend="numpy"):
+    if command == "preview":
+        from .preview import produce_preview
+
+        return produce_preview(design, folder)
     if command == "render":
         from .render import render
 
@@ -58,6 +72,14 @@ def dispatch(command, **options):
         from .demo import demo
 
         return demo(produce=produce, **options)
+    if command == "shot":
+        from .shot import compile_shot
+
+        return compile_shot(**options)
+    if command == "preview":
+        from .preview import preview
+
+        return preview(produce=produce, **options)
     if command in contract.COMMANDS:
         make = produce
         if command == "render" and (ref := options.pop("reuse", None)) is not None:

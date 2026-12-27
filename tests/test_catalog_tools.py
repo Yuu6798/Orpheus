@@ -195,7 +195,7 @@ def test_aether_is_discoverable_without_loading_its_python_environment(monkeypat
     monkeypatch.setitem(sys.modules, "aether", None)
     monkeypatch.setitem(sys.modules, "aether.cli", None)
     index = capability_catalog.build_catalog(runtime=False)
-    commands = ("demo", "bake", "stage", "render", "verify", "replay", "freeze")
+    commands = ("demo", "bake", "stage", "render", "shot", "preview", "verify", "replay", "freeze")
     assert index["components"]["aether"]["commands"] == len(commands)
     for command in commands:
         item = capability_catalog.get_item(index, f"aether.{command}")
@@ -209,6 +209,8 @@ def test_aether_is_discoverable_without_loading_its_python_environment(monkeypat
         section, = docs_reader.excerpt_for_item(item)["sections"]
         assert " ".join(argv) in section["text"]
     assert capability_catalog.get_item(index, "aether.verify")["inputs"] == ["ref"]
+    assert "cameras.json" in capability_catalog.get_item(index, "aether.shot")["outputs"]
+    assert "preview_sheet.png" in capability_catalog.get_item(index, "aether.preview")["outputs"]
     stage = capability_catalog.search_catalog(index, "深度オクルージョン", limit=1)["results"][0]["item"]
     assert stage["id"] == "aether.stage" and "room_depth" in stage["outputs"]
     assert capability_catalog.search_catalog(index, "mv dance passes", limit=1)["results"][0]["item"]["id"] == "mv.dance.passes"

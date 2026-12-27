@@ -71,7 +71,7 @@ def _skin(rest, matrices, joints, weights, normals, tangent, au, av, extra, rang
 
 
 def differentials(data, transforms, rest):
-    from .deform import _differentials
+    from .deform import _skin as reference_skin
 
     # Keep unusual dtypes, including half precision and byte-swapped takes, on the reference path.
     keys = ("joints", "weights", "normals", "tangent", "aU", "aV", "gradient_extra", "gradient_range")
@@ -82,7 +82,7 @@ def differentials(data, transforms, rest):
         or any((a.dtype.kind == "f" and a.dtype != np.float64) or not a.dtype.isnative for a in args)
         or not _xyz_reduction()
     ):
-        return _differentials(data, transforms, rest)
+        return reference_skin(data, transforms, rest, differentials=True)
     return _skin(rest, transforms, *args)
 
 

@@ -4,7 +4,7 @@ import numpy as np
 from PIL import Image
 
 from .contract import number
-from .skin import array
+from .skin import array, names
 
 
 def bilinear(pixels, uv):
@@ -106,6 +106,35 @@ def validate_matcaps(data, n):
             or pixels.dtype != np.uint8
         ):
             raise ValueError("invalid MatCap pixels")
+
+
+def part_ink_table(mesh, table):
+    """One colour per material assignment. A missing artist colour uses the lit surface's base colour."""
+    ink = np.full((len(mesh["materials"]), 3), -1.0)
+    for i, name in enumerate(mesh["materials"]):
+        value = table[name].get("ink")
+        if not isinstance(value, str):
+            continue
+        digits = value.strip().removeprefix("#")
+        if len(digits) == 3:
+            digits = "".join(c * 2 for c in digits)
+        if len(digits) == 6 and all(c in "0123456789ABCDEFabcdef" for c in digits):
+            ink[i] = np.frombuffer(bytes.fromhex(digits), dtype=np.uint8) / 255.0
+    return ink
+
+
+def validate_ink(data, n):
+    if "line_width" in data:
+        array(data, "line_width", (n,))
+    if "part_ink" not in data:
+        return  # Legacy bakes carry the line widths alone.
+    count = len(names(data, "part_names"))
+    ink = array(data, "part_ink", (count, 3))
+    if not (((ink >= 0) & (ink <= 1)).all(axis=1) | (ink == -1).all(axis=1)).all():
+        raise ValueError("invalid part_ink colour")
+    parts = array(data, "part", (n,), integer=True)
+    if np.any((parts < 0) | (parts >= count)):
+        raise ValueError("invalid part index for ink")
 
 
 def base_rgb(data, normal, camera):

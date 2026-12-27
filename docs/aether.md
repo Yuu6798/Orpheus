@@ -59,6 +59,66 @@ uv run --no-sync --project tools/aether aether bake projects/aether-demo/spec.js
 試写では `bake.preview` に `{"part_prefixes": ["hair_back."], "density_scale": 0.25}` などを指定し、別の出力先にベイクできます。
 部位名の先頭が一致する面のうち、開いた境界辺を持つ面とフェザーは元の密度を保ちます。試写用の粒子を使うと `render.json` に `preview: true` が残ります。
 
+## 画角と余白からカメラを作る
+
+[デモ](#合成素材で両方式を試す)の `projects/aether-demo/` に、次の内容で `shot.json` を作ります。
+胸から上の画角から全身へ移る間に、人物の周りを左から右へ回り込みます。
+
+```json
+{
+  "schema_version": "aether-shot/0.1",
+  "accepted": false,
+  "take": "take",
+  "resolution": [384, 288],
+  "frames": 16,
+  "ease": "smoothstep",
+  "keys": [
+    {"u": 0, "framing": "bust", "yaw_deg": -28, "pitch_deg": 2, "lens_mm": 45},
+    {"u": 0.68, "framing": "knee", "yaw_deg": 14, "lens_mm": 36},
+    {"u": 1, "framing": "full", "yaw_deg": 28, "lens_mm": 28, "margin_top": 0.08, "margin_bottom": 0.08}
+  ]
+}
+```
+
+```sh
+uv run --no-sync --project tools/aether aether shot projects/aether-demo/shot.json projects/aether-demo/orbit.json
+```
+
+出力先は新しいファイルです。画角は `closeup`、`bust`、`waist`、`knee`、`full` から選びます。
+`u` は最初を 0、最後を 1 とした位置で、重複できません。上下の余白は画面の高さに対する割合です。
+`frames` の代わりに `duration_s`（省略時は 5 秒）も使えます。コマ数は `poses.npz` にある分が上限です。
+例えば 30 fps の 60 コマの素材に 5 秒を指定した場合、出力は 60 コマ、2 秒です。
+高さの基準は静止時のモデルです。腕や裾が動いたときの収まりは試写で確認します。
+
+## 代表コマで背景・塗膜・合成を比べる
+
+```sh
+uv run --no-sync --project tools/aether aether preview projects/aether-demo/spec.json projects/aether-preview --frames 4
+```
+
+`preview_sheet.png` の列は左から背景（`scene`）、照明を加える前の人物（`materials`）、仕上がり（`film`）です。
+`preview.json` には描いたコマ番号、画面に残った粒子数、深度が手前に集中する割合、白飛びの候補、人物が上下端にかかったかを記録します。
+各項目は対応する列を描いたときだけ確認できます。警告が出たら、そのコマの PNG で意図した構図や光かを確認してください。
+
+[カメラの例](#画角と余白からカメラを作る)を試したら、`projects/aether-demo/edit.json` に次の差分を書きます。
+
+```json
+{
+  "cameras": "orbit.json",
+  "lens": {"shutter_angle_deg": 180},
+  "look": {"ink_strength": 0.6, "ink_threshold": 0.3, "highlight_rolloff": 0.75}
+}
+```
+
+```sh
+uv run --no-sync --project tools/aether aether preview projects/aether-demo/spec.json projects/aether-quick --overlay projects/aether-demo/edit.json --t 1 8 16 --scale 0.5 --layers film
+```
+
+`--t` はカメラに記録された T を指定します。`--frames` とは併用できません。`--scale 0.5` は縦横を半分にし、`--layers film` は合成だけを描きます。
+`--overlay` は複数回指定できます。元の設計書を保ったまま、指定順に項目を重ねます。`fields` などの配列は丸ごと置き換えます。
+差分内の素材パスも元の設計書からの相対パスです。試写の出力には再生成用に素材と差分のコピーも含まれます。
+本描画には、反映したい項目を同じ場所に複製した設計書へ書き込みます。
+
 ## 同じ空間で描画する
 
 ```sh
@@ -71,6 +131,10 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 顔の手前だけ光粒を抑えるには、`fields` の `bokeh_motes` に `"face_guard": {"part": "head", "radius_m": 0.135, "fade_m": 0.07}` などを設定します。
 部位名は実際の素材に合わせます。変形後の部位の重心を追う円の中で、手前の光粒の不透明度を下げるため、深度も変わる場合があります。
 人物側のハイライトは設計書直下の `"character_light": {"highlight_knee": 0.85}` で圧縮できます。背景と光粒の明るさは保たれます。
+
+[試写の設定例](#代表コマで背景塗膜合成を比べる)の `look` で人物の主線とハイライト、`lens.shutter_angle_deg` で動きに沿ったぼけを指定できます。
+光粒を人物の周りから遠ざけるには、効果ごとに `keepout_radius_m` と `keepout_offset_m` を指定します。
+[設定範囲・処理順・制限](../tools/aether/README.md#主線と光と動きの設定)も確認してください。
 
 ### 高速版を使う
 
@@ -91,7 +155,7 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 
 前回の出力を作ったあと、元の設計書や姿勢を編集して実行します。前回の出力内にある `source` は残しておきます。出力先には別の空のフォルダーを指定します。
 
-同じ実装と環境で検証できた `render` の出力またはその凍結先を使います。`render.json` の各コマの `input_sha256` が一致すると、カラーと深度を一緒に写します。人物の粒子、姿勢、表情、カメラ、背景、光学・照明と効果の設定が判定に入ります。`ribbon_trail` がある場合は軌跡のためにカメラ全体を照合します。写した数は実行結果の `reused` に出ます。指定しても作品の出力や再生成の手順は変わりません。
+同じ実装と環境で検証できた `render` の出力またはその凍結先を使います。`render.json` の各コマの `input_sha256` が一致すると、カラーと深度を一緒に写します。人物の粒子、姿勢、表情、カメラ、背景、光学・照明と効果の設定が判定に入ります。`ribbon_trail` がある場合は軌跡のためにカメラ全体を照合します。シャッター角を指定して動きをぼかすときは、前後のカメラ、姿勢、表情、背景粒子の位置も照合します。写した数は実行結果の `reused` に出ます。指定しても作品の出力や再生成の手順は変わりません。
 
 NPZ の配列を行優先から列優先へ変えると、同じ数値でも浮動小数点の加算順序が変わり、深度の丸めに影響する場合があります。判定には数値と配列のメモリ配置を含めます。
 
