@@ -249,6 +249,8 @@ ITEMS: list[dict[str, Any]] = [
               outputs=["spec.json", "build.py", "read.json", "hair.json", "parts.json", "report.json", "check"]),
     _daedalus("inbetween", "限られたコマの姿勢と塗膜だけから部品を切り出し、関節と揺れ鎖を使って間を描きます。",
               outputs=["inbetween.json", "pins.npz", "frames/*.png", "masks/*.npy"]),
+    _daedalus("drawings", "顔の原画から、まぶた・髪・手・文字を分けて中割りを作ります。",
+              outputs=["drawings.json", "frames/*.png", "anchors.npz"]),
     _daedalus("perform", "姿勢のキメと拍表から、正面・側面・8方向の設定画を揺れ物や天候とともに動かします。",
               outputs=["performance.json", "frames/*.png", "motion.npz"]),
     _daedalus("recast", "別衣装の鎖を動かして衣装の面と人体を検査し、接写の塗膜と描画用の姿勢を出力します。",
