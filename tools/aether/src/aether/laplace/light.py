@@ -306,7 +306,8 @@ class Lamps:
 
 @njit(parallel=True, cache=True)
 def reads(which, P, N, group, g, off, m, side, reach, wanted):
-    """Marks the tiles of a light map that these points will look at. g: only points of this group, -9 for all."""
+    """Marks the tiles of a light map that these points will look at. g: only points of this group, -9 for all. It does
+    not matter that several threads may mark the same tile at once."""
     n = (side + TILE - 1) // TILE
     for w in prange(len(which)):
         v = which[w]

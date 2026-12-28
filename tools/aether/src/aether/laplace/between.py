@@ -79,10 +79,10 @@ def unlike(where, known, j, around, P, N, own, part, whole, other, lights, cam, 
         if a == b:
             continue
         A, B = known[where[a, v]], known[where[b, v]]
-        most = 0.0
+        same = True
         for i in range(light.ROUND):
-            most = max(most, abs(A[i] - B[i]))
-        if most > 0.004 and _shown(P[v], N[v], cam):
+            same = same and A[i] == B[i]
+        if not same and _shown(P[v], N[v], cam):
             q, e = part[v], around[v, light.ROUND :]
             flags[v] = _apart(P[v], N[v], own[v], whole[q], other[q], lights, A, B, e, cam, now) > allowed
 
@@ -98,11 +98,10 @@ def surprised(where, few, rough, j, around, P, N, own, part, whole, other, light
         if a == b:
             continue
         u = np.float32((j - a) / (b - a))
-        one, two, most = np.empty(light.ROUND, np.float32), rough[j, k], 0.0
+        one, two = np.empty(light.ROUND, np.float32), rough[j, k]
         for i in range(light.ROUND):
             one[i] = rough[a, k, i] + (rough[b, k, i] - rough[a, k, i]) * u
-            most = max(most, abs(one[i] - two[i]))
-        if most > 0.02 and _shown(P[v], N[v], cam):
+        if _shown(P[v], N[v], cam):
             q, e = part[v], around[v, light.ROUND :]
             flags[k] = _apart(P[v], N[v], own[v], whole[q], other[q], lights, one, two, e, cam, now) > allowed
 

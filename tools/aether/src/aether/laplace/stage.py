@@ -160,7 +160,7 @@ def _sky(x, y, z, time, pixel, row, clouds, face, hills):
         s *= smooth(0.03, 0.16, z) * (1 - veil) * (0.75 + 0.25 * math.sin(time * (2 + 5 * a) + 40 * b))
         r[0], r[1], r[2] = r[0] + s, r[1] + s * (0.80 + 0.2 * a), r[2] + s * (0.72 + 0.4 * a)
     k = min(max((size - away) / max(pixel, 1e-6) + 0.5, 0.0), 1.0)
-    if k > 0:
+    if k > 0 and size > 0:
         # Its face: right and up as seen from here
         s = 1 / max(math.hypot(row[0], row[1]), 1e-9)
         a = (x * row[1] - y * row[0]) * s / size

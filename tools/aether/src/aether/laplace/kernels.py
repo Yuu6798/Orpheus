@@ -19,6 +19,7 @@ TILE = 64
 BLOCK = 8  # pixels a side, for finding out what is hidden
 BUNDLE = 128  # faces that lie together, see order
 CHUNKS = 96
+NEAR = 0.05  # metres before the eye: nothing nearer is drawn
 
 
 def order(points, faces, part):
@@ -105,7 +106,7 @@ def project(A, B, share, N, swell, sink, cam, S, least=0.0):
             w = max(w, least * (x * f[0] + y * f[1] + z * f[2]) / cam[12])
             x, y, z = x + N[v, 0] * w, y + N[v, 1] * w, z + N[v, 2] * w
         d = x * f[0] + y * f[1] + z * f[2] + sink[v]
-        i = 1.0 / d if d > 0.05 else 0.0
+        i = 1.0 / d if d > NEAR else 0.0
         S[v, 0] = (x * r[0] + y * r[1] + z * r[2]) * i * cam[12] + cam[14]
         S[v, 1] = cam[15] - (x * u[0] + y * u[1] + z * u[2]) * i * cam[13]
         S[v, 2] = i
@@ -193,22 +194,22 @@ def in_view(rooms, swell, sink, least, cam, W, H, low, out):
         more = swell[g] + 2e-5
         x0 = y0 = math.inf
         x1 = y1 = -math.inf
-        near, before, behind = math.inf, 0, 0
+        near, far, behind = math.inf, -math.inf, 0
         for k in range(8):
             x = (rooms[g, 3] + more if k & 1 else rooms[g, 0] - more) - e[0]
             y = (rooms[g, 4] + more if k & 2 else rooms[g, 1] - more) - e[1]
             z = (rooms[g, 5] + more if k & 4 else rooms[g, 2] - more) - e[2]
             d = x * f[0] + y * f[1] + z * f[2]
+            far = max(far, d + sink[g])
             if d <= 0.06:
                 behind += 1
                 continue
-            before += 1
             near = min(near, d - least * d / cam[12])
             for back in range(2):
                 a = (x * r[0] + y * r[1] + z * r[2]) / (d + back * sink[g]) * cam[12] + cam[14]
                 b = cam[15] - (x * u[0] + y * u[1] + z * u[2]) / (d + back * sink[g]) * cam[13]
                 x0, x1, y0, y1 = min(x0, a), max(x1, a), min(y0, b), max(y1, b)
-        if not before:
+        if far <= NEAR:
             continue
         if behind:  # partly at the eye: no telling where it is
             out[g] = 1
@@ -373,7 +374,8 @@ def fill(S, faces, start, items, W, H, Z, seen):
                 u, v = dx * ux + dy * uy, dx * vx + dy * vy
                 for x in range(x0, x1 + 1):
                     if u >= 0 and v >= 0 and u + v <= 1:
-                        z = az + u * (bz - az) + v * (cz - az)
+                        # As exact as what is kept: which face wins must not depend on which one came first
+                        z = np.float32(az + u * (bz - az) + v * (cz - az))
                         if z > Z[y, x] or (z == Z[y, x] and f < seen[y, x]):
                             Z[y, x] = z
                             seen[y, x] = f

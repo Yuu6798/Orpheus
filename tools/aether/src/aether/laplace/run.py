@@ -22,12 +22,11 @@ from ..contract import (
     environment,
     hashes,
     keys,
-    load_npz,
     read,
     relative,
     write,
 )
-from ..deform import _acting, _rate
+from ..deform import _acting
 from ..raster import cameras
 from ..waiting import Pace, publish
 from . import figure as figures
@@ -167,8 +166,7 @@ class Film:
         if not path.is_file():
             return None
         names = np.array(list(f.moves))
-        data = load_npz(path)
-        return names.tolist(), _acting(path, names, len(f.bones), _rate(data["fps"]) if "fps" in data else f.fps)
+        return names.tolist(), _acting(path, names, len(f.bones), f.fps)
 
     def _moments(self, track):
         """The light from the front goes round with the camera, as far as the spec says."""
@@ -226,10 +224,10 @@ def continued(target, seal):
         (target / name).unlink()
 
 
-def _finished(folder, wanted):
-    """Rows of the wanted frames that an earlier run has written completely. Other pictures are taken away."""
-    rows, notes, pictures = {}, folder / NOTES, folder / "frames_beauty"
-    pictures.mkdir(exist_ok=True)
+def _finished(folder):
+    """Rows of the frames that an earlier run has written completely."""
+    rows, notes = {}, folder / NOTES
+    (folder / "frames_beauty").mkdir(exist_ok=True)
     if notes.is_file():
         for line in notes.read_text("utf-8").splitlines():
             try:
@@ -237,11 +235,8 @@ def _finished(folder, wanted):
             except ValueError:  # the power went out while it was written
                 continue
             path = folder / row["file"]
-            if row["T"] in wanted and path.is_file() and digest(path) == row["sha256"]:
+            if path.is_file() and digest(path) == row["sha256"]:
                 rows[row["T"]] = row
-    kept = {folder / row["file"] for row in rows.values()}
-    for path in set(pictures.iterdir()) - kept:
-        path.unlink()
     return rows
 
 
@@ -263,12 +258,14 @@ def run(spec, target, against=None, proof=0, frames=None):
         raise ValueError(f"no camera for T={strange}")
     if type(proof) is not int or proof < 0:
         raise ValueError("proof must be a number of frames")
-    seal = dict(schema_version=RECORD, accepted=False, inputs=job.inputs(), code=engine(), environment=_machine())
-    seal = json.loads(canonical(seal))
+    reference = None if against is None else (Path(against), read(Path(against) / "laplace.json"))
+    seal = dict(schema_version=RECORD, accepted=False, inputs=job.inputs(), only=None if frames is None else wanted)
+    seal = json.loads(canonical(dict(seal, code=engine(), environment=_machine())))
     whole = Pace()
     with continued(target, seal) as folder:
-        rows = _finished(folder, wanted)
+        rows = _finished(folder)
         show = Film(job)
+        some = _some_between(show, proof)
         first = {c.T: c for c in job.shots}
         pace = Pace(len(wanted), len(rows))
         for T, picture, asked in show.frames(set(wanted) - set(rows)):
@@ -301,56 +298,68 @@ def run(spec, target, against=None, proof=0, frames=None):
             measured=round(float(np.mean(measured)), 4),
         )
         if proof:
-            summary["proof"] = _proof(show, proof)
+            summary["proof"] = _proof(show, some)
         light_rows = [dict(T=row["T"], **row["light"]) for row in rows]
         files = {name: value for name, value in hashes(folder).items() if name not in (SEAL, NOTES, "laplace.json")}
-        write(
-            folder / "laplace.json", dict(seal, values=job.values, summary=summary, light=light_rows, files=files)
-        )
+        record = dict(seal, values=job.values, summary=summary, light=light_rows, files=files)
+        write(folder / "laplace.json", record)
     result = dict(summary, seconds=whole.seconds(), painted=pace.new, accepted=False)
-    if against is not None:
-        before, after = read(Path(against) / "laplace.json"), read(Path(target) / "laplace.json")
-        names = set(before["files"]) | set(after["files"])
-        changed = sorted(n for n in names if before["files"].get(n) != after["files"].get(n))
-        same = before["inputs"] == after["inputs"]
-        result.update(identical=not changed and same, changed=changed, technical_pass=not changed and same)
+    if reference:
+        changed = _changed(*reference, record)
+        same = not changed and reference[1]["inputs"] == seal["inputs"]
+        result.update(identical=same, changed=changed, technical_pass=same)
     return result
 
 
-def _proof(show, count):
-    """How far the pictures are from those with all light measured, where the figure is seen."""
-    every, out = show.predict["every"], []
-    between = [
+def _some_between(show, count):
+    """Frames between measured ones for a proof, spread evenly: (scene, track, frame)."""
+    every = show.predict["every"]
+    rows = [
         (scene, track, k)
         for scene, track in zip(show.scenes, show.runs, strict=True)
         for k in range(track.first, track.first + len(track.eye) - 1)
         if (k - track.first) % every
     ]
-    if not between:
+    if count and not rows:
         raise ValueError("a proof needs frames between measured ones")
-    some = [between[i] for i in sorted({round(v) for v in np.linspace(0, len(between) - 1, count + 2)[1:-1]})]
+    count = min(count, len(rows))
+    return [rows[(2 * i + 1) * len(rows) // (2 * count)] for i in range(count)]
+
+
+def apart(one, two, seen):
+    """How far two pictures are from each other where the figure is seen, 0..255. Nothing to say where it is not."""
+    d = np.abs(one.astype(int) - two.astype(int)).max(-1)[seen]
+    if not len(d):
+        return dict(pixels=0)
+    return dict(
+        pixels=len(d),
+        mean=round(float(d.mean()), 4),
+        over_8=round(float((d > 8).mean()), 6),
+        over_24=round(float((d > 24).mean()), 6),
+        p999=round(float(np.percentile(d, 99.9)), 2),
+    )
+
+
+def _proof(show, some):
+    """How far the pictures of some frames are from those with all light measured."""
+    every, out = show.predict["every"], []
     whole = np.empty((len(show.figure.rest), light.WIDTH), np.float32)
     for scene, track, k in some:
         last = track.first + len(track.eye) - 1
         a = track.first + (k - track.first) // every * every
         _, total, _ = next(scene.frames(a, min(a + every, last), [k]))
-        one = show.picture(total, k + 1).astype(int)
-        seen = scene.shown.copy()
+        one, seen = show.picture(total, k + 1), scene.shown.copy()
         m = scene.moment(k)
         scene.sitter.stand(k, scene.shutter, m.face)
         scene.sitter.lamps(m.ways)
         scene.sitter.shine(whole)
         scene.sitter.surround(m.round, whole)
-        two = show.picture(scene.paint(k, m, whole), k + 1).astype(int)
-        d = np.abs(one - two).max(-1)[seen]
-        out.append(
-            dict(
-                T=k + 1,
-                pixels=int(seen.sum()),
-                mean=round(float(d.mean()), 4),
-                over_8=round(float((d > 8).mean()), 6),
-                over_24=round(float((d > 24).mean()), 6),
-                p999=round(float(np.percentile(d, 99.9)), 2),
-            )
-        )
+        out.append(dict(T=k + 1, **apart(one, show.picture(scene.paint(k, m, whole), k + 1), seen)))
     return out
+
+
+def _changed(folder, earlier, record):
+    """Files that are not what an earlier output holds. Its files are read again: a record may have outlived them."""
+    names = earlier["files"].keys() | record["files"].keys()
+    real = {name: digest(path) for name in names if (path := folder / relative(name)).is_file()}
+    return sorted(name for name in names if real.get(name) != record["files"].get(name))

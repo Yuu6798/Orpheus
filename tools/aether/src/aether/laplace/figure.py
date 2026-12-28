@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial import KDTree
 
+from ..deform import load_poses
 from ..skin import LEVELS, validate_skin
 from .kernels import BUNDLE, order
 from .paint import (
@@ -223,8 +224,10 @@ def take(folder, poses="poses.npz"):
         if path == "paint.png" and rect is None:
             album.places[k, 3:] = album.places[k, 2]
     part = m["part"].astype(np.int32)
-    with np.load(folder / poses, allow_pickle=False) as z:
-        bones, fps = z["matrices"][:, :, :3].astype(np.float32), z["fps"][0] / z["fps"][1]
+    bones, fps = load_poses(folder / poses)
+    count = bones.shape[1]
+    if count != len(skeleton["names"]) or max(m["joints"].max(), m["gradient_extra"][:, 0].max(initial=0)) >= count:
+        raise ValueError(f"{poses}: not the bones of this model")
     moves = {}
     if "move_names" in m:
         for i, name in enumerate(m["move_names"].tolist()):
@@ -256,8 +259,8 @@ def take(folder, poses="poses.npz"):
         pull=np.where(over > 0, look["brow"]["distance_m"], 0),
         album=album,
         lights=np.array(look["lights"], float),
-        bones=bones,
-        fps=float(fps),
+        bones=bones[:, :, :3].astype(np.float32),
+        fps=fps,
         moves=moves,
         face_bone=bone,
     )

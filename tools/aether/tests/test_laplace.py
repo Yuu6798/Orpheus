@@ -2,6 +2,7 @@
 
 import json
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +13,7 @@ from aether import cli, contract
 
 numba = pytest.importorskip("numba")
 from aether.laplace import field, figure, film, kernels, lens, light, paint, place, run, scene, stage  # noqa: E402
-from aether.laplace.between import Between, Moment, halves  # noqa: E402
+from aether.laplace.between import Between, Moment, halves, unlike  # noqa: E402
 
 FRAMES = 13
 
@@ -222,8 +223,9 @@ def test_an_interrupted_film_goes_on_and_ends_the_same(film_spec, whole, monkeyp
         stream.write('{"T": 7, "file"')  # the power went out in the middle of a line
     (work / "frames_beauty/0002.png").write_bytes(b"not what was written")
     other = variant(film_spec, "other", place=dict(seed=6))
-    with pytest.raises(ValueError, match="other inputs"):
-        run.run(other, out)
+    for spec, only in ((other, None), (film_spec, [2])):  # neither may take away what is there
+        with pytest.raises(ValueError, match="other inputs"):
+            run.run(spec, out, frames=only)
     result = run.run(film_spec, out, against=whole[0])
     assert result["painted"] == FRAMES - 5 and result["identical"] and result["technical_pass"]
     assert contract.read(out / "laplace.json") == contract.read(whole[0] / "laplace.json")
@@ -265,23 +267,33 @@ def test_a_film_that_cannot_get_its_name_is_not_painted_again(film_spec, whole, 
     assert sorted(p.name for p in out.iterdir()) == ["finish.json", "frames.json", "frames_beauty", "laplace.json"]
 
 
-def test_a_quick_look_after_an_interrupted_film_shows_only_what_was_asked_for(film_spec, whole, monkeypatch):
-    develop, painted = film.develop, []
+def test_a_comparison_reads_the_files_again(whole, tmp_path):
+    record, copy = contract.read(whole[0] / "laplace.json"), tmp_path / "copy"
+    shutil.copytree(whole[0], copy)
+    (copy / "seen.txt").write_text("a note of mine", encoding="utf-8")
+    assert run._changed(copy, record, record) == []
+    (copy / "frames_beauty/0004.png").unlink()
+    (copy / "finish.json").write_text("{}", encoding="utf-8")
+    assert run._changed(copy, record, record) == ["finish.json", "frames_beauty/0004.png"]
 
-    def stop(*args, **options):
-        if len(painted) == 3:
-            raise KeyboardInterrupt
-        painted.append(1)
-        return develop(*args, **options)
 
-    out = film_spec.parent / "some"
-    monkeypatch.setattr(film, "develop", stop)
-    with pytest.raises(KeyboardInterrupt):
-        run.run(film_spec, out)
-    monkeypatch.undo()
-    assert run.run(film_spec, out, frames=[2, 9])["painted"] == 1
-    assert sorted(files(out)) == ["0002.png", "0009.png"]
-    assert files(out)["0002.png"] == files(whole[0])["0002.png"]
+def test_a_proof_that_cannot_be_is_refused_before_anything_is_painted(film_spec, monkeypatch):
+    monkeypatch.setattr(film, "develop", None)
+    with pytest.raises(ValueError, match="between measured ones"):
+        run.run(variant(film_spec, "every", predict=dict(every=1)), film_spec.parent / "unproven", proof=1)
+    assert not list(film_spec.parent.glob(".unproven*"))
+
+
+def test_frames_for_a_proof_are_different_ones():
+    track = type("Track", (), dict(first=2, eye=np.zeros((9, 3))))
+    show = type("Film", (), dict(predict=dict(every=4), scenes=[None], runs=[track]))
+    chosen = {n: [k for _, _, k in run._some_between(show, n)] for n in (0, 1, 4, 99)}
+    assert chosen == {0: [], 1: [7], 4: [3, 5, 7, 9], 99: [3, 4, 5, 7, 8, 9]}
+    black, grey = (np.full((4, 4, 3), v, np.uint8) for v in (0, 30))
+    where = np.zeros((4, 4), bool)
+    assert run.apart(black, grey, where) == dict(pixels=0)
+    where[0, 0] = True
+    assert run.apart(grey, black, where) == dict(pixels=1, mean=30.0, over_8=1.0, over_24=1.0, p999=30.0)
 
 
 def test_a_failed_start_leaves_nothing_behind(film_spec, monkeypatch):
@@ -335,6 +347,24 @@ def test_hidden_faces_are_left_out_without_a_trace(sitter):
             np.testing.assert_array_equal(a, b)
         assert (seen >= 0).any() and (edge >= 0).any()
     assert left_out > 0
+
+
+def test_of_two_faces_at_one_depth_the_lower_number_is_seen_whichever_comes_first():
+    S = np.array([[1.3, 1.1, 0.31], [60.7, 3.2, 0.73], [8.9, 61.4, 0.47]], np.float32)
+    twice, tiles = np.array([[0, 1, 2], [0, 1, 2]]), np.array([0, 2])
+    for items in ([0, 1], [1, 0]):
+        Z, seen = np.zeros((64, 64), np.float32), np.full((64, 64), -1, np.int32)
+        kernels.fill(S, twice, tiles, np.array(items, np.int32), 64, 64, Z, seen)
+        assert (seen >= 0).sum() > 1000 and not (seen == 1).any()
+
+
+def test_what_can_be_drawn_right_before_the_eye_is_not_left_out():
+    """Something 5.5 cm away is drawn in the first picture of all, so it has to be drawn in the others as well."""
+    rooms = np.array([[-0.01, y - 0.002, -0.01, 0.01, y + 0.002, 0.01] for y in (0.055, 0.045, -0.055, 1.0)])
+    cam = film.View.look([0, 0, 0], [0, 1, 0], 100, (64, 64)).row()
+    none, seen = np.zeros(len(rooms)), np.empty(len(rooms), np.uint8)
+    kernels.in_view(rooms, none, none, 0.0, cam, 64, 64, np.zeros((8, 8), np.float32), seen)
+    assert seen.tolist() == [1, 0, 0, 1]
 
 
 def test_light_is_the_same_for_some_points_as_for_all(sitter):
@@ -439,6 +469,24 @@ def test_past_and_future_are_checked_against_each_other(sitter):
     assert not any(asked[back, "ends"][1:-1]) and wrong[back, "all"] < 0.15 * wrong[back, "ends"]
 
 
+def test_a_small_change_of_a_strong_light_is_noticed():
+    """The rim of something black, and a light from behind that grows by three parts in a thousand."""
+    P, N, cam = (
+        np.zeros((1, 3)),
+        np.array([[1.0, 0, 0]]),
+        film.View.look([0, -3, 0], [0, 0, 0], 400, (96, 96)).row(),
+    )
+    known, where = np.array([[0, 0, 0], [0, 0, 0.003]], np.float32), np.array([[0], [-1], [1]], np.int32)
+    whole, other, flags = np.zeros((1, 7), np.int64), np.zeros((1, 15), np.float32), np.empty(1, np.uint8)
+    noticed = []
+    for strength in (1.0, 20.0):
+        now = np.array([0.8, 0.8, 0.8, 1.0, *[strength] * 3, 1, 0, 0])
+        looks = P, N, np.zeros((1, 3)), np.zeros(1, np.int32), whole, other, np.zeros((5, 14)), cam, now
+        unlike(where, known, 1, np.zeros((1, light.WIDTH), np.float32), *looks, 6.0, flags)
+        noticed.append(int(flags[0]))
+    assert noticed == [0, 1]
+
+
 def test_a_frame_does_not_depend_on_what_else_is_asked_for(sitter):
     moment = moment_of(sitter.f)
     one, two = Between(sitter, moment, 4), Between(sitter, moment, 4)
@@ -536,6 +584,12 @@ def test_what_is_behind_moves_with_the_camera():
     np.testing.assert_allclose(Z[inside], b.Z[inside], atol=0.02)
 
 
+def test_a_sky_without_a_moon():
+    sky = stage.Sky((10, 12), 0, *([[0.5, 0.4, 0.3]] * 2), *([[0.02, 0.03, 0.08]] * 5), seed=4)
+    there = sky.at([sky.way])
+    assert np.isfinite(there).all() and there.max() < 0.3
+
+
 def test_nothing_stands_in_the_way(film_spec):
     job = run.Job.load(variant(film_spec, "dense", place=dict(flowers=dict(density=3, clear_m=0.5))))
     show = run.Film(job)
@@ -559,6 +613,17 @@ def test_a_figure_with_holes_in_its_pictures_is_refused(film_spec, tmp_path):
     Image.new("RGBA", (64, 64), (200, 100, 50, 0)).save(tmp_path / "paint.png")
     with pytest.raises(ValueError, match="holes"):
         figure.take(tmp_path)
+
+
+def test_poses_of_another_model_are_refused(film_spec, tmp_path):
+    take = tmp_path / "take"
+    shutil.copytree(film_spec.parent / "take", take)
+    np.savez(take / "less.npz", matrices=np.tile(np.eye(4), (FRAMES, 2, 1, 1)), fps=[24, 1])
+    with pytest.raises(ValueError, match="less.npz: not the bones"):
+        figure.take(take, "less.npz")
+    contract.write(take / "skeleton.json", dict(names=["root", "arm"]))  # and a foot that belongs to no bone
+    with pytest.raises(ValueError, match="less.npz: not the bones"):
+        figure.take(take, "less.npz")
 
 
 @pytest.mark.parametrize(

@@ -101,6 +101,7 @@ def test_the_tools_work_in_order_and_only_once(film, tools, tmp_path):
     ("dance/dance.json", ["run", "build doll", "shot", "laplace", "finish"]),
     ("shot.json", ["shot", "laplace", "finish"]),
     ("film.json", ["laplace", "finish"]),
+    ("finish.json", ["finish"]),
 ])
 def test_a_change_by_hand_is_kept_and_only_what_follows_is_made(film, tools, tmp_path, name, again):
     film(tmp_path)
@@ -145,6 +146,24 @@ def test_another_sheet_and_a_song(film, tools, tmp_path):
     sheet.write_text("{ }", encoding="utf-8")
     film(out, sheet=sheet, song=song)
     assert tools.calls == ["dance new", "run", "build doll", "shot", "laplace", "finish"]
+
+
+def test_a_song_that_is_there_already_is_used_where_it_is(film, tools, tmp_path):
+    song = tmp_path / "My Song.WAV"
+    song.write_bytes(b"RIFF")
+    film(tmp_path, song=song)
+    assert json.loads((tmp_path / "finish.json").read_text("utf-8"))["audio"]["path"] == "My Song.WAV"
+    assert song.read_bytes() == b"RIFF" and not (tmp_path / "song.wav").exists()
+
+
+def test_another_song_of_that_name_is_not_overwritten(film, tools, tmp_path):
+    out, song = tmp_path / "out", tmp_path / "new.wav"
+    song.write_bytes(b"new")
+    out.mkdir()
+    (out / "song.wav").write_bytes(b"mine")
+    with pytest.raises(SystemExit, match="上書きしません"):
+        film(out, song=song)
+    assert (out / "song.wav").read_bytes() == b"mine" and "laplace" not in tools.calls  # 描く前に分かる
 
 
 def test_what_others_made_is_left_alone(film, tools, tmp_path):
