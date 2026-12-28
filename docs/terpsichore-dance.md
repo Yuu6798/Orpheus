@@ -131,6 +131,8 @@ $T verify projects/mydance/take1
 
 `mass_kg` は `report.json` の力の値を変えるだけで、動きは変わらない。
 
+出来た踊りを Daedalus の人物に着せて、カメラと景色を付けた動画にするまでの順番は[譜面から、計算だけで動画を描く](recipes/laplace-film.md)。見本の人形なら 1 つの命令で通る。
+
 ## 中の計算
 
 `tools/terpsichore/src/terpsichore/choreo/` にあり、numpy と scipy だけで動く。

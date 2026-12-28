@@ -1101,6 +1101,37 @@
       "promotion_criteria": ["実制作で作ったカメラの試写を元に構図を調整し、動きの大きいコマと仕上がりの両方を確認した記録を残す。"]
     },
     {
+      "ids": ["aether.laplace"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "合成の人形と、実キャラクター 1 体の踊り 1 カットで、予測した光の絵を全部の光を測った絵と全コマで比べた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "予測の検算は光だけを見る。動きの成り立ち、構図、景色との合い方は人が動画を見て決める。",
+      "scope": "Daedalus の人物 1 人の 1 カットを、夜の水辺の中で全コマ描く。主な光の予測と検算、測り直し、続きからの再開と再生成。",
+      "evidence": [
+        {"path": "docs/aether.md", "section": "## 光を前後から言い当てて描く", "summary": "予測する所と測る所の分け方、設定、結果の確かめ方と限界。"},
+        {"path": "tools/aether/tests/test_laplace.py", "section": "def test_past_and_future_are_checked_against_each_other", "summary": "影が通り過ぎる人物で、検算の有無による誤差と、測り直した点の割合を比べる。"},
+        {"path": "tools/aether/tests/test_laplace.py", "section": "def test_threads_do_not_matter", "summary": "並列の数を変えても全部のコマが同じ。"}
+      ],
+      "limitations": ["景色は夜の水辺の 1 種類、人物は 1 人。絵を描き替える目と口は読まない。予測で減るのは光の計算だけで、1 コマの時間の一部にとどまる。"],
+      "promotion_criteria": ["実制作 1 本で、譜面から動画までをこの命令で通し、動きと絵の採否まで記録する。"]
+    },
+    {
+      "ids": ["workflow.laplace_film"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "見本の譜面と人形で、譜面から動画までを空のフォルダーから通した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "通しで確かめたのは見本の譜面と人形だけ。実キャラクターでは、目と口を描き替える所が別の台本になる。",
+      "scope": "譜面、骨格に合わせた動き、揺れを含む人物、踊り手について行くカメラ、描画、曲を重ねた動画までの受け渡し。",
+      "evidence": [
+        {"path": "docs/recipes/laplace-film.md", "section": "## まず見本を通す", "summary": "空のフォルダーから動画までの 1 つの命令と、できる物の一覧。"},
+        {"path": "docs/recipes/laplace-film.md", "section": "## できないこと", "summary": "表情、景色、カット、人数の限界。"}
+      ],
+      "limitations": ["1 人、1 カット、夜の水辺だけ。踊りの良し悪しと絵の採否は判定しない。"],
+      "promotion_criteria": ["実制作 1 本を、譜面から動画までこの順で通し、動きと絵の採否まで記録する。"]
+    },
+    {
       "ids": ["aether.demo"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-27",

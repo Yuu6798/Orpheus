@@ -118,6 +118,7 @@ def _settings(doc):
             "sensor_width_mm",
             "shot_id",
             "ease",
+            "follow",
             "keys",
         ),
         "shot",
@@ -135,6 +136,23 @@ def _settings(doc):
         if "duration_s" in doc or type(doc["frames"]) is not int or doc["frames"] <= 0:
             raise ValueError("frames must be a positive integer and excludes duration_s")
     return number(doc.get("sensor_width_mm", 36), "sensor_width_mm", positive=True)
+
+
+def _follow(row, skeleton, poses, fps):
+    """Where a bone is on the floor, frame by frame, without its quick moves."""
+    keys(row, ("bone", "smooth_s"), "follow")
+    bone, names = row.get("bone", "Hips"), skeleton["names"]
+    if bone not in names:
+        raise ValueError(f"no bone to follow: {bone}")
+    i = names.index(bone)
+    way = poses[:, i, :2] @ np.append(np.array(skeleton["rest"][i], float), 1)
+    width = number(row.get("smooth_s", 0.5), "follow.smooth_s", lower=0, upper=10) * fps
+    if not width:
+        return way
+    reach = math.ceil(3 * width)
+    share = np.exp(-0.5 * (np.arange(-reach, reach + 1) / width) ** 2)
+    long = np.pad(way, ((reach, reach), (0, 0)), mode="edge")
+    return np.stack([np.convolve(line, share / share.sum(), "valid") for line in long.T], axis=1)
 
 
 def compile_shot(spec, target):
@@ -160,11 +178,14 @@ def compile_shot(spec, target):
     times, values = zip(*keys_by_time, strict=True)
     if len(set(times)) != len(times):
         raise ValueError("duplicate shot key u")
-    dancer = [0, 0, floor + height * 0.86]
+    way = np.zeros((len(poses), 2))
+    if "follow" in doc:
+        way = _follow(doc["follow"], read(_file(path.parent, f"{take}/skeleton.json")), poses, fps)
     frames = []
     for i in range(count):
-        params = _interpolate(times, values, i / max(1, count - 1), doc.get("ease", "smoothstep"))
-        row = _camera(i + 1, params, size, sensor_w, dancer)
+        params = _interpolate(times, values, i / max(1, count - 1), doc.get("ease", "smoothstep")).copy()
+        params[:2] += way[i]
+        row = _camera(i + 1, params, size, sensor_w, [*way[i].tolist(), floor + height * 0.86])
         if identifier is not None:
             row["x_shot_id"] = identifier
         frames.append(row)

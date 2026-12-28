@@ -262,6 +262,22 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 自作の人物を踊らせるときは、Daedalus の `bind.npz` を Terpsichore に渡し、戻ってきた `target.npz` を人物の設計書の `motion` に指定します。[骨格と動きの受け渡し](docs/daedalus.md#造形振付撮影の分担)
 
+### 譜面から、計算だけで動画を描く
+
+踊り・人物・カメラ・景色・動画までを、見本の譜面と人形で 1 回で作ります。Blender も画像生成も使いません。成熟度は**実験的**です。
+
+```sh
+uv sync --locked --extra fx
+uv sync --locked --project tools/terpsichore --python 3.13
+uv sync --locked --project tools/daedalus --python 3.13
+uv sync --locked --project tools/aether --python 3.13 --extra fast
+uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --frames 120
+```
+
+`projects/laplace-film/video/<run_id>/dance.mp4` に、夜の花畑の水の上で踊り始める 2 秒ができます。
+描画の [`aether laplace`](docs/aether.md#光を前後から言い当てて描く)（ラプラス予測描写）は、間のコマの光を過去と未来の両方から予測し、画面での色が合わない所だけを測り直します。
+譜面・カメラ・景色の直し方、自分の人物や曲の渡し方は[手順書](docs/recipes/laplace-film.md)にあります。
+
 ### 背景と人物の前後関係を比べる
 
 Aether のデモでは、人物と光球の前後が入れ替わる 16 コマを CPU で描きます。自分の素材や Blender は不要です。リポジトリ直下で、新しい出力先を指定します。
@@ -388,13 +404,13 @@ Daedalus・Terpsichore・Aether はいずれも実験的なツールです。以
 
 ### カタログ全体の成熟度
 
-2026-12-28 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **431 操作・17 ワークフロー** があります。下の[開発用の環境](#開発)で `uv run --no-sync orpheus validate` を実行すると、その環境で参照できる件数と定義の整合性を確認できます。
+2026-12-28 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **432 操作・18 ワークフロー** があります。下の[開発用の環境](#開発)で `uv run --no-sync orpheus validate` を実行すると、その環境で参照できる件数と定義の整合性を確認できます。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 21 | 1 |
 | 実制作検証済み | 220 | 10 |
-| 実験的 | 190 | 5 |
+| 実験的 | 191 | 6 |
 | 外部実装 | 0 | 1 |
 
 例えば `mv story compile` は、[記載した変換と移植](docs/production-checks.md#絵コンテと拍の変換)で実制作検証済みです。単眼復元を含む `workflow.terpsichore` と、[低色差や明滅に課題が残るカット抽出](docs/production-checks.md#カット候補の限界)は実験的です。`uv run --no-sync orpheus show mv.story.compile` で対象範囲と限界を確認できます。
@@ -446,7 +462,7 @@ uv run --no-sync orpheus validate
 | `model3d` でモデルを加工し、カメラ・照明を設定 | [tools/model3d](tools/model3d/) ・ [操作の索引](docs/model3d.md#操作の索引) ・ [非公開ツール一式が必要な既存レシピ](docs/model3d-dance.md) |
 | `daedalus` で造形・塗膜・リグ・表情・揺れ・歩きを設定 | [tools/daedalus](tools/daedalus/) ・ [設定画から GLB と確認用 HTML を作る](docs/daedalus.md) ・ [Python API](docs/daedalus-api.md) |
 | `terpsichore` で振付を生成し、動きを復元・移植 | [tools/terpsichore](tools/terpsichore/) ・ [BVH 出力と動きの照合](docs/terpsichore.md) ・ [拍ごとの譜面](docs/terpsichore-dance.md) |
-| `aether` で深度合成用の背景を作り、4DGS を描画 | [tools/aether](tools/aether/) ・ [入力と描画の設定](tools/aether/README.md) ・ [再生成と照合](docs/aether.md#別の場所に再生成する) |
+| `aether` で深度合成用の背景を作り、4DGS と[計算だけの場面](docs/aether.md#光を前後から言い当てて描く)を描画 | [tools/aether](tools/aether/) ・ [入力と描画の設定](tools/aether/README.md) ・ [再生成と照合](docs/aether.md#別の場所に再生成する) |
 | Remotion で描画 | [renderer](renderer/) ・ [環境構築](docs/setup.md#既存の-remotion-プロジェクト) |
 
 ## ライセンス

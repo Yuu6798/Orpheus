@@ -98,6 +98,36 @@ def test_time_curve_and_pose_limit(character, tmp_path, ease, alpha):
     assert cams[-1].fps == pytest.approx(30000 / 1001)
 
 
+def test_the_camera_goes_along_with_a_bone(character, tmp_path):
+    """The bone runs one metre to the side and jumps to and fro. The camera goes along with the run, not the jumps."""
+    count = 49
+    run = np.linspace(0, 1, count)
+    poses = np.tile(np.eye(4), (count, 3, 1, 1))
+    poses[:, 1, 0, 3] = run + 0.05 * (-1.0) ** np.arange(count)
+    poses[:, 1, 1, 3] = 0.25
+    np.savez(tmp_path / "take/poses.npz", matrices=poses, fps=[24, 1])
+    skeleton = dict(names=["Hips", "Hand", "Foot"], rest=[[0, 0, 0], [0.5, -0.2, 1.0], [0, 0, 0]])
+    contract.write(tmp_path / "take/skeleton.json", skeleton)
+    row = dict(u=0, framing="full", target_x_m=0.1)
+    rows = {}
+    for smooth in (0, 0.25, None):
+        extra = {} if smooth is None else dict(follow=dict(bone="Hand", smooth_s=smooth))
+        source, out = _spec(tmp_path, frames=count, keys=[row], **extra), tmp_path / f"{smooth}.json"
+        assert cli.main(["shot", source, str(out)]) == 0
+        rows[smooth] = contract.read(out)["frames"]
+    eye = {k: np.array([np.array(r["matrix"])[:3, 3] for r in v]) for k, v in rows.items()}
+    still = eye[None][0]
+    np.testing.assert_allclose(eye[None], np.tile(still, (count, 1)))
+    np.testing.assert_allclose(eye[0] - still, np.column_stack([poses[:, 1, 0, 3] + 0.5, run * 0 + 0.05, run * 0]))
+    middle = slice(18, 31)  # farther from the ends than the smoothing reaches
+    np.testing.assert_allclose((eye[0.25] - still)[middle, 0], run[middle] + 0.5, atol=1e-3)
+    np.testing.assert_allclose(rows[0.25][24]["dancer"][:2], (eye[0.25] - still)[24, :2])
+    assert rows[None][24]["dancer"][:2] == [0, 0]
+    for wrong in (dict(bone="Tail"), dict(bones="Hand"), dict(smooth_s=-1)):
+        out = tmp_path / "wrong.json"
+        assert cli.main(["shot", _spec(tmp_path, keys=[row], follow=wrong), str(out)]) == 2 and not out.exists()
+
+
 @pytest.mark.parametrize(
     "override",
     [
@@ -119,6 +149,7 @@ def test_time_curve_and_pose_limit(character, tmp_path, ease, alpha):
         dict(keys=[dict(u=1, lens_mm=0)]),
         dict(keys=[dict(u=1, pitch_deg=80, lens_mm=1)]),
         dict(keys=[dict(u=1, margin_top=0.5)]),
+        dict(follow=dict(bone="Hips")),  # this figure has no skeleton.json
     ],
 )
 def test_invalid_shot_never_publishes(character, tmp_path, override):

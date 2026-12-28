@@ -201,6 +201,7 @@ uv run orpheus readiness --check compatibility     # 指定した条件で止ま
 | `tool.check_golden`・`tool.compare_sequences` | 実験的 | [開発とテスト](setup.md)。開発中に、同じ PC で前後の版の出力を比べる道具。制作には使わない。 | 比べる版はコードに書いてある。基準の版が動かない環境では使えない。別の PC の間の一致は示さない。基準の版を替えるときに、替えた理由と、差が出たコマを記録する。 |
 | `aether.demo` | 実験的 | [合成素材で両方式を試す](aether.md#合成素材で両方式を試す)。人物の前後を光球が通る見本で三工程の再生成を照合した。 | 合成の見本として維持する。実素材での見え方や採否は各工程で別に確認する。 |
 | `aether.shot`・`aether.preview` | 実験的 | [画角と余白の指定](aether.md#画角と余白からカメラを作る)と[代表コマの試写](aether.md#代表コマで背景塗膜合成を比べる)。合成素材で余白と再生成、[実キャラクターの 4 コマ](evaluations.md#回り込みの試写と本描画を同じコマで比べる)で試写と本描画の色・深度を照合した。 | 静止時の高さを基準にする。実制作で試写から構図を直し、動きの大きいコマと仕上がりを確認した記録を残す。 |
+| `aether.laplace` | 実験的 | [光を前後から言い当てて描く](aether.md#光を前後から言い当てて描く)。合成の人形と、実キャラクター 1 体の踊り 1 カットで、予測した光の絵を全部の光を測った絵と全コマで比べた。 | 景色は夜の水辺、人物は 1 人。予測で減るのは光の計算だけ。実制作 1 本を譜面から動画まで通し、動きと絵の採否まで記録する。 |
 | `aether.bake`・`aether.stage`・`aether.render` | 実験的 | [描画方式の選び方](aether.md#描画方式の選び方)。合成素材で、粒子の受け渡し、背景の深度と照明、人物と背景の前後関係を確かめた。 | 別の Python 環境が要る。実制作 1 本で人物の粒子化から仕上げまで通し、髪や薄布の境界と遮蔽を確認した記録を残す。 |
 | `aether.verify`・`aether.replay`・`aether.freeze` | 実験的 | [出力を照合する](aether.md#出力を照合する)。合成素材で、出力の照合と移動後の再生成、凍結先の検証を確かめた。 | OS や CPU が変わるとバイト一致は保証できない。実制作 1 本で凍結先から環境を復元し、全ファイルの再生成と入力変更の検出を記録する。 |
 | `terpsichore.demo`・`terpsichore.run`・`terpsichore.observe`・`terpsichore.sam3d`・`terpsichore.match`・`terpsichore.verify`・`terpsichore.handoff`・`terpsichore.replay`・`terpsichore.freeze`・`terpsichore.blender`・`terpsichore.recipe` | 実験的 | [確かめたこと](terpsichore.md)。合成の振付と、手元の 1 制作の再計算で確かめた。ほかの映像や体格での精度は確かめていない。 | 単眼からの奥行きは推定。検査に通っても採用を意味しない。別の Python 環境が要る。別の撮影条件と体格の素材で、接地・投影・書き戻しを確かめ直す。 |
@@ -475,5 +476,6 @@ uv run orpheus readiness --check compatibility     # 指定した条件で止ま
 | `model3d.check.sheet_match` | 実験的 | 正射影で描いた絵と設定画の、輪郭の重なり・距離・離れた所・場所ごとの色の差。合否や、似ているかは判定しない。 [docs/model3d/sheet-match.md](model3d/sheet-match.md#輪郭と色を照らすchecksheet_match)「輪郭と色を照らす（check.sheet_match）」: 2026-12-23、実素材の 3 方向で台本（OpenCV）と照合。重なりの差 0.0004 以内、距離の平均の差は高さの 0.013% 以内、人物の中の色の差 0.16 以内。 | 別のキャラクターの制作で、直す所を決めて直し、同じ設定で測り直した記録。 |
 | `model3d.check.face_profile` | 実験的 | 口を閉じた真横の顔の、目と顎の下端でそろえた目印 7 点の前後・上下のずれと、尖り具合。合否や、似ているかは判定しない。 [docs/model3d/sheet-match.md](model3d/sheet-match.md#横顔を照らすcheckface_profile)「横顔を照らす（check.face_profile）」: 2026-12-23、実素材の横顔で台本（OpenCV と SciPy）と照合。瞳の位置を同じにすると 7 点の位置の差は 0.05 以内（目から顎の下端を 1000 として）。 | 別のキャラクターの制作で、横顔を直す前と後に使った記録。 |
 | `mv.decompile` | 実験的 | [動画を演出台帳にする](decompile.md)。自作動画のショット、キメ候補と背景を抽出し、境界指定と検出を分けて保存する。 | 大きな動きや明滅は境界を誤認しうる。実制作の編集票との一致を確認する。 |
+| `workflow.laplace_film` | 実験的 | 譜面から動き・人物・カメラ・景色を順に作り、計算だけで動画を描く。[見本の譜面と人形で、空のフォルダーから動画まで通した](recipes/laplace-film.md#まず見本を通す)。 | 通しで確かめたのは見本だけ。1 人、1 カット、夜の水辺。実制作 1 本を通し、動きと絵の採否まで記録する。 |
 | `daedalus.inbetween` | 実験的 | [原画から歩行を中割りする](daedalus.md#原画から歩行を中割りする)。合成人形の歩行で確かめた。 | キメの間で隠れていた動作や速い回転は復元できない。複数の実制作で遮蔽と動きの採否を記録する。 |
 <!-- assessment-table:end -->
