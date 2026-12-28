@@ -279,30 +279,34 @@
   {
    "name": "daedalus-inbetween",
    "role": "input",
-   "summary": "中割りの原画番号と投影窓・ばねの設定",
+   "summary": "中割りの原画番号とばねの設定、または区間と検算の上限。どちらも投影窓を持つ",
    "versions": [
-    "0.1"
+    "0.1",
+    "0.2"
    ],
-   "current": "0.1",
+   "current": "0.2",
    "key": "schema_version",
    "schemas": {},
    "writers": [],
    "readers": [
-    "tools/daedalus/src/daedalus/inbetween/__init__.py"
+    "tools/daedalus/src/daedalus/inbetween/__init__.py",
+    "tools/daedalus/src/daedalus/inbetween/gaps.py"
    ]
   },
   {
    "name": "daedalus-inbetween-result",
    "role": "record",
-   "summary": "原画から中割りした連番、部品と自動ピンの照合値",
+   "summary": "原画から中割りした連番の照合値。0.2 は頼んだコマとコマごとの検算も持つ",
    "versions": [
-    "0.1"
+    "0.1",
+    "0.2"
    ],
-   "current": "0.1",
+   "current": "0.2",
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "tools/daedalus/src/daedalus/inbetween/__init__.py"
+    "tools/daedalus/src/daedalus/inbetween/__init__.py",
+    "tools/daedalus/src/daedalus/inbetween/gaps.py"
    ],
    "readers": []
   },
