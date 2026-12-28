@@ -66,7 +66,8 @@ def validate(plan):
     size = plan["size"]
     if len(size) != 2 or any(type(v) is not int or not 16 <= v <= 4096 for v in size):
         raise ValueError("invalid resolution")
-    for name, lo, hi in (("fps", 1, 120), ("frames", 2, 901)):
+    # At 30 fps, 30.5 s uses 915 exposures. Allow one more to show the endpoint itself.
+    for name, lo, hi in (("fps", 1, 120), ("frames", 2, 916)):
         if type(plan[name]) is not int or not lo <= plan[name] <= hi:
             raise ValueError("invalid " + name)
     shots = plan["shots"]
@@ -101,6 +102,9 @@ class Director:
             * (0.6 if frame in self.beats.get("kick_off", {}) and frame not in self.beats.get("kick_on", {}) else 1)
             for frame, strength in self.beats.get("kick", {}).items()
         }
+        # A final accent can coincide with an offbeat. Keep the stronger light cue.
+        for frame, strength in self.beats.get("final_hit", {}).items():
+            self.accents[frame] = max(self.accents.get(frame, 0.0), strength)
         self.rigs = {}
         self.plates = []
         self.foreground = {}

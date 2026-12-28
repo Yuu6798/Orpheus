@@ -9,8 +9,8 @@ from PIL import Image, ImageDraw
 from daedalus.contract import hashes, read, write
 from daedalus.performance.acting import act, expression
 from daedalus.performance.body import guard
-from daedalus.performance.direct import Assets, perform, validate
-from daedalus.performance.motion import controls, read_beats
+from daedalus.performance.direct import Assets, Director, perform, validate
+from daedalus.performance.motion import controls, read_beats, solve
 from daedalus.performance.plates import bounds, cutout, separate
 from daedalus.performance.sleeve import bend
 from daedalus.performance.stage import weather
@@ -146,6 +146,61 @@ def score(folder):
         breath_s=0,
         poses=[dict(frame=0), dict(frame=2), dict(frame=4, hips=[45, 0, 0])],
     )
+
+
+def test_final_hit_is_independent_of_the_kick_label(tmp_path):
+    plan = score(tmp_path)
+    plan["frames"] = 915
+    sheet = tmp_path / plan["beats"]
+    sheet.write_text(
+        "time_s,type,label,strength\n"
+        "29.0,kick,on,0.8\n29.0,final_hit,,0.5\n"
+        "29.5,final_hit,,0.7\n"
+        "29.9,kick,off,0.5\n29.9,final_hit,,1\n29.9,final_hit,,0.6\n"
+        "30.5,final_hit,,1\n",
+        encoding="utf-8",
+    )
+    director = Director(plan, Assets(tmp_path), None)
+    assert director.beats["final_hit"] == {870: 0.5, 885: 0.7, 897: 1}
+    assert director.beats["kick"] == {870: 0.8, 897: 0.5}
+    assert director.accents == {870: 0.8, 885: 0.7, 897: 1}
+
+
+def test_final_hit_lights_the_picture_without_requiring_a_kick(tmp_path):
+    plan = score(tmp_path)
+    actor = solve(plan)
+
+    def last_picture(row):
+        (tmp_path / plan["beats"]).write_text("time_s,type,strength\n" + row, encoding="utf-8")
+        picture, _ = Director(plan, Assets(tmp_path), actor).draw(4)
+        return picture.tobytes()
+
+    accent = last_picture("0.133,final_hit,0.9\n")
+    assert accent != last_picture("")
+    assert accent == last_picture("0.133,kick,0.9\n")
+    assert accent == last_picture("0.133,kick,0.4\n0.133,final_hit,0.9\n")
+    with pytest.raises(ValueError, match="strength"):
+        last_picture("0.133,final_hit,1.1\n")
+
+
+@pytest.mark.parametrize("count", [901, 915, 916])
+def test_long_performance_uses_an_exclusive_stop(tmp_path, count):
+    plan = score(tmp_path)
+    plan["frames"] = count
+    plan["poses"][-1]["frame"] = count - 1
+    assert validate(plan) == [0, 1, 2, count]
+    keys, data = controls(plan["poses"], count, plan["fps"], 0)
+    assert keys[-1] == count - 1
+    yaw = data["hips"][0]
+    assert len(yaw) == count and yaw[-1] == 45
+    sheet = tmp_path / "tail.csv"
+    sheet.write_text("time_s,type,strength\n29.900,kick,1\n30.500,kick,1\n", encoding="utf-8")
+    pulses = read_beats(sheet, plan["fps"], count)
+    assert sorted(pulses["kick"]) == ([897, 915] if count == 916 else [897])
+    with pytest.raises(ValueError, match="cover both endpoints"):
+        controls(plan["poses"], count - 1, plan["fps"], 0)
+    with pytest.raises(ValueError, match="invalid frames"):
+        validate(dict(plan, frames=917))
 
 
 def test_multiview_swing_and_replay(tmp_path):

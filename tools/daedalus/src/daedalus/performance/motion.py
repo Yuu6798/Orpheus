@@ -24,7 +24,13 @@ def read_beats(path, fps, count):
         if not {"time_s", "type"} <= set(rows.fieldnames or []):
             raise ValueError("expected time_s and type in the beat sheet")
         for row in rows:
-            if row["time_s"].startswith("#") or row["type"] not in {"kick", "snare", "beat", "section"}:
+            if row["time_s"].startswith("#") or row["type"] not in {
+                "kick",
+                "snare",
+                "beat",
+                "section",
+                "final_hit",
+            }:
                 continue
             frame = int(np.floor(float(row["time_s"]) * fps + 0.5))
             if 0 <= frame < count:
