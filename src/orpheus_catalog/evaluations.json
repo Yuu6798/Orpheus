@@ -10267,6 +10267,192 @@
       "source": "docs/evaluations.md の「衣装と体格を替えた十二カットの再演」"
     },
     {
+      "id": "eval.aether.laplace.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "光を一部のコマだけで測り、間を過去と未来から予測して検算すると、全部を測った絵とどれだけ違い、計算はどれだけ減るか。",
+      "targets": [
+        "aether.laplace"
+      ],
+      "design": "実キャラクターの踊り 1 カット 420 コマと、見本の人形の踊り 546 コマ。姿勢・カメラ・景色は同じまま、光だけを全部のコマで測った絵と、人物の見える画素で比べた。",
+      "results": [
+        {
+          "metric": "character_frames",
+          "label": "実キャラクターで比べた、予測を含むコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 73
+        },
+        {
+          "metric": "character_mean",
+          "label": "実キャラクターの差の平均",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 0.367
+        },
+        {
+          "metric": "character_over_8",
+          "label": "実キャラクターの 8/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.199
+        },
+        {
+          "metric": "character_over_24",
+          "label": "実キャラクターの 24/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.0143
+        },
+        {
+          "metric": "doll_frames",
+          "label": "見本の人形で比べた、予測を含むコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 24
+        },
+        {
+          "metric": "doll_mean",
+          "label": "見本の人形の差の平均",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 0.31
+        },
+        {
+          "metric": "doll_over_8",
+          "label": "見本の人形の 8/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.073
+        },
+        {
+          "metric": "doll_over_24",
+          "label": "見本の人形の 24/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.0057
+        },
+        {
+          "metric": "legs_unchecked_over_8",
+          "label": "足を上げる区間、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 1.946
+        },
+        {
+          "metric": "legs_checked_over_8",
+          "label": "足を上げる区間、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.32
+        },
+        {
+          "metric": "legs_light_share",
+          "label": "足を上げる区間、光の計算の割合",
+          "unit": "%",
+          "stat": "single",
+          "value": 59.0
+        },
+        {
+          "metric": "turn_unchecked_over_8",
+          "label": "速く回る区間、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 8.666
+        },
+        {
+          "metric": "turn_checked_over_8",
+          "label": "速く回る区間、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 1.755
+        },
+        {
+          "metric": "turn_light_share",
+          "label": "速く回る区間、光の計算の割合",
+          "unit": "%",
+          "stat": "single",
+          "value": 51.0
+        },
+        {
+          "metric": "quiet_unchecked_over_8",
+          "label": "静かに寄る区間、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.085
+        },
+        {
+          "metric": "quiet_checked_over_8",
+          "label": "静かに寄る区間、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.021
+        },
+        {
+          "metric": "quiet_light_share",
+          "label": "静かに寄る区間、光の計算の割合",
+          "unit": "%",
+          "stat": "single",
+          "value": 41.0
+        },
+        {
+          "metric": "spacing_4_unchecked_over_8",
+          "label": "全部を測る間隔 4 コマ、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.83
+        },
+        {
+          "metric": "spacing_4_checked_over_8",
+          "label": "全部を測る間隔 4 コマ、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.52
+        },
+        {
+          "metric": "spacing_24_unchecked_over_8",
+          "label": "全部を測る間隔 24 コマ、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 5.8
+        },
+        {
+          "metric": "spacing_24_checked_over_8",
+          "label": "全部を測る間隔 24 コマ、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.64
+        },
+        {
+          "metric": "frame_cpu_share",
+          "label": "1 コマの CPU 時間の、全部を測るときに対する割合",
+          "unit": "%",
+          "stat": "mean",
+          "value": 88.2
+        },
+        {
+          "metric": "matched_files",
+          "label": "2 回で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 548
+        }
+      ],
+      "headline": "差は実キャラクターの踊りで平均 0.37、8/255 超 0.20%。光の計算は約半分になるが、1 コマ全体では 12% 減にとどまる。見本は 2 回の 548 ファイルが一致した。",
+      "limitations": [
+        "景色は夜の水辺の 1 種類、人物は 1 人。同じ PC での結果。",
+        "予測で減るのは光の計算だけ。1 コマの時間の多くは人物・花・水面の重ね描きで、減らない。",
+        "速く動く所ほど差が大きい。"
+      ],
+      "not_measured": [
+        "動きの成り立ちと絵の採否",
+        "他の PC や OS でのバイト一致",
+        "袖や裾の内側と、絵を描き替える目と口"
+      ],
+      "source": "docs/evaluations.md の「光を前後から言い当てた絵と全部を測った絵」"
+    },
+    {
       "id": "eval.terpsichore.dance_again.2026-12-29",
       "date": "2026-12-29",
       "recorded_on": "2026-12-29",
