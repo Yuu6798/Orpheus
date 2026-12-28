@@ -56,8 +56,11 @@ class Response:
         other = self.local[np.clip(np.arange(len(weights)) + int(np.sign(phase)), 0, len(weights) - 1)]
         shifted = q.slerp(self.local, other, abs(phase) * weights)
         orientation = self.base @ q.matrix(q.slerp(shifted, self.neutral, gain * weights))
+        return self.rebuild(orientation, np.flatnonzero(weights[:, 0] > 0))
+
+    def rebuild(self, orientation, rows):
+        """Reattach each link to the corrected parent, root first."""
         result = self.source.copy()
-        rows = np.flatnonzero(weights[:, 0] > 0)
         for group in self.levels:
             joints = np.ix_(rows, self.ids[group])
             parent = result[np.ix_(rows, self.parents[group])]
