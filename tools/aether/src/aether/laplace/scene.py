@@ -107,10 +107,10 @@ def _add(total, one):
 
 class Scene:
     """view: frame (any number) -> View. moment: frame -> Moment, asked again right before a frame is painted, so it
-    may also change the pictures of the figure. samples: how often the figure is painted per frame at least. shutter:
-    how much of the time from one frame to the next the picture is exposed. line: (view, distance, height) -> how wide
-    lines are. soft: how soft things are that are nearer or farther than the figure. The other options are those of
-    Between."""
+    may also change the pictures of the figure. samples: how often the figure is painted per frame at least, and up to
+    four times as often where it moves fast. shutter: how much of the time from one frame to the next the picture is
+    exposed. line: (view, distance, height) -> how wide lines are. soft: how soft things are that are nearer or
+    farther than the figure. The other options are those of Between."""
 
     def __init__(self, sitter, place, size, view, moment, samples=8, shutter=0.5, line=None, soft=1.0, **options):
         self.sitter, self.place, self.size, self.view, self.moment = sitter, place, size, view, moment
@@ -229,7 +229,7 @@ class Scene:
         cam, blur = view.row(), self._blur(view)
         p.water[stage.FROM : stage.FROM + 3] = look.ways[2]
         self._reach(cam)
-        n = film.enough(s, cam, self.samples, self.samples * 2, 3.0 * H / 1920)
+        n = film.enough(s, cam, self.samples, self.samples * 4, 1.5 * H / 1920)
         self._behind(k, look, light, blur)
         brows = film.strength(s.f, view, s.bones) if look.over is None else look.over
         body = np.median(s.fewP, 0)

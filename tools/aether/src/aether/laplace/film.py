@@ -208,9 +208,9 @@ def see(sitter, screen, cam, share, line, hand=1, coarse=False):
         fill(sitter.E, kernels.members(more, len(faces)), sitter.hull, screen.Ze, screen.edge)
 
 
-def enough(sitter, cam, least=8, most=16, gap=4.0):
-    """How many moments a frame needs, so that what moves fast does not fall apart into copies of itself: the fastest
-    hundredth of the points may jump gap pixels from one to the next."""
+def enough(sitter, cam, least=8, most=32, gap=1.5):
+    """How many moments a frame needs, so that what moves fast does not fall apart into copies of itself: from one to
+    the next, only the fastest hundredth of the points may jump more than gap pixels."""
     f = sitter.f
     m = np.array([[*cam[3:6]], [*cam[6:9]], [*cam[9:12]]])
     k = slice(None, None, max(len(f.rest) // 20000, 1))

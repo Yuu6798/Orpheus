@@ -10,7 +10,7 @@ from PIL import Image
 from aether import cli, contract
 
 numba = pytest.importorskip("numba")
-from aether.laplace import field, figure, film, kernels, light, paint, place, run, scene, stage  # noqa: E402
+from aether.laplace import field, figure, film, kernels, lens, light, paint, place, run, scene, stage  # noqa: E402
 from aether.laplace.between import Between, Moment, halves  # noqa: E402
 
 FRAMES = 13
@@ -409,6 +409,33 @@ def test_a_petal_keeps_its_shape_however_it_is_turned():
     lying, upright = pictures
     assert 400 < (lying > 0.4).sum() < 2000 and lying.max() > 0.8
     np.testing.assert_allclose(np.rot90(lying), upright, atol=1e-5)
+
+
+def test_what_moves_fast_is_painted_more_often():
+    """Nothing moves, or five points in a hundred cross 29 pixels while the shutter is open."""
+    n = 1000
+    figure = type("Figure", (), dict(rest=np.zeros((n, 3))))
+    still = np.zeros((n, 3), np.float32)
+    moved = still.copy()
+    moved[: n // 20, 0] = 0.29
+    cam = film.View.look([0, -4, 0], [0, 0, 0], 400, (96, 96)).row()
+    asked = [
+        film.enough(type("Sitter", (), dict(f=figure, open=still, shut=shut)), cam, 8, 32, gap)
+        for shut, gap in ((still, 1.5), (moved, 1.5), (moved, 0.5))
+    ]
+    assert asked == [8, 20, 32]
+
+
+def test_a_stem_is_as_soft_as_what_is_around_it():
+    """A thin dark stem in front of something much softer: no hard line. What the lens looks at stays as it is."""
+    picture, deep = np.full((64, 96, 3), 0.5, np.float32), np.zeros((64, 96), np.float32)
+    picture[:, 40:42], deep[:, 40:42] = 0.0, 0.3
+    picture[20:44, 60:84], deep[20:44, 60:84] = 0.9, 0.5
+    before = picture.copy()
+    lens.Lens((96, 64))(picture, deep, 2.0, 8.0)
+    step = np.abs(np.diff(picture[32, 24:56, 0]))
+    assert step.max() < 0.02 and picture[32, 40, 0] < 0.48
+    np.testing.assert_array_equal(picture[20:44, 60:84], before[20:44, 60:84])
 
 
 def test_what_is_behind_moves_with_the_camera():
