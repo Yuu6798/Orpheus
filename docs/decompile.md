@@ -76,6 +76,7 @@ uv run --no-sync mv decompile own.mp4 --category self_rendered --creator-signatu
    接写のある映像では `portrait` の部品、瞳の画面高の比率 `eye_line` と密度を調整します。
 4. 3 ツールを PATH 上に置くか、`--terpsichore`、`--daedalus`、`--aether` で
    各実行ファイルの絶対パスを指定してください。出力先は新規フォルダーです。
+   ワークベンチではインストール済みのコマンド名を使います。実行ファイルの変更は CLI だけで指定できます。
 
 ```sh
 mv decompile-recast LEDGER TAKE examples/recast/profile.json --out OUT
