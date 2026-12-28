@@ -71,6 +71,7 @@ only-include = [
     "src/aether/viewer/__init__.py",
     "src/aether/viewer/builder.py",
     "src/aether/viewer/splat.html",
+    "src/aether/waiting.py",
     "src/aether/wind.py",
 ]
 

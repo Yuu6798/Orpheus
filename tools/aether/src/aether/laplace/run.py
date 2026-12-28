@@ -7,8 +7,6 @@ had to be measured."""
 import json
 import math
 import shutil
-import sys
-import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +29,7 @@ from ..contract import (
 )
 from ..deform import _acting, _rate
 from ..raster import cameras
+from ..waiting import Pace, publish
 from . import figure as figures
 from . import film, light, place
 from .between import Moment
@@ -38,6 +37,7 @@ from .scene import Scene
 
 SPEC = "aether-laplace/0.1"
 RECORD = "aether-laplace-run/0.1"
+SEAL, NOTES = "seal.json", "progress.jsonl"  # of a run that is not finished yet
 TABLES = dict(place=place.PLACE, light=place.LIGHT, film=place.FILM, predict=place.PREDICT)
 USUAL = dict(every=2 / 15, check=1 / 30)  # seconds
 GLOW = np.array([0.045, 0.030, 0.018])
@@ -207,28 +207,29 @@ def continued(target, seal):
     if target.is_symlink() or target.is_junction() or (target.exists() and any(target.iterdir())):
         raise ValueError(f"output must be new or empty: {target}")
     work = target.with_name(f".{target.name}.laplace-tmp")
-    note = work / "seal.json"
     if work.exists():
-        if not note.is_file() or read(note) != seal:
+        if not (work / SEAL).is_file() or read(work / SEAL) != seal:
             raise ValueError(f"an unfinished run with other inputs is in the way, remove it first: {work}")
     else:
         work.mkdir(parents=True)
-        write(note, seal)
+        write(work / SEAL, seal)
     try:
         yield work
+        if target.is_dir():
+            target.rmdir()
+        publish(work, target)
     except BaseException:
-        if not (work / "progress.jsonl").is_file():  # nothing that would be worth going on from
+        if not (work / NOTES).is_file():  # nothing that would be worth going on from
             shutil.rmtree(work)
         raise
-    note.unlink()
-    if target.is_dir():
-        target.rmdir()
-    work.rename(target)
+    for name in (SEAL, NOTES):  # not before: a film without its name is still a film to go on from
+        (target / name).unlink()
 
 
-def _finished(folder, notes):
-    """Rows of the frames that an earlier run has written completely."""
-    rows = {}
+def _finished(folder, wanted):
+    """Rows of the wanted frames that an earlier run has written completely. Other pictures are taken away."""
+    rows, notes, pictures = {}, folder / NOTES, folder / "frames_beauty"
+    pictures.mkdir(exist_ok=True)
     if notes.is_file():
         for line in notes.read_text("utf-8").splitlines():
             try:
@@ -236,8 +237,11 @@ def _finished(folder, notes):
             except ValueError:  # the power went out while it was written
                 continue
             path = folder / row["file"]
-            if path.is_file() and digest(path) == row["sha256"]:
+            if row["T"] in wanted and path.is_file() and digest(path) == row["sha256"]:
                 rows[row["T"]] = row
+    kept = {folder / row["file"] for row in rows.values()}
+    for path in set(pictures.iterdir()) - kept:
+        path.unlink()
     return rows
 
 
@@ -261,34 +265,25 @@ def run(spec, target, against=None, proof=0, frames=None):
         raise ValueError("proof must be a number of frames")
     seal = dict(schema_version=RECORD, accepted=False, inputs=job.inputs(), code=engine(), environment=_machine())
     seal = json.loads(canonical(seal))
-    began, painted = time.perf_counter(), 0
+    whole = Pace()
     with continued(target, seal) as folder:
-        notes = folder / "progress.jsonl"
-        rows = {T: row for T, row in _finished(folder, notes).items() if T in wanted}
+        rows = _finished(folder, wanted)
         show = Film(job)
-        (folder / "frames_beauty").mkdir(exist_ok=True)
-        total = len(wanted)
         first = {c.T: c for c in job.shots}
-        ready = time.perf_counter()
+        pace = Pace(len(wanted), len(rows))
         for T, picture, asked in show.frames(set(wanted) - set(rows)):
             name = f"frames_beauty/{T:04d}.png"
             half = folder / "frames_beauty/half.tmp"
             Image.fromarray(picture).save(half, format="PNG", compress_level=4)
-            half.replace(folder / name)
+            publish(half, folder / name)
             source = first[T].source_frame
             row = dict(T=T, f=T if source is None else source, file=name, sha256=digest(folder / name))
             row["bytes"] = (folder / name).stat().st_size
             row["light"] = {key: round(float(v), 5) for key, v in asked.items()}
-            with notes.open("a", encoding="utf-8", newline="\n") as stream:
+            with (folder / NOTES).open("a", encoding="utf-8", newline="\n") as stream:
                 stream.write(canonical(row) + "\n")
             rows[T] = row
-            painted += 1
-            if painted == 1 or painted % 10 == 0:
-                each = (time.perf_counter() - ready) / painted
-                left = (total - len(rows)) * each / 60
-                print(
-                    f"{len(rows)}/{total}: {each:.1f} s a frame, {left:.0f} min left", file=sys.stderr, flush=True
-                )
+            pace.step()
         rows = [rows[T] for T in wanted]
         beauty = [{k: row[k] for k in ("T", "f", "file", "sha256", "bytes")} for row in rows]
         missing = sorted(set(every_t) - set(wanted))
@@ -308,13 +303,11 @@ def run(spec, target, against=None, proof=0, frames=None):
         if proof:
             summary["proof"] = _proof(show, proof)
         light_rows = [dict(T=row["T"], **row["light"]) for row in rows]
-        notes.unlink()
-        files = hashes(folder)
-        files.pop("seal.json")
+        files = {name: value for name, value in hashes(folder).items() if name not in (SEAL, NOTES, "laplace.json")}
         write(
             folder / "laplace.json", dict(seal, values=job.values, summary=summary, light=light_rows, files=files)
         )
-    result = dict(summary, seconds=round(time.perf_counter() - began, 1), painted=painted, accepted=False)
+    result = dict(summary, seconds=whole.seconds(), painted=pace.new, accepted=False)
     if against is not None:
         before, after = read(Path(against) / "laplace.json"), read(Path(target) / "laplace.json")
         names = set(before["files"]) | set(after["files"])

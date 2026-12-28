@@ -2,6 +2,7 @@
 
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -228,6 +229,59 @@ def test_an_interrupted_film_goes_on_and_ends_the_same(film_spec, whole, monkeyp
     assert contract.read(out / "laplace.json") == contract.read(whole[0] / "laplace.json")
     with pytest.raises(ValueError, match="new or empty"):
         run.run(film_spec, out)
+
+
+def test_a_finished_film_waits_for_its_name(film_spec, whole, monkeypatch):
+    rename, asked = Path.replace, []
+
+    def busy(self, target):
+        if self.is_dir():
+            asked.append(self.name)
+            if len(asked) < 3:
+                raise PermissionError(13, "a virus scanner reads it", str(self))
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "replace", busy)
+    result = run.run(film_spec, film_spec.parent / "scanned", against=whole[0])
+    assert asked == [".scanned.laplace-tmp"] * 3 and result["identical"]
+
+
+def test_a_film_that_cannot_get_its_name_is_not_painted_again(film_spec, whole, monkeypatch):
+    out = film_spec.parent / "opened"
+
+    def shut(work, target):
+        if work.is_dir():
+            raise PermissionError(13, "open in another program", str(work))
+        return work.replace(target)
+
+    monkeypatch.setattr(run, "publish", shut)
+    with pytest.raises(PermissionError):
+        run.run(film_spec, out)
+    monkeypatch.undo()
+    assert len(files(out.with_name(".opened.laplace-tmp"))) == FRAMES
+    result = run.run(film_spec, out, against=whole[0])
+    assert result["painted"] == 0 and result["identical"] and result["frames"] == FRAMES
+    assert contract.read(out / "laplace.json") == contract.read(whole[0] / "laplace.json")
+    assert sorted(p.name for p in out.iterdir()) == ["finish.json", "frames.json", "frames_beauty", "laplace.json"]
+
+
+def test_a_quick_look_after_an_interrupted_film_shows_only_what_was_asked_for(film_spec, whole, monkeypatch):
+    develop, painted = film.develop, []
+
+    def stop(*args, **options):
+        if len(painted) == 3:
+            raise KeyboardInterrupt
+        painted.append(1)
+        return develop(*args, **options)
+
+    out = film_spec.parent / "some"
+    monkeypatch.setattr(film, "develop", stop)
+    with pytest.raises(KeyboardInterrupt):
+        run.run(film_spec, out)
+    monkeypatch.undo()
+    assert run.run(film_spec, out, frames=[2, 9])["painted"] == 1
+    assert sorted(files(out)) == ["0002.png", "0009.png"]
+    assert files(out)["0002.png"] == files(whole[0])["0002.png"]
 
 
 def test_a_failed_start_leaves_nothing_behind(film_spec, monkeypatch):

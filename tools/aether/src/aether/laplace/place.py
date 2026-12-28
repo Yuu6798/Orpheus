@@ -77,7 +77,7 @@ PLACE = dict(
     gusts=(lambda value, name: _rows(value, name, _gust), []),  # (second, strength), from where the figure is
 )
 LIGHT = dict(
-    front="#e1e2eb",
+    front="#d1d2da",
     around="#5c6480",
     behind="#a9bcff",
     front_strength=(1.0, 0.0, 5.0),
@@ -182,14 +182,15 @@ def grow(seed, density, body, clearing, cards, shares):
     return [field.Field.join(out)] if out else []
 
 
-def around(sky, way, fill, glow):
-    """The light that comes from all sides, as Sitter.surround wants it."""
+def around(sky, way, fill, glow, bed):
+    """The light that comes from all sides, as Sitter.surround wants it. bed: from the flowers, along the ground."""
     ways, out = light.sphere(film.WAYS), []
     flat = way[:2] / max(math.hypot(*way[:2]), 1e-6)
     for w in np.concatenate([ways, -ways]):
         u = np.array([w[0], w[1], abs(w[2])])
         c = np.minimum(sky.at([u / np.linalg.norm(u)])[0], 0.9) * 1.2
         c = c + fill * (0.45 + 0.55 * max(w[2], 0)) + 1.8 * glow * max(w[:2] @ flat, 0) ** 2
+        c = c + bed * max(1 - abs(w[2]) / 0.35, 0)
         out.append(c * (0.55 if w[2] < 0 else 1.0))
     return np.array(out)
 
@@ -220,7 +221,10 @@ def build(figure, views, frames, given, lamps, *, first, last):
     kinds, shares = plants["kinds"], plants["shares"]
     if len(kinds) != len(shares) or not kinds or sum(shares) <= 0:
         raise ValueError("place.flowers needs as many shares as kinds, and one share above 0")
+    bed = np.zeros(3)
     if plants["density"] > 0:
+        lit = [0.5 * (linear(row[0]) + linear(row[1])) for row in kinds]
+        bed = np.average(lit, 0, shares) * (front * 0.66 + behind * 0.2) * min(plants["density"], 1.0)
         colours = [[tuple(int(v[i : i + 2], 16) for i in (1, 3, 5)) for v in row] for row in kinds]
         cards = field.Cards([seed + 2 + 5 * i for i in range(len(kinds))], colours)
         clearing = Clearing(views, middle, body, plants["clear_m"])
@@ -262,6 +266,6 @@ def build(figure, views, frames, given, lamps, *, first, last):
         fall=(tuple(front * 0.8), tuple(behind * 0.24)),
         drops=tuple(front * 0.75),
     )
-    round_ = around(sky, sky.way, linear(lamps["around"], lamps["around_strength"]), glow)
+    round_ = around(sky, sky.way, linear(lamps["around"], lamps["around_strength"]), glow, bed)
     now = np.array([*front, 1.0, *behind, *sky.way])
     return place, round_, now

@@ -5,7 +5,6 @@ because it moves fast and has fine edges. What is behind it is painted twice, wh
 mirrored world under the water. How far a camera moves in between is known exactly, and so is how far each thing is
 away: for every moment of the figure the nearer one of the two is moved to where it is seen then."""
 
-import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -121,13 +120,6 @@ class Scene:
         self.none = np.zeros((1, 1, 4), np.float32)
         self.between = Between(sitter, moment, **options)
         self.total = np.empty((size[1], size[0], 3), np.float32)
-        self.spent = {}
-
-    def _lap(self, name=None):
-        now = time.perf_counter()
-        if name:
-            self.spent[name] = self.spent.get(name, 0) + now - self._since
-        self._since = now
 
     def _blur(self, view):
         """What is sharp, and how fast other things lose their sharpness: a lens that looks at the figure."""
@@ -185,7 +177,6 @@ class Scene:
             at = k + (share - 0.5) * self.shutter
             view, second = self.view(at), at / self.fps
             mirror = self._mirrored(view, (0.0, 0.0), share, second, blur, look, light), view.row()
-            self._lap("mirror")
             cam = layer.cam = view.row((0.25 - 0.5 * i, 0.25 - 0.5 * i))
             layer.Z.fill(0)
             layer.deep.fill((1 - p.crisp) / blur[0])
@@ -194,15 +185,12 @@ class Scene:
             stage.behind(
                 cam, second, layer.seen, layer.Z, layer.deep, *mirror, *args, p.water, near, False, layer.one
             )
-            self._lap("sky and water")
             layer.Zt[:] = layer.Z
             sharp = blur[0], 0.0
             self._flowers(cam, second, sharp, layer.Z, layer.one, i, lambda at, d: ~self._among(at, d))
             _nearer(layer.Zt, layer.Z, layer.deep)
-            self._lap("flowers")
             self.lens(layer.one, layer.deep, *blur)
             layer.deep[layer.Z == 0] = 0  # the sky, which was only painted less soft than its distance asks for
-            self._lap("lens")
 
     def _reach(self, cam):
         """The room that the figure takes on the picture and in depth, a little more than exactly."""
@@ -224,7 +212,6 @@ class Scene:
     def paint(self, k, look, light):
         """The light that falls into the camera during frame k. The figure must stand there, see Sitter.stand."""
         s, p, H, one = self.sitter, self.place, self.size[1], self.screen
-        self._lap()
         view = self.view(k)
         cam, blur = view.row(), self._blur(view)
         p.water[stage.FROM : stage.FROM + 3] = look.ways[2]
@@ -241,7 +228,6 @@ class Scene:
             cam = view.row(move)
             width = self.line(view, float(np.linalg.norm(view.eye - body)), H) if self.line else 1.0
             film.draw(s, one, cam, share, light, look.now, 0, width, brows=brows)
-            self._lap("figure")
             layer = self.layers[min(int(share * len(self.layers)), len(self.layers) - 1)]
             _lay(one.seen, one.Z, one.one, cam, layer.cam, layer.Z, layer.deep, layer.one, self.shown)
             self._flowers(cam, second, blur, one.Z, one.one, i, self._among)
@@ -258,17 +244,13 @@ class Scene:
                 args = np.array(blur, float), one.Z, one.one
                 things.fly(cam, q[:, :3], size * cam[3:6], size * cam[6:9], tint, glow, *args)
             _add(self.total, one.one)
-            self._lap("in front")
         return self.total / n
 
     def frames(self, first, last, wanted=None):
         """The frames of one shot from first to last, or the wanted ones of them. Yields (frame, light in the camera,
         what was measured)."""
-        self._lap()
         for k, asked in self.between.frames(first, last, wanted):
             look = self.moment(k)
             self.sitter.stand(k, self.shutter, look.face)
             self.sitter.lamps(look.ways)
-            self._lap("light")
             yield k, self.paint(k, look, self.between.light), asked
-            self._lap()
