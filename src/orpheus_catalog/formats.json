@@ -370,6 +370,7 @@
    ],
    "readers": [
     "tools/daedalus/src/daedalus/inbetween/bridge.py",
+    "tools/daedalus/src/daedalus/preflight_data.py",
     "tools/daedalus/src/daedalus/verify.py",
     "tools/terpsichore/src/terpsichore/recast.py"
    ]
@@ -420,6 +421,23 @@
    "readers": []
   },
   {
+   "name": "daedalus-preflight",
+   "role": "report",
+   "summary": "描画前の骨格と揺れの検査結果、入力の照合値と直接描画を勧めるコマ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/preflight.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/gate/preflight.py"
+   ]
+  },
+  {
    "name": "daedalus-recast-rig",
    "role": "data",
    "summary": "衣装と髪の鎖、人体のカプセルと揺れの係数を保存する再演用の数値モデル",
@@ -433,6 +451,7 @@
     "tools/daedalus/src/daedalus/recast/rig.py"
    ],
    "readers": [
+    "tools/daedalus/src/daedalus/preflight_data.py",
     "tools/daedalus/src/daedalus/recast/rig.py"
    ]
   },
@@ -1130,6 +1149,21 @@
    "schemas": {},
    "writers": [
     "src/mv_pipeline/gate/overlay_text.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-preflight-report",
+   "role": "report",
+   "summary": "描画前の検査行と姿勢・予定キーの鮮度の照合結果",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/preflight.py"
    ],
    "readers": []
   },

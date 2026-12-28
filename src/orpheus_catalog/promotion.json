@@ -56,10 +56,11 @@
   {"prefix": "mv.fx.render", "formats": ["fx-shot", "fx-run"]},
   {"prefix": "mv.fx.stills", "formats": ["fx-shot"]},
   {"prefix": "mv.fx.timeline", "formats": ["fx-timeline", "fx-run"]},
-  {"prefix": "mv.gate.check", "formats": ["gate-config", "dance-timeline"]},
+  {"prefix": "mv.gate.check", "formats": ["gate-config", "dance-timeline", "daedalus-preflight", "gate-preflight-report"]},
   {"prefix": "mv.gate.faces", "formats": ["gate-boxes", "gate-faces-report"]},
   {"prefix": "mv.gate.final", "formats": ["gate-final-report"]},
   {"prefix": "mv.gate.flashes", "formats": ["gate-flash-report"]},
+  {"prefix": "mv.gate.preflight", "formats": ["daedalus-preflight", "gate-preflight-report"]},
   {"prefix": "mv.gate.tail", "formats": ["gate-tail-report"]},
   {"prefix": "mv.gate.timeline", "formats": ["dance-timeline", "gate-timeline-measured"]},
   {"prefix": "mv.handoff.check", "formats": ["handoff-check"]},
@@ -82,7 +83,8 @@
   {"prefix": "mv.workflow", "formats": ["orpheus-workflow", "orpheus-fx-evidence", "orpheus-workflow-chain"]},
   {"prefix": "terpsichore", "formats": ["terpsichore-job", "terpsichore-run"]},
   {"prefix": "terpsichore.dance", "formats": ["terpsichore-character", "terpsichore-dance", "terpsichore-dance-state", "terpsichore-job"]},
-  {"prefix": "daedalus", "formats": ["daedalus-kit", "daedalus-spec", "daedalus-manifest", "daedalus-faces", "daedalus-notes", "daedalus-freeze"]}
+  {"prefix": "daedalus", "formats": ["daedalus-kit", "daedalus-spec", "daedalus-manifest", "daedalus-faces", "daedalus-notes", "daedalus-freeze"]},
+  {"prefix": "daedalus.preflight", "formats": ["daedalus-manifest", "daedalus-recast-rig", "daedalus-preflight"]}
  ],
  "dossiers": [
   {"id": "mv.dance.plan", "compatibility": {"path": "docs/formats.md", "section": "## 互換の約束"}, "criteria": [], "approval": null},

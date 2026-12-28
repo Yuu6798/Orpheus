@@ -73,7 +73,7 @@ _DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
     ("update-lyrics",): {},
     ("import-assets",): {},
     ("fx", "timeline", "plan"): {},
-    **{("gate", action): {} for action in ("timeline", "demo")},
+    **{("gate", action): {} for action in ("timeline", "demo", "preflight")},
     **{("gate", action): {"external_process": "opt-in", "tools": ["ffmpeg"], "external_process_note": _PCM_NOTE}
        for action in ("lines", "voice", "notes", "repeat")},
     **{("fx", action): {} for action in ("accept", "demo", "guides", "masks", "points")},

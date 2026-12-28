@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
 import numpy as np
-import PIL
-import scipy
 
 from . import __version__
 from .coords import VIEWS
@@ -126,6 +124,9 @@ def engine():
 
 
 def environment():
+    import PIL
+    import scipy
+
     return dict(
         daedalus=__version__,
         python=platform.python_version(),

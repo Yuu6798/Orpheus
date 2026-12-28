@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 from .skinning import LEVELS
 
@@ -179,6 +178,8 @@ def humanoid(coords, config):
 
 def arc(a, b):
     """The shortest turns that take the directions a to the directions b."""
+    from scipy.spatial.transform import Rotation
+
     a, b = np.broadcast_arrays(np.asarray(a, float), np.asarray(b, float))
     w = 1 + (a * b).sum(-1, keepdims=True)
     return Rotation.from_quat(np.concatenate([np.cross(a, b), np.maximum(w, 1e-9)], axis=-1))
@@ -199,6 +200,8 @@ def swing_twist(turn, axis, away=None):
 
 def twist_of(turn, axis):
     """The part of the turns that goes around an axis, the near way round."""
+    from scipy.spatial.transform import Rotation
+
     q = turn.as_quat()
     angle = 2 * np.arctan2(q[:, :3] @ axis, q[:, 3])
     angle = (angle + np.pi) % (2 * np.pi) - np.pi
@@ -206,6 +209,8 @@ def twist_of(turn, axis):
 
 
 def helper_rotation(sk, info, rotation):
+    from scipy.spatial.transform import Rotation
+
     a, b = sk.index(info["start"]), sk.index(info["end"])
     base = rotation[:, a]
     delta = Rotation.from_matrix(base.transpose(0, 2, 1) @ rotation[:, b])

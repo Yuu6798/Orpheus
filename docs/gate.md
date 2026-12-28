@@ -85,17 +85,17 @@ uv run mv gate check gate.json [--out DIR] [--strict] [--require lyric_time,flas
 | 明滅（`flash` を書いたときだけ） | `flash`（`{"delta", "max_per_s"}`。既定値で測るなら `{}`）と、`master`（無ければ `video`） | どの 1 秒の窓でも、画面全体の明るさ（線形の相対輝度）の明滅が `max_per_s` 回以下（既定 3。変化は直前の山・谷から `delta` 以上、既定 0.10）。測り方と限界は下の「完成動画の明滅を測る」。**規格への適合を判定するものではない**。動画が無ければ未実施 |
 | 顔の見切れ（`face_cut` を書いたときだけ） | `faces`（`mv gate faces` の `faces.json`。`visible` つき）と `face_cut`（`{"min_visible", "roles"}`） | `roles`（既定 main）の枠の `min_visible`（既定 1.0）以上が画面に入る。切れたコマは役と label ごとにまとめて**要確認**（不合格にしない）。`visible` の無い faces では未実施。下の「顔の見切れを数える」 |
 | 重ねの字と顔（`overlay` を書いたときだけ） | `overlay`（`{"layers", "alpha", "roles"}`）と `faces` | `mv overlay` で重ねる透過の字（アルファ × 不透明度が `alpha` より大きい画素）が枠の中に無い。実測の主役の顔に重なれば**不合格**、推定の枠とほかの枠（手・扇など）は**要確認**。下の「重ねの字と顔」 |
-
 | 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。動画を読めず明滅を測れないときは不合格の行にし、ほかの検査の結果は残す。hooks で足した、timeline に載らない光も数える |
+| 描画前の骨格・物理（`preflight` を書いたときだけ） | 数値検査の報告。任意で姿勢と予定キー | 報告の 4 行と、指定した入力の SHA-256 を照合。未実施を含むときは未実施の行を残す |
 
-`flash` を書かない gate.json では、明滅は測らず、検査の行は上の 9 つのまま（合否も同じ）。
+任意の検査を一つも書かない gate.json では、検査の行は上の 9 つのまま（合否も同じ）。
 
 **見ていない検査は必ず報告に出る**: 報告（`gate_report.md`・`gate_report.json` の `coverage`）に、見た検査・未実施の検査（材料が無い）・未記載の検査
 （gate.json に鍵を書いていない）を、要る材料と一緒に並べる。既定では合否も終了コードも変えない。厳しくするのは頼んだときだけ:
 
 - `--strict`: 行のある検査に未実施が 1 つでもあれば終了コード 1。
-- `--require 名前`: その検査が未実施か未記載なら終了コード 1（`all` は全部）。繰り返しかカンマ区切り。
-- `--fail-on-warn 名前`: その検査の要確認を不合格として扱う（`all` は全部）。
+- `--require 名前`: その検査が未実施か未記載なら終了コード 1。繰り返しかカンマ区切り。`all` は従来の全検査と、記載または名指しした `preflight` を含みます。
+- `--fail-on-warn 名前`: その検査の要確認を不合格として扱う。`all` の範囲は `--require` と共通です。
 - 名前は `lyric_time` などの鍵か、報告の検査の名前。知らない名前は検査の前にエラー。使ったときだけ報告に `requirements` が残る。
 
 **揺れを窓ごとに測る**: `"jitter": {"window_s": 0.5}` を書くと、全体の RMS に加えて、窓ごとの RMS がいちばん大きい所も同じしきい値で見る。全体の
@@ -226,6 +226,53 @@ uv run mv gate tail final.mp4 [--out DIR] [--max-tail-s 1.0] [--window 0.1] [--f
 - 2026-11-17 に、リポジトリ外の試作の完成した動画 2 本（BT.709 で書き出し直したもの）に掛けた（実測）。
   - 演出版（29.0 秒）: 音は 28.5 秒（最後の鳴っている窓 28.4〜28.5 秒）で切れ、絵はその後 0.5 秒。`pass`。
   - 2D の再現版（30.2 秒）: 音は同じく 28.5 秒で切れ、絵はその後 1.7 秒。`warn`。試作の記録（「無音が 1.7 秒続く」）と同じ数。
+
+## 描画前の報告を照合する（`mv gate preflight`）
+
+[合成デモで数値報告を作る手順](daedalus.md)の後、描画を始める前に使います。実験段階です。
+受け渡すのは `daedalus-preflight/0.1` の JSON です。画像や動画、設計コードは開きません。
+
+```sh
+uv run mv gate preflight projects/check/preflight.json --poses projects/probe/take/poses.npz --keys keys.json --out projects/checked
+uv run mv gate preflight projects/check/preflight.json --strict --fail-on-warn
+```
+
+4 つの検査行と全体の整合を確認し、`--poses` と `--keys` を指定すると、それぞれのファイルの SHA-256 を報告の `inputs` と照合します。
+同名のまま内容を変えても、古い報告は `fail` です。元の照合値がない場合は `not_recorded` とします。明示したファイルだけが照合の対象です。
+報告自身に書かれたパスを開くことはありません。毎回の照合に必要な入力は毎回指定します。
+
+出力は `preflight_report.json`（`gate-preflight-report/0.1`）です。`--out` を省くと入力の隣に `<入力の拡張子を除いた名前>_gate_report` を作ります。
+未実施は合格に数えません。絵の好みや作品の採否は判定しません。`accepted` は常に `false` です。
+
+| 状態 | 単体コマンドの終了コード |
+| --- | --- |
+| 不合格があるか、`--fail-on-warn` 指定時に警告がある | `fail`、1 |
+| 未実施、記録なし、一部未測定がある | `incomplete`、通常は 0、`--strict` なら 1 |
+| 警告だけが残る | `pass_with_warnings`、0 |
+| 合格と情報行だけ | `pass`、0 |
+
+### 既存の検査表に追加する
+
+`gate.json` に `"preflight":"preflight.json"` と書けば報告だけを読みます。姿勢と予定キーの照合もする場合は、次のように同じ欄にまとめます。
+
+```json
+{
+  "timeline": "timeline.json",
+  "preflight": {"report": "preflight.json", "poses": "poses.npz", "keys": "keys.json"}
+}
+```
+
+```sh
+uv run mv gate check gate.json --require preflight --fail-on-warn preflight
+```
+
+各パスは `gate.json` のある場所が基準です。外側の `poses` はつなぎ目用の別の資料です。
+追加した「描画前の骨格・物理」の詳細は `gate_report/preflight_report.json` に残ります。
+未記載なら JSON の `coverage.not_configured` にだけ載り、Markdown の表にも行を増やしません。通常の合否は変わりません。
+既存の設定をそのまま使えるように、`all` には `preflight` を記載するか明示的に指定したときに加えます。
+`--require preflight` は未記載と未実施の両方で不合格、`--strict` は記載済みの検査の未実施で不合格にします。
+`--fail-on-warn preflight` は警告と未実施が混在しても警告を拾います。追加条件による不合格の理由は `requirements.unmet` に残ります。
+合成した入力で、この終了コード、ファイルの差し替え、SHA-256 が記録されていない場合、未記載時の 9 行を確認しました。実制作での誤警告率は未測定です。
 
 ## 3D で描いた動画の書き出しの表（`mv gate final`）
 

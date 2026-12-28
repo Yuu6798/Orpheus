@@ -1237,6 +1237,42 @@
       "promotion_criteria": ["実際のキャラクターの制作 1 本で、対応表から描画と衣装の検査まで通して記録する。"]
     },
     {
+      "ids": ["daedalus.preflight"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "合成した骨格、メッシュ、軌道と既存の合成デモで静的検査を確認した。",
+      "next_review": "投影規則の変更時か、別のリグを使った検証時。",
+      "reason": "合成データでの境界値と再現性を確認した段階。",
+      "scope": "固定カメラ、骨行列、有限の衝突形状、キメの虹彩、靴底と直接描画の推奨。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 描画前の骨格と揺れの検査（`daedalus preflight`）",
+          "summary": "合成軌道で貫入、遮蔽、浮き、停止、投影速度と深度逆転を作り、同一入力の報告をバイト比較した。"
+        }
+      ],
+      "limitations": ["衝突形状と投影の推奨は近似。全メッシュの接触や中割り画像の品質は保証しない。"],
+      "promotion_criteria": ["複数のリグと画角で見逃しと誤警告を記録し、直接描画した参照との比較で閾値を検証する。"]
+    },
+    {
+      "ids": ["mv.gate.preflight"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "合成データからの報告と入力の取り替えで単体と任意検査の結果を確認した。",
+      "next_review": "入力形式かゲートの合否規則を変更するとき。",
+      "reason": "合成した報告とファイルでの照合に限って確認した。",
+      "scope": "検査行の集計、姿勢と予定キーの SHA-256 比較、単体コマンドと任意検査の終了コード。",
+      "evidence": [
+        {
+          "path": "docs/gate.md",
+          "section": "## 描画前の報告を照合する（`mv gate preflight`）",
+          "summary": "未実施、記録なし、警告、不合格、古い報告と、任意検査を省いた場合の回帰を合成データで確認した。"
+        }
+      ],
+      "limitations": ["指定したファイルの一致だけを照合する。元の幾何検査を再計算せず、報告の作成者も証明しない。"],
+      "promotion_criteria": ["異なる制作環境での受け渡し、入力の差し替え、未実施の扱いを実制作で照合する。"]
+    },
+    {
       "ids": ["daedalus.inbetween"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-28",

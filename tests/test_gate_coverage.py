@@ -21,7 +21,7 @@ def write_gate(folder, line=None, **config):
 
 def test_checks_that_were_not_written_are_listed_in_both_reports(tmp_path):
     report, out = checks.run(write_gate(tmp_path))
-    assert [c["key"] for c in report["coverage"]["not_configured"]] == ["flash", "tail", "face_cut", "overlay", "beat_sync"]
+    assert [c["key"] for c in report["coverage"]["not_configured"]] == ["flash", "tail", "face_cut", "overlay", "beat_sync", "preflight"]
     assert [c["key"] for c in report["coverage"]["skipped"]] == ["lyric_time", "confirmed", "faces", "jitter", "seams", "beats", "export"]
     assert report["overall"] == "pass_with_skips" and "requirements" not in report
     page = (out / "gate_report.md").read_text(encoding="utf-8")

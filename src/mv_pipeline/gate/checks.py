@@ -15,6 +15,7 @@ gate.json のパスは gate.json のあるフォルダ基準（絶対パスも�
      "faces": "faces.json",                             [{"start", "end", "box": [x0,y0,x1,y1], "role": "main"}]（正規化座標）。"auto" で推定
      "spec": "spec.json",                               "faces": "auto" のときの dance の spec
      "tracks": "tracks.json",                           {"名前": [[t, x, y], …]}（人物に付く要素の位置。画素）
+     "preflight": "preflight.json",                     事前検査の報告。{"report", "poses", "keys"} なら鮮度も照合する
      "poses": "poses.json",                             [{"t": 秒, "points": [[x, y], …]}]（骨格。正規化座標）
      "beats": "analysis.json",                          "downbeats"・"beats"・"beats_s" のどれかの配列（無ければ timeline の beats）
      "flash": {"delta": 0.10, "max_per_s": 3},          書いたときだけ、master（無ければ video）の明滅を測る検査を足す（gate/flashes.py）
@@ -773,7 +774,9 @@ def _markdown(report):
     lines = [f"# 品質ゲート: {report['overall']}", "", f"timeline: `{report['timeline']}`", "",
              "| 検査 | 結果 | 内容 |", "| --- | --- | --- |"]
     lines += [f"| {c['check']} | {mark[c['status']]} | {c['summary']} |" for c in report["checks"]]
-    lines += [f"| {c['check']} | 未記載 | 見ていません（gate.json に `{c['needs']}` がありません） |" for c in report["coverage"]["not_configured"]]
+    # 未記載の preflight は JSON の coverage だけに載せ、従来の表をそのまま保つ。
+    lines += [f"| {c['check']} | 未記載 | 見ていません（gate.json に `{c['needs']}` がありません） |"
+              for c in report["coverage"]["not_configured"] if c["key"] != "preflight"]
     if "requirements" in report:
         missed = report["requirements"]["unmet"]
         lines += ["", "## 求めた条件", "", *([f"- {m['check']}: {m['reason']}" for m in missed] or ["- 満たしています"])]
@@ -926,17 +929,24 @@ def run(config_path, out=None, strict=False, require=None, fail_on_warn=None):
     flash_report, tail_report, overlay_report = _run_optional_checks(
         checks, timeline, scoped, video, master, faces, base, load, layers, flash, ending, face_cut, overlay, sync
     )
+    out = Path(out) if out else base / "gate_report"
+    preflight_summary = None
+    if "preflight" in config:
+        from . import preflight
+        row, preflight_summary = preflight.configured(config["preflight"], base, out)
+        checks.append(row)
     statuses = {c["status"] for c in checks}
     overall = ("fail" if "fail" in statuses else "pass_with_skips" if "skip" in statuses
                else "pass_with_warnings" if "warn" in statuses else "pass")
     report = {"overall": overall, "timeline": str(path_of("timeline")), "thresholds": th, "checks": checks,
               "coverage": coverage.coverage(checks)}
+    if preflight_summary is not None:
+        report["preflight"] = preflight_summary
     if wanted is not None:
         missed = coverage.unmet(checks, wanted)
         report["requirements"] = {**wanted, "unmet": missed, "overall_without_requirements": overall}
         if missed:
             report["overall"] = "fail"
-    out = Path(out) if out else base / "gate_report"
     out.mkdir(parents=True, exist_ok=True)
     if flash is not None:
         from . import flashes
