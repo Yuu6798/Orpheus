@@ -13,21 +13,34 @@ from daedalus.rig import quaternion as Q
 def trials(values, keep=None):
     work = []
     targets = la.GRID[1 : len(values) + 1]
-    solver = SimpleNamespace(x=np.zeros(1), root=np.zeros(1), old=np.zeros(1))
-    solver.look = lambda x, _: {"inside_mm": x}
 
-    def step(frame, warm, plan):
-        # A discarded path leaves all three arrays at an intermediate step.
-        assert solver.x[0] == solver.old[0] == solver.root[0] == frame - warm
-        solver.x += 1
-        solver.root += 1
-        solver.old += 1
-        index = targets.index(plan[-1].target)
-        work.append((index, frame))
-        return values[index][frame], None
+    class ScriptedSolver(Solver):
+        def __init__(self):
+            self.x, self.root, self.old = np.zeros(1), np.zeros(1), np.zeros(1)
 
-    rollout = SimpleNamespace(prepare=lambda *_: la.SwayState.capture(solver), solver=solver, step=step)
-    score = la.Rollout.trials(rollout, (0, 0, len(values[0])), [], keep)
+        def look(self, turn, place):
+            return {"inside_mm": turn}
+
+    class ScriptedRollout(la.Rollout):
+        def __init__(self):
+            self.solver = ScriptedSolver()
+
+        def prepare(self, warm, first, plan):
+            return la.SwayState.capture(self.solver)
+
+        def step(self, index, warm, plan):
+            # A discarded path leaves all three arrays at an intermediate step.
+            s = self.solver
+            assert s.x is not None and s.old is not None and s.root is not None
+            assert s.x[0] == s.old[0] == s.root[0] == index - warm
+            s.x += 1
+            s.root += 1
+            s.old += 1
+            choice = targets.index(plan[-1].target)
+            work.append((choice, index))
+            return values[choice][index], None
+
+    score = ScriptedRollout().trials((0, 0, len(values[0])), [], keep)
     return [score(p) for p in targets], work
 
 
@@ -66,7 +79,8 @@ def test_sole_violation_is_at_the_last_frame_and_the_earlier_tie_wins():
 @pytest.mark.parametrize("keep", [False, True, -1, 0, 1.0])
 def test_invalid_rank_limit_is_rejected_before_warming(keep):
     with pytest.raises(ValueError, match="positive integer"):
-        la.Rollout.trials(None, None, None, keep)
+        # No solver or initial state is available before validation.
+        la.Rollout.__new__(la.Rollout).trials((0, 0, 1), [], keep)
 
 
 def test_no_limit_and_a_large_limit_finish_all_paths():
@@ -85,8 +99,10 @@ def test_moving_bars_match_individual_rotations_in_original_order():
         for i, b in enumerate([1, 0, 1])
     ]
     bars[-1]["out"] = np.eye(3)
-    solver = SimpleNamespace(skeleton=SimpleNamespace(rest=rest), bars=bars)
-    world = Solver._world_bars(solver, turn, place)
+    solver = Solver.__new__(Solver)
+    solver.skeleton = SimpleNamespace(rest=rest)
+    solver.bars = bars
+    world = solver._world_bars(turn, place)
     for bar, (original, a, d, out) in zip(bars, world, strict=True):
         assert bar is original
         b = bar["bone"]
@@ -97,4 +113,4 @@ def test_moving_bars_match_individual_rotations_in_original_order():
         else:
             assert out is None
     solver.bars = []
-    assert not Solver._world_bars(solver, turn, place)
+    assert not solver._world_bars(turn, place)
