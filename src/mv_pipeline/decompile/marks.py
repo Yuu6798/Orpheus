@@ -60,21 +60,22 @@ def _performance(mark):
 
 
 def _portrait_view(keys, cameras):
-    """A linear facial turn and a smooth camera slerp can peak *between* two valid poses."""
+    """Check all sight lines between anchors, including the eased camera translation."""
     times = [k["frame"] for k in keys]
     frames = [cam["T"] - 1 for cam in cameras]
 
     def angle(name):
         return np.interp(frames, times, [k.get(name, 0) for k in keys])
 
-    # Match the separate renderer's convention. Camera -Z in world space,
-    # transformed into the local coordinates of the yawed and pitched drawing.
+    # The source head is the best available center until the new artwork is built.
+    # Aether checks the final center after placement and breathing.
     total = angle("head_yaw_deg") + angle("body_yaw_deg")
     if np.any(np.abs(total) > 15):
         return False
     yaw = np.deg2rad(total)
     pitch = np.deg2rad(angle("head_pitch_deg"))
-    x, y, z = -np.array([cam["matrix"] for cam in cameras])[:, :3, 2].T
+    eye = np.array([cam["matrix"] for cam in cameras])[:, :3, 3]
+    x, y, z = (np.array([cam["dancer"] for cam in cameras]) - eye).T
     right = np.cos(yaw) * x + np.sin(yaw) * y
     flat = -np.sin(yaw) * x + np.cos(yaw) * y
     front = np.cos(pitch) * flat + np.sin(pitch) * z
@@ -84,7 +85,7 @@ def _portrait_view(keys, cameras):
         np.all(
             (front > 0)
             & (np.abs(np.arctan2(right, front)) <= limit)
-            & (np.abs(np.arcsin(np.clip(up, -1, 1))) <= limit)
+            & (np.abs(np.arctan2(up, np.hypot(right, front))) <= limit)
         )
     )
 
