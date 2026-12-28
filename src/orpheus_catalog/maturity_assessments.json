@@ -355,6 +355,20 @@
       "promotion_criteria": ["口形と時刻の対応、補間と重みの互換性を固定する。"]
     },
     {
+      "ids": ["mv.decompile"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "境界が既知の短い映像と独立した二回の復号結果を比較。",
+      "next_review": "次回の実制作または抽出方式を変更したとき。",
+      "reason": "色と背景構造から検出したカットは、作り手の指示と一致するとは限らない。",
+      "scope": "一定 fps の動画からショット、キメ候補、背景レシピを抽出する。",
+      "evidence": [
+        {"path": "docs/decompile.md", "section": "動画を演出台帳にする", "summary": "境界、閃光、権利情報と同じ入力での再実行を検査。"}
+      ],
+      "limitations": ["画面の大きな変化はカットの誤認がありうる。色やフローは推定値。"],
+      "promotion_criteria": ["別の作品でも人の決めた境界、キメ、背景を抽出結果と照合する。"]
+    },
+    {
       "ids": ["mv.mouth-track"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-22",

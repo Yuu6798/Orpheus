@@ -41,6 +41,8 @@ _DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
     ("lyrics", "convert"): {},
     ("lyrics", "merge"): {},
     ("lipsync",): {},
+    ("decompile",): {"external_process": "always", "tools": ["ffmpeg"],
+                     "external_process_note": "動画と音声をローカルで復号する"},
     ("mouth-track",): {"external_process": "always", "tools": ["ffmpeg"],
                        "external_process_note": "ローカルで動画を復号する"},
     ("mora-draft",): _OTHER_AUDIO,

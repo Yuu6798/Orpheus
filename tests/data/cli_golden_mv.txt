@@ -16,6 +16,7 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   song-clip           直した歌詞時刻で、曲の一部だけを短く試写する
   archive             作業データの整理・Google Drive 退避・復元
   story               世界観と素材を管理し、曲から絵コンテを作る
+  decompile           自作・許諾動画のカット、キメと背景を演出台帳にする
 
 画面で作業する
   workbench           編集・試写・ほかの命令をまとめた手元用の画面を開く
@@ -82,7 +83,7 @@ options:
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--lock-wait"], "dest": "lock_wait", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "SECONDS"}
 {"options": ["--detailed-exit-codes"], "dest": "detailed_exit_codes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "formats", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-clip", "song-history", "workbench", "features", "story"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "decompile", "workflow", "formats", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-clip", "song-history", "workbench", "features", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -1831,6 +1832,32 @@ options:
 {"options": ["--include-estimated"], "dest": "include_estimated", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv decompile
+usage: mv decompile [-h] --category {self_rendered,self_ai_storyboard,licensed_reference} --creator-signature CREATOR_SIGNATURE [--starts FRAME [FRAME ...]] [--beats BEATS] --out OUT source
+
+自作・許諾動画から再演用のカットとキメ、背景の演出台帳を作る
+
+positional arguments:
+  source                一定 fps の動画
+
+options:
+  -h, --help            show this help message and exit
+  --category {self_rendered,self_ai_storyboard,licensed_reference}
+                        自作、自作の生成絵コンテ、利用許諾済みの資料のいずれか
+  --creator-signature CREATOR_SIGNATURE
+                        作成者の署名。権利を確認した入力だけを使う
+  --starts FRAME [FRAME ...]
+                        0 から始まるショット始点の列。省略時は自動検出
+  --beats BEATS         拍の秒数の配列 JSON。省略時は音声の強い立ち上がりを使う
+  --out OUT             台帳を保存する新しいフォルダー
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--category"], "dest": "category", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["self_rendered", "self_ai_storyboard", "licensed_reference"], "required": true, "metavar": null}
+{"options": ["--creator-signature"], "dest": "creator_signature", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--starts"], "dest": "starts", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": "FRAME"}
+{"options": ["--beats"], "dest": "beats", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv workflow
 usage: mv workflow [-h] {plan,prepare,check,omit,restore} ...
 

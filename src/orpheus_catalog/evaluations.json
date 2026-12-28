@@ -9556,6 +9556,63 @@
         "髪、袖、霧による遮蔽"
       ],
       "source": "docs/evaluations.md の「実キャラクターと花びらを同時に描いた全コマで色と深度を照合する」"
+    },
+    {
+      "id": "eval.decompile.shots.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "動画から背景とキメの候補を抽出し、予め指定したカットと自動検出の結果を区別できるか",
+      "targets": [
+        "mv.decompile"
+      ],
+      "design": "自作の15秒動画2本を使用。30 fpsの5カットの編集票を自動検出と比較し、24 fpsの別映像は自動と12ショット指定で別々に実行。さらに単色に図形を置いた合成360コマに1コマと2コマの閃光を挿入。各条件のJSONとNPZのSHA-256を比較した。",
+      "results": [
+        {
+          "metric": "known_edits",
+          "label": "5カットの映像で編集票と一致した境界（先頭を除く）",
+          "unit": "count",
+          "stat": "single",
+          "value": 4
+        },
+        {
+          "metric": "detected_shots",
+          "label": "別映像で自動検出した区間",
+          "unit": "count",
+          "stat": "single",
+          "value": 18
+        },
+        {
+          "metric": "supplied_shots",
+          "label": "同じ別映像で指定した区間",
+          "unit": "count",
+          "stat": "single",
+          "value": 12
+        },
+        {
+          "metric": "replay_files",
+          "label": "2本の実映像、3条件で一致したファイル",
+          "unit": "count",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "false_flash",
+          "label": "合成の一過性の閃光による余分な境界",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "5カットの4境界が一致し、別映像は自動で18区間、指定で12区間。3条件で台帳を再現した。",
+      "limitations": [
+        "2本のうち1本では編集票と映像内の切り替わり位置が異なる。指定値の再現は自動検出の精度に含めない。"
+      ],
+      "not_measured": [
+        "音楽上のキメの正解率",
+        "別OSでの一致"
+      ],
+      "source": "docs/evaluations.md の「動画を自動で分けた場合と編集票で分けた場合を照合する」"
     }
   ]
 }
