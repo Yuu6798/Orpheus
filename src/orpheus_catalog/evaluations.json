@@ -9853,6 +9853,136 @@
       "source": "docs/evaluations.md の「歩行の原画と中間の画素差」"
     },
     {
+      "id": "eval.daedalus.inbetween_gaps.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "原画の要るコマを写っていない面の検算で決め、途中の姿勢を使って描くと、枚数と全コマの3D描画との差はどうなるか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "市松模様を塗った合成人形の歩行65コマ、一回転65コマ、二回転228コマと、描き込んだ見本の人形の一回転61コマ。原画以外のコマを全コマの3D描画と比べる。",
+      "results": [
+        {
+          "metric": "walk_drawings",
+          "label": "歩行で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 3
+        },
+        {
+          "metric": "walk_mean",
+          "label": "歩行の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.065
+        },
+        {
+          "metric": "walk_max",
+          "label": "歩行の差分面積の最大",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.266
+        },
+        {
+          "metric": "previous_mean",
+          "label": "0.1（原画9枚）の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.317
+        },
+        {
+          "metric": "unknown_pose_mean",
+          "label": "途中の姿勢を原画から補間したときの平均（原画9枚）",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.193
+        },
+        {
+          "metric": "turn_drawings",
+          "label": "一回転で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "turn_mean",
+          "label": "一回転の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.097
+        },
+        {
+          "metric": "two_turns_drawings",
+          "label": "二回転228コマで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "two_turns_mean",
+          "label": "二回転の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.107
+        },
+        {
+          "metric": "detailed_drawings",
+          "label": "描き込んだ見本の一回転で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 10
+        },
+        {
+          "metric": "detailed_mean",
+          "label": "描き込んだ見本の一回転の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.011
+        },
+        {
+          "metric": "fixed_turn_drawings",
+          "label": "一回転で同じ検算を通す固定間隔の原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 7
+        },
+        {
+          "metric": "detailed_wrong_layer",
+          "label": "描き込んだ見本で、隠れた面に同じ部品の手前の面の色を使った点",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.78
+        },
+        {
+          "metric": "walk_seconds",
+          "label": "歩行65コマの処理時間",
+          "unit": "s",
+          "stat": "single",
+          "value": 28.3
+        },
+        {
+          "metric": "matching_files",
+          "label": "再生成で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 69
+        }
+      ],
+      "headline": "3枚の原画で歩行の差分面積は平均0.065%（従来の経路は9枚で4.317%）。差の大半は途中の姿勢を使う効果で、姿勢を知らなければ4.193%。一回転は6枚。",
+      "limitations": [
+        "合成人形の正投影だけ。動きの速さがほぼ一定で、固定間隔との枚数の差は小さい。",
+        "軽い人形では全コマを3Dで描く方が速い。減るのは原画の枚数。",
+        "同じ部品が約2画素の隙間で折り重なる所は見分けられず、手前の面の色を拾うことがある。"
+      ],
+      "not_measured": [
+        "人が描いた絵や画像生成の絵を渡したときの出来",
+        "緩急のある振付と実際のキャラクター",
+        "遠近の付いたカメラ"
+      ],
+      "source": "docs/evaluations.md の「原画を頼むコマをエンジンが決めたときの枚数と画素差」"
+    },
+    {
       "id": "eval.daedalus.perform.2026-12-28",
       "date": "2026-12-28",
       "recorded_on": "2026-12-28",
@@ -9915,6 +10045,151 @@
         "別の衣装を使った演技の採用率"
       ],
       "source": "docs/evaluations.md の「多方向の設定画による五カットの検査」"
+    },
+    {
+      "id": "eval.mv.decompile-recast.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "別の体格と衣装で演出台帳を再演した際、衣装と瞳の検査結果やカラーと深度を再現できるか。",
+      "targets": [
+        "mv.decompile-recast",
+        "terpsichore.recast",
+        "daedalus.recast",
+        "aether.render"
+      ],
+      "design": "自作映像の12カットと35個の確認済みのキメを使い、脚長比0.898、別衣装のモデルで24 fps、960×540の15秒を再演した。初回はカメラの回り込み、次は目印を見直して身体を旋回させ、各条件で2回ずつ作った。spin_で始まる指標は後者、ほかは初回の結果。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "出力コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 360
+        },
+        {
+          "metric": "matched_files",
+          "label": "一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 746
+        },
+        {
+          "metric": "affected_frames",
+          "label": "補正前に衣装の侵入を検出したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 46
+        },
+        {
+          "metric": "peak_before",
+          "label": "補正前の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 13.53614221
+        },
+        {
+          "metric": "peak_after",
+          "label": "補正後の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "sole_deviation",
+          "label": "接地時の靴底の最大絶対偏差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.78e-13
+        },
+        {
+          "metric": "iris_frames",
+          "label": "可視の瞳の検査を行ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 305
+        },
+        {
+          "metric": "remaining_frames",
+          "label": "指定前景の遮蔽が残ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "petal_error",
+          "label": "花弁の目標点までの最大検算誤差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 6.385e-06
+        },
+        {
+          "metric": "spin_matched_files",
+          "label": "旋回時に一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 746
+        },
+        {
+          "metric": "spin_affected_frames",
+          "label": "旋回時に補正前の衣装の侵入を検出したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 55
+        },
+        {
+          "metric": "spin_peak_before",
+          "label": "旋回時に補正する前の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 22.7385541
+        },
+        {
+          "metric": "spin_peak_after",
+          "label": "旋回時に補正した後の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "spin_chain_after",
+          "label": "旋回時に補正した後の鎖の余白への最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0.36751636
+        },
+        {
+          "metric": "spin_sole_deviation",
+          "label": "旋回時の接地の靴底の最大絶対偏差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.64e-13
+        },
+        {
+          "metric": "spin_iris_frames",
+          "label": "旋回時に可視の瞳を検査したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 309
+        },
+        {
+          "metric": "spin_remaining_frames",
+          "label": "旋回時に指定前景の遮蔽が残ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "カメラの回り込みと身体の旋回を別々に再演し、どちらも衣装面の侵入が補正後0 mm、2回の出力が全746ファイルで一致した。",
+      "limitations": [
+        "検査は登録した三角形と人体のカプセル、可視の瞳と指定前景、各出力コマに限る。",
+        "足の目印70点中67点は推定。元の映像の関節や画面外の動きの正解を測った結果ではない。"
+      ],
+      "not_measured": [
+        "機種をまたぐ再現性",
+        "衣装の自己衝突、コマ間の連続衝突と人による演技の採否"
+      ],
+      "source": "docs/evaluations.md の「衣装と体格を替えた十二カットの再演」"
     }
   ]
 }

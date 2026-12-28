@@ -368,3 +368,19 @@ uv run --no-sync --project tools/aether aether freeze projects/aether-demo/spec.
 再生成が一致したときだけ、`take` に結果と入力の控え、`src/aether` に実装を保存します。
 依存パッケージは `uv.lock` から復元します。凍結先を移したら、そのフォルダーで `uv sync --locked --no-dev`、
 `uv run --no-sync aether verify .` の順に実行します。
+
+## 再演する瞳の全密度検査
+
+`aether render` と `aether preview` の入力に `recast` を指定できる。
+[再演コマンド](decompile.md#衣装と体格を替えて全カットを再演する)が各カットの
+`face`（顔の表面）、`irises`（瞳の部品名の配列）、`occluders`（検査する前景部品名の配列）、
+`stage_recipe`（台帳の背景）を設定する。顔と虹彩と遮蔽物には別の部品を割り当てる。
+
+投影・露光・焦点処理の後、虹彩に寄与する粒子をすべて使い、画素単位の深度範囲を得る。
+虹彩の手前の顔表面だけで透過率が 0.5 以下になる画素は裏側と見なし、保護しない。
+対象の前景、舞台、霧や花弁が可視の瞳より手前か同じ深度にあるとき、その画素への
+寄与を落とす。Numba でも該当タイルは共通の NumPy 経路で深度順に合成する。
+合成直前に残った正の寄与を数え、`samples[].recast` に `iris_pixels`、
+`hidden_by_face_pixels`、`suppressed_samples`、`remaining_samples` を残す。
+粒子と画素の組の数と画素数は別の指標。瞳のない背面や閉眼もあり、残数ゼロだけでは
+表情や構図の良さは決められない。未登録の衣装部品は検査しない。

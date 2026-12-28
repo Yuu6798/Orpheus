@@ -284,6 +284,28 @@ def test_every_offered_command_has_a_form_and_none_sends_or_runs_other_programs(
         assert all(field["kind"] in {"path", "text", "number", "choice", "flag", "switch"} for field in row["fields"])
 
 
+def test_recast_uses_only_the_installed_tools_from_the_workbench(tmp_path):
+    folders = Folders([tmp_path])
+    command = "decompile-recast"
+    form = next(r for g in commands.catalog() for r in g["commands"] if r["command"] == command)
+    values = dict(ledger="0/ledger", take="0/take", profile="0/profile.json", out="0/out", backend="numpy")
+    assert {f["name"] for f in form["fields"]} == set(values)
+    argv = commands.arguments(command, values, folders)
+    assert commands.verify(argv, folders) == argv
+    parser = cli.parser()
+    for name in ("terpsichore", "daedalus", "aether"):
+        with pytest.raises(PipelineError):
+            commands.arguments(command, {**values, name: "0/tool"}, folders)
+        # A saved command must pass the same check, even for an in-folder path
+        # or when an explicit value happens to equal the CLI default.
+        for text in (str(tmp_path / "tool"), name):
+            direct = [command, "--" + name, text, *argv[1:]]
+            assert getattr(parser.parse_args(direct), name) == text
+            with pytest.raises(RecoveryError) as error:
+                commands.verify(direct, folders)
+            assert error.value.recovery_code == "PERMISSION_DENIED"
+
+
 def test_form_values_become_the_arguments_of_the_cli(tmp_path):
     folders = Folders([tmp_path])
     argv = commands.arguments("fx draft", {"material": "0/素材 1", "out": "0/o", "place_lines": "top a b\nbottom c", "crf": "15", "review": True}, folders)

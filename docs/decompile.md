@@ -49,5 +49,57 @@ uv run --no-sync mv decompile own.mp4 --category self_rendered --creator-signatu
 - `body_yaw_deg` は世界座標での身体の向きです。骨格をその向きに回してからカメラを求めます。台帳のカメラは世界座標、`joints_m` は身体と共に回る局所座標です。身体の向きを省略した場合、正面を基準に相対回転をカメラで表します。
 - 頭と身体の左右角の和や、カメラ位置から頭部への視線を原画に対して測った上下・左右角が 15 度を超えたら全身の 3D 描画に切り替えます。カメラ位置と表情は補間の仕方が違うため、原画の間も全コマ確認します。差し替え後は Aether が呼吸を反映した実際の原画中心でも検査します。
 - 手・足の見かけ面積 `area_px2` を、正面換算面積 `reference_area_m2 × (focal_px / 奥行き)^2` で割ります。標準身長での既定面積は手 0.009、足 0.018 m² です。向きや靴の形に応じて実測値を指定できます。比が 1.5 以上なら平方根を描画倍率とし、12 倍を超える入力はエラーにします。Daedalus の `rig.foreshorten.envelope` はショット内だけで前後 0.4 秒の余弦窓を作り、近いキメ間は滑らかにつなぎます。`apply` でカメラ面内だけを拡大した行列を `rig.jacobian.deform` に渡します。接地・物理には元の行列を使います。
-- 誇張のあるショットは `foreshortened_3d` です。それ以外で全キメの顔・胸像の画面高比 `face_height_ratio` が 0.45 以上、`head_yaw_deg` と `head_pitch_deg` が ±15 度以内、カメラ各軸と身体 `body_yaw_deg` の振れ幅が各 15 度以内なら `closeup_25d` です。顔比や頭の左右角が不明な時は `full_3d` にします。`expression`、`blink`、`mouth_open` と接地足 `contacts` も記録できます。
+- 誇張のあるショットは `foreshortened_3d` です。それ以外で全キメの顔・胸像の画面高比 `face_height_ratio` が 0.45 以上、`head_yaw_deg` と `head_pitch_deg` が ±15 度以内、カメラ各軸と身体 `body_yaw_deg` の振れ幅が各 15 度以内なら接写の候補です。
+  全コマで身体と頭の左右角の和と、原画に対するカメラの上下・左右の角度が ±15 度以内なら `closeup_25d` です。範囲を外れるときや、顔比や頭の左右角が不明なときは `full_3d` にします。
+  `expression`、`blink`、`mouth_open` と接地足 `contacts` も記録できます。
+- `yaw_deg` は舞台に対するカメラの角度、`body_yaw_deg` は身体の回転です。台帳の `joints_m` は身体の回転を掛ける前の座標です。再演時に回転を一度だけ掛けます。
 - 出力は台帳のほかに `model3d-cameras/0.1` 形式の `cameras.json`（T は 1 始まり、`x_shot_id`、カット内のみ球面補間）と `key_anchors.npz` の `joint_names rest_m joints_m confidence` です。座標は m、+Z が上で −Y が正面です。関節表のハッシュも台帳に残します。
+
+## 衣装と体格を替えて全カットを再演する
+
+`mv decompile-recast LEDGER TAKE PROFILE --out OUT` は、確認済みの演出台帳、
+別の Daedalus モデル、再演設定を使って、全カットをひとつの無音の映像にします。
+入力映像や音楽の再配布を伴いません。出力の `accepted` は常に `false` です。
+
+1. 上記の `mv decompile --marks` で作ったフォルダーを `LEDGER` に指定します。
+   自動検出の結果を見直し、画面から外れた手足や接地足を確認してください。
+   キメとカメラのない候補台帳では実行できません。
+2. 信頼できるモデルだけを使います。付属の人形を試すには
+   `tools/daedalus/examples/move_spec.json` と同じ場所にある `move_build.py` を
+   両方とも新しい作業フォルダーにコピーし、設計書の最上位に `"recast": true` を
+   追加して `daedalus build move_spec.json TAKE` を実行します。
+   **build は組立コードを実行します**。再演では数値化した鎖を使います。
+3. [付属の設定例](../examples/recast/profile.json)は 16:9、160×90 の試写用です。
+   `resolution` は元と同じ縦横比で幅・高さとも偶数にします。省略時は元の解像度です。
+   実際の部品に合わせて `face`、`irises`、`occluders`、`collisions` を指定します。
+   例の余白は脚に加えた 5 px × 0.0045 m/px で、検査対象はスカートと脚です。
+   接写のある映像では `portrait` の部品、瞳の画面高の比率 `eye_line` と密度を調整します。
+4. 3 ツールを PATH 上に置くか、`--terpsichore`、`--daedalus`、`--aether` で
+   各実行ファイルの絶対パスを指定してください。出力先は新規フォルダーです。
+   ワークベンチではインストール済みのコマンド名を使います。実行ファイルの変更は CLI だけで指定できます。
+
+```sh
+mv decompile-recast LEDGER TAKE examples/recast/profile.json --out OUT
+```
+
+- [Terpsichore](terpsichore.md#演出台帳を新しい体格に合わせる) が骨長と質量に合わせて
+  `body/` に動作を作り、[Daedalus](daedalus.md#別衣装の動作と接写を再生成する) が
+  `cast/` に衣装、物理姿勢、描画姿勢とカメラを作ります。
+- Aether は 3D の静止粒子を 1 回焼き、各カットの頭で露光履歴を切り替えます。
+  `lens`、`motion_blur`、`bake`、`character_light`、`look`、
+  `depth_range_m` を渡せます。`fields` はカット番号を文字列にしたキーで指定します。
+  花弁の目標の `T` はカット内で 1 始まりです。`wind_field` に共有風場の値を入れると
+  髪と花弁が同じ風の設定を使います。既定は NumPy、任意の高速版は `--backend numba` です。
+- `frames_beauty/` と `frames_depth/` に 1 始まりの RGB と 16 bit 深度の PNG、
+  `recast.mp4` に試写映像、`recast.json` に接地・衣装・[瞳の遮蔽](aether.md#再演する瞳の全密度検査)
+  とハッシュが残ります。台帳の `frame` は 0 始まりです。入力の取り違え、未解決の侵入、
+  残存する遮蔽、コマ欠落やハッシュ不一致がある場合は、完成フォルダーを作りません。
+
+手足が画面外のときは推定を含みます。接地の精度、指定した衣装の侵入量、瞳の検査だけで
+演技や画質を判定できないため、試写してから採否を決めてください。
+
+開発時はルート環境に `analysis` と `fx` を入れ、`tools/daedalus`、
+`tools/terpsichore`、`tools/aether` でそれぞれ `uv sync --locked` を実行します。
+`uv run --no-sync pytest -q tests/recast_smoke.py` は合成した 2 カットについて、
+3 つの実行ファイルを 2 回ずつ呼び出し、映像・深度を含むすべての出力の SHA-256 を比較します。
+独立環境を用意しない通常のルートテストでは、コマ番号、画像形式、残存遮蔽と改変検出を検査します。

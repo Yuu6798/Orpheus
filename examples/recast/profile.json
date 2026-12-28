@@ -1,0 +1,29 @@
+{
+  "schema_version": "orpheus-recast/0.1",
+  "mass_kg": 51,
+  "inertia_kg_m2": 8,
+  "collisions": [
+    {"bar": "leg", "cloth": ["skirt"], "clearance_m": 0.0225}
+  ],
+  "irises": ["eye.R", "eye.L"],
+  "face": "head",
+  "occluders": ["cap"],
+  "resolution": [160, 90],
+  "bake": {
+    "density_per_cm2": {"default": 1, "head": 4, "cap": 4, "eye.R": 12, "eye.L": 12}
+  },
+  "portrait": {
+    "size": [150, 170],
+    "scale": 1,
+    "origin": [75, 0],
+    "face": "skin",
+    "density_cm2": 5,
+    "eye_line": 0.42,
+    "layers": [
+      {"part": "skin", "kind": "face", "parts": ["head"]},
+      {"part": "hair", "kind": "hair", "parts": ["cap"]},
+      {"part": "R", "kind": "iris", "parts": ["eye.R"]},
+      {"part": "L", "kind": "iris", "parts": ["eye.L"]}
+    ]
+  }
+}
