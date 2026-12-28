@@ -119,10 +119,15 @@ def test_a_wanted_frame_is_drawn_even_if_nothing_is_visible():
         ask(mesh, ink, bones, range(3), CAMERA, LIMITS)
 
 
-def test_an_outline_stays_on_the_contour():
-    """The black rim of a picture by hand must not be carried onto the surface."""
+@pytest.mark.parametrize(("width", "card"), [(2, "paint"), (5, "ribbon")])
+def test_an_outline_stays_on_the_contour(width, card):
+    """The black rim of a picture by hand must not be carried onto the surface.
+
+    The wide line leaves the ribbon nothing but its middle. That must not turn into the paint of the wall.
+    """
     mesh, at = cards()
-    line = Line(2, "#000000")
+    mesh["materials"] = np.array(["paint", card])
+    line = Line(width, "#000000")
     views = {}
     for frame, across in ((0, -8), (8, 8)):
         now = at(across)
@@ -146,14 +151,21 @@ def test_a_frame_that_no_drawing_shows_does_not_stop_the_export():
     assert np.flatnonzero((strip.which >= 0).any(0)).tolist() == [38, 39]
     assert ask(mesh, ink, bones, range(3), CAMERA, LIMITS, line=line) == [0]
     assert ask(mesh, ink, bones[1:], range(2), CAMERA, LIMITS, keys=[0], line=line) == [0]
-    alone = {0: drawn(mesh, strip, 1.0, line)}
-    pixels, best, points = compose(mesh, strip, alone, 0, 1.0, line)
+    pixels, best, points = compose(mesh, strip, {0: drawn(mesh, strip, 1.0, line)}, 0, 1.0, line)
     assert (pixels[strip.which >= 0] == [16, 32, 48, 255]).all() and len(best) == len(points.faces) == 0
-    # Without a line it is painted like the average of what is known, and counted.
+    # The line leaves four pixels in the middle of the card. They do need paint, and they are counted.
+    line = Line(6, "#102030")
+    bones[1:, 0, 0, 3], bones[1:, 1, 0, 3] = 1000, 0
+    card = pose(mesh, ink, bones[1], CAMERA)
+    assert ask(mesh, ink, bones[1:], range(2), CAMERA, LIMITS, line=line) == [0]
+    pixels, best, _ = compose(mesh, card, {0: drawn(mesh, card, 1.0, line)}, 0, 1.0, line)
+    assert best.tolist() == [1, 1, 1, 1]
+    assert np.unique(pixels[card.which >= 0], axis=0).tolist() == [[16, 32, 48, 255], [90, 90, 90, 255]]
+    # What no drawing shows is painted like the average of what is known, and counted.
     back, now = drawn(mesh, at(500, 180), 1.0), at(500)
-    pixels, best, points = compose(mesh, now, {0: back}, 4, 1.0)
+    pixels, best, _ = compose(mesh, now, {0: back}, 4, 1.0)
     assert checks(best, np.zeros(len(best), bool)).tolist() == [100, 0, 0]
-    assert np.array_equal(np.unique(pixels[now.which >= 0], axis=0), [[0, 100, 100, 255]])
+    assert np.unique(pixels[now.which >= 0], axis=0).tolist() == [[0, 100, 100, 255]]
 
 
 def test_a_smooth_edge_is_not_an_outline():

@@ -79,7 +79,7 @@ def ask(mesh, paint, matrices, frames, camera, limits, keys=(), face=None, line=
             looks[frame] = sight(mesh, points, now, small.pixel)
         rows.append((points, on_face, looks))
     if not asked:
-        raise ValueError("the take is outside the window")
+        raise ValueError("the take is outside the window, or the line covers it")
     # From here on a later drawing may also serve the frames before it.
     tables = []
     for points, on_face, looks in rows:

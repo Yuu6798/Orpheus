@@ -61,6 +61,11 @@ class Line:
         return np.rint(np.concatenate((colour, alpha * 255), axis=-1)).astype(np.uint8)
 
 
+def kinds(mesh):
+    """The number of the material of every part."""
+    return np.unique(mesh["materials"], return_inverse=True)[1]
+
+
 @dataclass
 class Pose:
     """One frame on the sheet: where the vertices fall, and which face is in front at every pixel."""
@@ -96,6 +101,20 @@ class Pose:
             jump[b] |= cut
         return ndimage.distance_transform_edt(~jump) + 0.5 if jump.any() else np.full(ink.shape, np.inf)
 
+    def painted(self, mesh, distance, line):
+        """The pixels whose paint counts. Beside a line it is not to be trusted, for a hand is never exact.
+
+        A material that is nowhere wider than that has only its middle, like a ribbon. Paint that the
+        line covers entirely is not needed.
+        """
+        ink = self.which >= 0
+        if line is None:
+            return ink
+        kind = kinds(mesh)[mesh["part"][mesh["faces"][np.where(ink, self.which, 0), 0]]]
+        middle = np.zeros(kind.max() + 1)
+        np.maximum.at(middle, kind[ink], distance[ink])
+        return ink & (distance > np.clip(middle - 0.5, line.width / 2 - 0.5, line.reach)[kind])
+
 
 @dataclass
 class Drawing(Pose):
@@ -127,7 +146,7 @@ def drawn(mesh, now, pixel, line=None, pixels=None):
     """
     pixels = now.pixels if pixels is None else pixels
     distance = now.contour(mesh, pixel)
-    cover = pixels[..., 3] / 255 * (distance > (line.reach if line else 0))
+    cover = pixels[..., 3] / 255 * now.painted(mesh, distance, line)
     return Drawing(**vars(replace(now, pixels=pixels)), cover=cover, trust=cover * np.clip(distance / 3, 0.1, 1))
 
 
@@ -191,8 +210,7 @@ def sight(mesh, points, drawing, pixel):
 
 def fill(mesh, xy, faces, colour, shown):
     """Paint what no drawing shows like the nearest place that is shown: of its part, of its material, or any."""
-    part = mesh["part"][mesh["faces"][faces, 0]]
-    kind = np.unique(mesh["materials"], return_inverse=True)[1]
+    part, kind = mesh["part"][mesh["faces"][faces, 0]], kinds(mesh)
     for name in np.unique(part[~shown]):
         here = ~shown & (part == name)
         pools = (shown & (part == name), shown & (kind[part] == kind[name]), shown)
@@ -203,7 +221,8 @@ def fill(mesh, xy, faces, colour, shown):
 def compose(mesh, now, drawings, frame, pixel, line=None):
     """Mix the drawings on both sides by time and by how squarely they show a point.
 
-    The others are asked for what these two do not show, or show at too steep an angle. Returns the picture, how far each point was enlarged, and the points. What the line covers is left out.
+    The others are asked for what these two do not show, or show at too steep an angle. Returns the picture,
+    and how far each point was enlarged, for the points whose paint counts.
     """
     flat, points = visible(mesh, now)
     before = max((k for k in drawings if k <= frame), default=None)
@@ -223,10 +242,8 @@ def compose(mesh, now, drawings, frame, pixel, line=None):
         colour[part] += np.einsum("kn,knc->nc", shares, drawing.pixels.reshape(-1, 4)[around, :3])
         total[part] += shares.sum(0)
         best[part] = np.where(shown, np.minimum(best[part], enlarged), best[part])
-    free, distance = np.ones(len(flat), bool), np.empty(0)
-    if line is not None:
-        distance = now.contour(mesh, pixel)
-        free = distance.reshape(-1)[flat] > line.reach
+    distance = np.empty(0) if line is None else now.contour(mesh, pixel)
+    free = now.painted(mesh, distance, line).reshape(-1)[flat]
     shown = total > 0
     if shown.any():
         colour[shown] /= total[shown, None]
@@ -237,8 +254,6 @@ def compose(mesh, now, drawings, frame, pixel, line=None):
         if not len(known):
             raise ValueError(f"no drawing shows anything of frame {frame}")
         colour[:] = known.mean(0)
-    elif line is not None:
-        colour[:] = rgb(line.ink)
     pixels = np.zeros((now.which.size, 4), np.uint8)
     pixels[flat, :3] = np.clip(np.rint(colour), 0, 255)
     pixels[flat, 3] = 255
