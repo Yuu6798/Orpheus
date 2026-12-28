@@ -13,6 +13,8 @@ from .skin import LEVELS, array, validate_skin
 
 
 def validate_static(data, bones):
+    if "relief_axes" in data:
+        raise ValueError("closeup25d requires its own registered artwork")
     if data["schema_version"].item() != STATIC or not len(data["mu"]):
         raise ValueError(f"expected {STATIC}")
     if "preview" in data and (data["preview"].shape != () or data["preview"].item() is not True):
@@ -174,6 +176,10 @@ def _skin(data, transforms, rest, *, differentials):
 
 def positions_only(data, transforms, weights=None):
     """Skin neighbouring shutter samples without computing tangent frames or covariances."""
+    if "relief_axes" in data:
+        from .closeup25d import place
+
+        return place(data, transforms, weights, centers_only=True)
     rest = data["mu"] if weights is None else _morph(data, weights)
     mu = _skin(data, transforms, rest, differentials=False)
     if not np.isfinite(mu).all():
@@ -245,6 +251,10 @@ def _lbs_normals(data, transforms, mask):
 
 
 def deform(data, transforms, weights=None, *, backend="numpy"):
+    if "relief_axes" in data:
+        from .closeup25d import place
+
+        return place(data, transforms, weights)
     rest = data["mu"] if weights is None else _morph(data, weights)
     if backend == "numba":
         from .fast import differentials
@@ -291,6 +301,8 @@ def _trace_edges(data, color, base, gain, facing, look):
 
 def illuminate(data, surface, camera, light, settings=None, *, look=None):
     """Tint with the SH probe, and add light travelling from behind the dancer towards the lens."""
+    if "relief_axes" in data and not data["relight"].item():
+        return Gaussians(surface.mu, surface.cov, data["rgb"], data["opacity"])
     view = unit(camera.position - surface.mu)
     source = np.array(light["backlight_direction"])
     back = np.array(light["backlight_rgb"])

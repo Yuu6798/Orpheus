@@ -42,7 +42,7 @@ def fragments(screen, faces, width, height):
         yield (y * width + x)[keep], i[keep] + first, np.column_stack((1 - u - v, u, v))[keep]
 
 
-def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None, which=None):
+def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None, which=None, depth=None):
     """which: an array of whole numbers, (height, width). It takes the number of the face in every pixel, or -1."""
     width, height = size
     if min(size) < 1 or max(size) > 4096 or not (0 < scale < 1e5):
@@ -51,7 +51,7 @@ def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None, whi
     screen = coords.project(vertices, view, origin, scale)
     c, s = VIEWS[view]
     eye = np.array([s, -c, 0])
-    depth = vertices @ eye
+    vertex_depth = vertices @ eye
     z = np.full(height * width, -np.inf)
     pixels = np.zeros((height * width, 4), np.uint8)
     visible = np.full(height * width, -1, dtype=np.int32)
@@ -68,7 +68,7 @@ def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None, whi
         for flat, idx, bc in fragments(screen, faces[first:end], width, height):
             idx += first
             f = faces[idx]
-            d = (depth[f] * bc).sum(1)
+            d = (vertex_depth[f] * bc).sum(1)
             if cutoff:
                 keep = solid(mesh, source, cutoff, f, bc)
                 flat, idx, f, d, bc = (a[keep] for a in (flat, idx, f, d, bc))
@@ -87,6 +87,8 @@ def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None, whi
             pixels[flat[win], 3] = 255
     if which is not None:
         which[:] = visible.reshape(height, width)
+    if depth is not None:
+        depth[:] = z.reshape(height, width)
     if clay is not None:
         seen = np.unique(visible[visible >= 0])
         back = seen[area_vectors(vertices, faces[seen]) @ eye < 0]
@@ -97,6 +99,37 @@ def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None, whi
             by_part={str(mesh["part_names"][i]): int(n) for i, n in zip(names, counts, strict=True)},
         )
     return Image.fromarray(pixels.reshape(height, width, 4))
+
+
+def closeup_layers(mesh, paint, coords, size, origin, scale, groups):
+    """Render registered front plates and z_relief_m, positive towards the viewer.
+
+    Render each group without its occluders. Extend only depth at empty texels so a
+    bilinear derivative cannot pull a thin silhouette all the way to the zero plane.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    ids = mesh["part"][mesh["faces"][:, 0]]
+    names = mesh["part_names"].tolist()
+    if not groups:
+        raise ValueError("expected at least one closeup group")
+    depths = []
+    images = []
+    for selection in groups:
+        if not selection or not set(selection) <= set(names):
+            raise ValueError("empty or unknown closeup group")
+        group = mesh["faces"][np.isin(ids, [names.index(n) for n in selection])]
+        if not len(group):
+            raise ValueError("missing triangles for closeup")
+        depth = np.empty(tuple(size[::-1]), float)
+        layer = render(dict(mesh, faces=group), paint, coords, "front", size, origin, scale, depth=depth)
+        empty = ~np.isfinite(depth)
+        if empty.all():
+            raise ValueError("closeup group is outside the frame")
+        nearest = distance_transform_edt(empty, return_distances=False, return_indices=True)
+        depths.append(depth[tuple(nearest)].astype("<f4"))
+        images.append(layer)
+    return images, np.stack(depths)
 
 
 def solid(mesh, source, cutoff, faces, barycentric):

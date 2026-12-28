@@ -126,6 +126,7 @@ def validate(data):
             "lens",
             "background_rgb",
             "take",
+            "closeup25d",
             "bake",
             "splats_static",
             "morph_weights",
@@ -170,6 +171,13 @@ def validate(data):
             relative(data[field])
     if not isinstance(data.get("bake", {}), dict) or not isinstance(data.get("fields", []), list):
         raise ValueError("expected a bake object and a fields list")
+    if "closeup25d" in data:
+        from .closeup25d import sources
+
+        if set(data) & {"take", "bake", "splats_static", "morph_weights"}:
+            raise ValueError("closeup25d replaces take, bake, splats_static and morph_weights")
+        for name in sources(data["closeup25d"]):
+            relative(name)
 
 
 def merge_overlay(base, overlay):
@@ -279,6 +287,8 @@ class Design:
             materials_only = layers == ["materials"]
             command = "stage" if layers == ["scene"] else "render"
         needed = {"stage": {"cameras", "stage"}, "bake": {"take"}, "render": {"cameras", "stage", "take"}}
+        if "closeup25d" in data:
+            needed["render"].remove("take")
         if materials_only:
             needed["render"].remove("stage")
         if missing := sorted(needed[command] - data.keys()):
@@ -288,7 +298,11 @@ class Design:
             names.append(data["cameras"])
             if not materials_only:
                 names.extend(stage_files(data))
-        if command in ("bake", "render"):
+        if command == "render" and "closeup25d" in data:
+            from .closeup25d import sources
+
+            names.extend(sources(data["closeup25d"]))
+        elif command in ("bake", "render"):
             names.extend(_character_files(path.parent, data, command))
         if command == "render" and "wind" in data and (preview is None or "film" in preview["layers"]):
             names.append(data["wind"])
