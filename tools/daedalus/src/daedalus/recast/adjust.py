@@ -406,7 +406,7 @@ def fit(sk, sway, fps, matrices, checks, windows, *, budget=None):
             before=_summary(before[key], limit),
             after=_summary(final[key], limit),
         )
-    observed_clear = all(row["after"]["over"] == 0 for row in report.values())
+    observed_clear = all(np.all(final[key] <= limit) for key, limit in limits.items())
     return tape, dict(
         schema_version="sway-clearance/0.1",
         accepted=False,

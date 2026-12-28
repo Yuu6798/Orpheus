@@ -6,7 +6,7 @@ subpixel lattice and inverse depth, with no alpha or lens approximation.
 """
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import KDTree
 
 from .clearance import dot
 
@@ -117,7 +117,7 @@ def _nearest(points, triangles, upper):
     best = upper.copy()
     for exponent in np.unique(power):
         ids = np.flatnonzero(power == exponent)
-        tree = cKDTree(center[ids])
+        tree = KDTree(center[ids], leafsize=16)
         extent = radius[ids].max()
         step = max(1, BATCH // len(ids))
         for start in range(0, len(points), step):

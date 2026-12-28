@@ -1,5 +1,7 @@
 """Pose named parts of a bound mesh without starting a renderer."""
 
+from typing import Any
+
 import numpy as np
 
 from ..craft.sway import Solver
@@ -28,9 +30,10 @@ class Contacts:
         solver = Solver(sway, sk, fps)
         self.count = len(sk.names)
         self.head, self.tail = solver.head0, solver.tail0
-        self.rows = []
+        self.rows: list[tuple[str, dict[str, Any], dict[str, list[int]]]] = []
         names = set()
-        for kind, probes in (("bar", solver.bars), ("relief", solver.faces)):
+        sources: dict[str, list[dict[str, Any]]] = {"bar": solver.bars, "relief": solver.faces}
+        for kind, probes in sources.items():
             for c in probes:
                 groups = {}
                 for j, i in enumerate(c["bones"]):

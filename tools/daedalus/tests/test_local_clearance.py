@@ -267,9 +267,13 @@ def test_link_passes_apply_only_to_sewn_neighbours_and_are_validated(rig):
     move = Tilt({"lock": 1.0}, (1, 0, 0), 20, link_passes=5)
     x = fit(*rig, checks, [window(move)])[0]
     assert x.tobytes() == fit(*rig, checks, [window(tilt(20))])[0].tobytes()
-    for bad in (-1, False, 0.1):
-        with pytest.raises(ValueError, match="link passes"):
-            fit(*rig, checks, [window(Relax(("lock",), 1, link_passes=bad))])
+
+
+@pytest.mark.parametrize("bad", [-1, False, 0.1])
+def test_invalid_link_passes(rig, bad):
+    checks = [Check({"hem": 0.5}, wall)]
+    with pytest.raises(ValueError, match="link passes"):
+        fit(*rig, checks, [window(Relax(("lock",), 1, link_passes=bad))])
 
 
 def test_link_recovery_reduces_existing_stretch_separately_from_the_contact_blend(rig):
@@ -424,14 +428,15 @@ def test_bad_frame_selection(rig, frames):
 @pytest.mark.parametrize("bad", [-1.0, np.inf, np.nan, "1", True])
 def test_missing_or_invalid_observations_are_never_zeros(rig, bad):
     with pytest.raises(ValueError):
-        fit(*rig, [Check({"hem": 0.5}, lambda poses: {"hem": [bad] * len(poses)})], [window()])
+        fit(*rig, [Check({"hem": 0.5}, lambda poses: {"hem": np.full(len(poses), bad)})], [window()])
     with pytest.raises(ValueError):
         fit(*rig, [Check({"hem": bad}, wall)], [window()])
 
 
 def test_no_duplicate_or_unknown_measurement(rig):
     good = Check({"hem": 0.5}, wall)
-    for checks in ([], [good, good], [Check({"iris": 0.5}, wall)], [Check({"hem": 0.5}, lambda _: {"hem": 0})]):
+    scalar = Check({"hem": 0.5}, lambda _: {"hem": np.array(0)})
+    for checks in ([], [good, good], [Check({"iris": 0.5}, wall)], [scalar]):
         with pytest.raises(ValueError):
             fit(*rig, checks, [window()])
 
