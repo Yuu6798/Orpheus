@@ -70,6 +70,12 @@ def _scene(
         wind, petals = scene_motion.wind, scene_motion.petals.get(i)
         fx = field(config, camera, shots, static=static, positions=surface.mu, wind=wind, petals=petals)
         effects.append(shutter.effect(fx, config, shots, wind=wind, petals=petals) if shutter is not None else fx)
+    if "closeup25d" in data and effects:
+        from .closeup25d import eye_guards
+
+        group = Gaussians.join(*effects)
+        guards = eye_guards(data["closeup25d"], static, char, camera, data.get("lens", {}), len(group.mu))
+        effects = [replace(group, guards=group.guards + guards)]
     film = Gaussians.join(char, *effects, room)
     return Layers(
         room if "scene" in layers else None, materials, film, surface.collapsed, light["rim_light"]["strength"]
@@ -80,6 +86,12 @@ def inputs(design, *, scene_only=False):
     data = design.data
     if scene_only:
         return None, None, cameras(design.files[data["cameras"]])
+    if "closeup25d" in data:
+        from .closeup25d import portrait
+
+        shots = cameras(design.files[data["cameras"]])
+        static, track = portrait(design, shots)
+        return static, track, shots
     static = load_npz(design.files[data["splats_static"]]) if "splats_static" in data else sample(design)
     track = motion(design, static)
     shots = cameras(design.files[data["cameras"]], fallback_fps=track.fps)
@@ -92,6 +104,10 @@ def inputs(design, *, scene_only=False):
 def render(design, folder, *, previous=None, backend="numpy"):
     data = design.data
     static, track, shots = inputs(design)
+    if "closeup25d" in data:
+        import numpy as np
+
+        np.savez(folder / "splats_closeup_25d.npz", **static)
     first = shots[0]
     if shots[-1].T - first.T + 1 != len(shots):
         raise ValueError("render needs contiguous camera frames for dance finish")
@@ -144,6 +160,12 @@ def render(design, folder, *, previous=None, backend="numpy"):
     )
     if scene_motion.curves.angle:
         summary["motion_blur"] = dict(shutter_angle_deg=scene_motion.curves.angle)
+    if "closeup25d" in data:
+        summary["closeup25d"] = dict(
+            density_cm2=float(static["density_cm2"]),
+            feather_splats=int(static["feather"].sum()),
+            parts=static["part_names"].tolist(),
+        )
     if "preview" in static:
         summary["preview"] = True
     report = dict(

@@ -59,6 +59,41 @@ uv run --no-sync --project tools/aether aether bake projects/aether-demo/spec.js
 試写では `bake.preview` に `{"part_prefixes": ["hair_back."], "density_scale": 0.25}` などを指定し、別の出力先にベイクできます。
 部位名の先頭が一致する面のうち、開いた境界辺を持つ面とフェザーは元の密度を保ちます。試写用の粒子を使うと `render.json` に `preview: true` が残ります。
 
+## 原画と顔の起伏を接写する
+
+`aether render` または `aether preview` の設計書で、`take` の代わりに `closeup25d` を指定します。背景の `stage` と `cameras` は共通です。出力は通常の色・深度・検証記録と、原画から変換した `splats_closeup_25d.npz` です。入力の原画・マスク・演技・深度も `source/` に複製されるので、公開範囲に注意してください。
+
+```json
+{
+  "schema_version": "aether-spec/0.1", "accepted": false,
+  "cameras": "cameras.json", "stage": "room.npz",
+  "lens": {"aperture_f": 2.8},
+  "closeup25d": {
+    "relief": "relief.npz", "acting": "acting.npz",
+    "width_m": 0.36, "center_m": [0, 0, 1.5], "density_cm2": 128,
+    "yaw_deg": 5, "pitch_deg": 0, "breath_px": 2, "hair_sway_px": 3,
+    "layers": [
+      {"part": "skin", "kind": "face", "rgba": "face.png"},
+      {"part": "iris.R", "kind": "iris", "rgba": "right.png"},
+      {"part": "iris.L", "kind": "iris", "rgba": "left.png"},
+      {"part": "lashes", "kind": "lid", "rgba": "lid.png",
+       "lines": [{"move": "blink", "a": [90, 104], "b": [220, 104],
+                  "delta_px": [0, 9], "sigma_px": 30}]},
+      {"part": "lip", "kind": "mouth", "rgba": "mouth.png"},
+      {"part": "fine", "kind": "strand", "rgba": "hair.png", "sway_px": 4}
+    ]
+  }
+}
+```
+
+1. 全レイヤーを同じ解像度・位置で用意します。原画の中心は `center_m`、正面は −Y、上は +Z です。画面座標は左上から右と下が正です。1 枚の RGB 画像にレイヤーごとの濃淡画像 `mask` または起伏データの整数 `part_id` を掛ける指定も使えます。動かした部分の裏に見える肌や髪は先に描き足します。
+2. `relief.npz` の `z_relief_m` は基準面から手前を正とする m 単位の値です。全体に共通の高さ×幅、またはレイヤー数×高さ×幅です。個別に `offset_m` を足せます。省略時は配列の先頭から 0.5 mm ずつ手前に置きます。物理幅から格子を作り、境界 1 画素で格子が拾わなかった細い毛も追加します。上限は全 400 万粒です。
+3. `acting.npz` は任意です。`fps=[分子,分母]`、文字列配列 `move_names`、0〜1 の `morph_track[コマ,名前]` を読みます。`blink` で `eye` と `iris` を閉じ、`lid` を下ろします。`mouth_open` は `mouth` を開きます。指定した線に近いほど大きく動かす `lines` は同じ名前の既定動作に優先し、局所の変形を共分散にも反映します。`hair`、`fringe`、`strand` は根元を残して揺らします。`collar`、`paint`、`face` は呼吸や首の動きに追従します。
+4. `yaw_deg` と `pitch_deg` は定数または T=1 からの配列です。絵とカメラの相対角も各 ±15 度までです。新しく裏側が見えるターンは立体モデルへ切り替えてください。既定では原画の色を保ちます。`relight: true` で背景からの照明を受けます。
+5. 花びら・玉ボケ・霧も同じ奥行き順で合成します。既定の `protect_eyes: true` は、動かした虹彩の全粒子を投影し、露光とレンズを含む 4σ の全範囲で手前の効果を抑えます。左右の虹彩は別レイヤーにすると抑える範囲が小さくなります。前髪やまぶた、背景モデルによる遮蔽は残ります。動作の確認には `preview --layers materials film`、全コマの照合には `verify` と `replay` を使えます。
+
+Daedalus 側で深度を準備する場合は、同じパッケージ内で `render.closeup_layers` にメッシュ、`Atlas.load(take)`、座標、画面サイズ、原点、倍率、部品名のグループを渡します。各グループ単独の RGBA と起伏を返します。部品の重なりで裏が欠けないよう、最終色の合成前に書き出します。Aether とはファイルだけを受け渡します。
+
 ## 画角と余白からカメラを作る
 
 [デモ](#合成素材で両方式を試す)の `projects/aether-demo/` に、次の内容で `shot.json` を作ります。

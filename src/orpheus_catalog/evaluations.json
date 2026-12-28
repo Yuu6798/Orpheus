@@ -9720,6 +9720,66 @@
         "外部レンダラーへの移植後の色"
       ],
       "source": "docs/evaluations.md の「回転時の髪の広がりと暗転時の虹彩を測る」"
+    },
+    {
+      "id": "eval.aether.closeup.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "厚みを付けた原画の目や髪を動かし、前景の光や花びらと同じ奥行き順で再現できるか",
+      "targets": [
+        "aether.render",
+        "aether.preview",
+        "aether.replay",
+        "workflow.daedalus"
+      ],
+      "design": "合成人形の各部を個別に正面から描き、起伏を付けた12枚を毎秒24コマ、左右15度ずつ動かした。レンズ、風、到達点指定の花びら、玉ボケと組み合わせて再生成した。",
+      "results": [
+        {
+          "metric": "portrait_splats",
+          "label": "原画を変換した粒子",
+          "unit": "count",
+          "stat": "single",
+          "value": 624787
+        },
+        {
+          "metric": "contour_splats",
+          "label": "境界の粒子",
+          "unit": "count",
+          "stat": "single",
+          "value": 15937
+        },
+        {
+          "metric": "matched_png",
+          "label": "再生成が一致した色・深度画像",
+          "unit": "count",
+          "stat": "single",
+          "value": 98
+        },
+        {
+          "metric": "frames",
+          "label": "接写コマ",
+          "unit": "count",
+          "stat": "single",
+          "value": 49
+        },
+        {
+          "metric": "eye_changed",
+          "label": "前景のぼけを置いた単体試験の虹彩内の色・深度差",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "原画12枚を624,787粒に変換し、左右15度の接写49コマを再生成した。色と深度の98枚が一致した。",
+      "limitations": [
+        "合成の人形で測定した。隠れた領域を描き足す機能や、前髪と虹彩の干渉の自動修正は含まない。"
+      ],
+      "not_measured": [
+        "別環境でのビット一致",
+        "15度を超える回り込み"
+      ],
+      "source": "docs/evaluations.md の「原画の接写に起伏を付けて粒子と重ねる」"
     }
   ]
 }
