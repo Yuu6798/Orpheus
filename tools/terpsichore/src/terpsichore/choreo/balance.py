@@ -544,10 +544,10 @@ class Fit:
     def exactly(self, inside=0.0, stages=None):
         """Then with every facet of the real contact patches. ``inside``: from a solution that is nearly there."""
         cones = Cones(self.m, self.who, inside)
-        for stages in stages or (STAGES[-2:] if inside and self.free is None else STAGES):
+        for stage in stages or (STAGES[-2:] if inside and self.free is None else STAGES):
             self.read()
             r = self.dancer.need(self.x)
-            for softness, count in stages:
+            for softness, count in stage:
                 self.local.fresh()
                 r = self.press(cones, r, softness, count)
 

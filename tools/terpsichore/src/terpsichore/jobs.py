@@ -23,7 +23,7 @@ JOB = "terpsichore-job/0.3"
 RUN = "terpsichore-run/0.1"
 MODES = {
     "generate": (set(), set()),
-    "choreograph": ({"dance"}, {"character"}),
+    "choreograph": ({"dance"}, {"character", "before"}),
     "capture": ({"fit", "arms", "marks"}, {"controls", "observations"}),
     "solve": ({"marks"}, {"priors", "controls", "observations"}),
     "replay": ({"actor"}, set()),
@@ -43,6 +43,7 @@ EXTRA = {
     "audit": "markers.csv",
     "tracking": "tracking.csv",
     "balance": "dynamics.npz",
+    "state": "state.npz",
     "frames": "frames.json",
 }
 TABLES = ("bvh", "joints", "tracking", "audit")
@@ -141,6 +142,19 @@ class Job:
         if self.loop and self.mode == "choreograph":
             raise ValueError("a dance from a sheet has a beginning and an end: it cannot loop")
 
+    def _validate_versions(self, inputs):
+        """``keep_state``: write down what the next version can go on from. ``before``: what the version before wrote."""
+        self.keep_state = self.spec.get("keep_state", False)
+        if not isinstance(self.keep_state, bool) or self.keep_state and self.mode != "choreograph":
+            raise ValueError("keep_state is true or false, and belongs to a choreograph job")
+        ahead = self.spec.get("lookahead", {})
+        if not isinstance(ahead, dict) or set(ahead) - {"lead_s", "warmup_s"}:
+            raise ValueError("lookahead expects lead_s and warmup_s")
+        if "lookahead" in self.spec and "before" not in inputs:
+            raise ValueError("lookahead belongs to a job with the version before: without it the whole dance is solved")
+        # Seconds of the future and of the past that a frame depends on.
+        self.lookahead = {k: float(number(v, k, 0.1, 10)) for k, v in ahead.items()}
+
     def _validate_inputs(self):
         inputs = self.spec.get("inputs", {})
         if not isinstance(inputs, dict):
@@ -228,6 +242,8 @@ class Job:
             "quality_weight",
             "quality_mode",
             "framing",
+            "lookahead",
+            "keep_state",
         }
         if unknown := set(self.spec) - allowed:
             raise ValueError(f"unknown job fields: {sorted(unknown)}")
@@ -248,6 +264,7 @@ class Job:
         self.body = Body(**self.spec.get("body", {}))
         self._validate_score_and_quality()
         inputs = self._validate_inputs()
+        self._validate_versions(inputs)
         self._validate_frozen_and_expected(inputs)
         self._validate_camera_and_framing(inputs)
 
@@ -275,6 +292,8 @@ class Job:
             out["tracking"] = EXTRA["tracking"]
         if self.mass is not None:
             out["balance"] = EXTRA["balance"]
+        if self.keep_state:
+            out["state"] = EXTRA["state"]
         if frames:
             out["frames"] = EXTRA["frames"]
         return out

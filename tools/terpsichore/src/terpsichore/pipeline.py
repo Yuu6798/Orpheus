@@ -10,7 +10,7 @@ from .armfit import solve_arms
 from .bodyfit import solve_body
 from .camera import Camera
 from .capture import capture
-from .choreo import cast, rehearse
+from .choreo import again, cast, rehearse, state
 from .exchange import verify_bvh, write_bvh, write_joints
 from .generation import generate
 from .jobs import BASIC, EXTRA, MODES, RUN, TABLES, Job, check_digest, digest_json, new_output, read, version, write
@@ -61,10 +61,26 @@ def solve(job, marks):
 
 
 def rehearsal(job):
-    """The dance of a sheet, to be worked out for the character it will be moved onto."""
+    """The dance of a sheet, to be worked out for the character it will be moved onto, and what the version before has kept."""
     extra = {k: read(job.files[k]) for k in ("profile", "character") if k in job.files}
     who = cast(job.body, job.load("bind") if "bind" in job.files else None, extra.get("profile"), extra.get("character"))
-    return rehearse(read(job.files["dance"]), who, job.fps)
+    sheet = read(job.files["dance"])
+    if "before" not in job.files:
+        return rehearse(sheet, who, job.fps), None
+    before = state.unpacked(job.load("before"), who, job.fps)
+    return again.version(sheet, who, job.fps, before), before
+
+
+def performance(job):
+    """The dance of a sheet, solved as a whole, or only where the sheet has changed since the version before."""
+    dance, before = rehearsal(job)
+    if before is None:
+        m, report = dance.solve()
+        kept = again.kept(dance, m, report) if job.keep_state else None
+    else:
+        times = {name.removesuffix("_s"): seconds for name, seconds in job.lookahead.items()}
+        m, report, kept = again.again(dance, before, **times)
+    return m, report, {"state": state.packed(kept, dance.who, job.fps)} if job.keep_state else {}
 
 
 def source(job):
@@ -96,7 +112,7 @@ def source(job):
     elif job.mode == "generate":
         m = generate(job.body, job.fps, **job.score, legacy=job.legacy)
     elif job.mode == "choreograph":
-        m, info["choreography"] = rehearsal(job).solve()
+        m, info["choreography"], solved = performance(job)
     else:
         m = Motion(job.load("actor"))
         if m.fps != job.fps:
@@ -208,10 +224,10 @@ def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, 
     for key in ("reach_recovery", "choreography"):
         if key in info:
             report[key] = info.pop(key)
-    if solved:
+    if job.mode == "solve":
         report["solve"] = info
-        for key, values in solved.items():
-            np.savez_compressed(out / paths[key], **values)
+    for key, values in solved.items():
+        np.savez_compressed(out / paths[key], **values)
     np.savez_compressed(out / paths["motion"], **m.data)
     if target is not None:
         np.savez_compressed(out / paths["target"], **target)
@@ -340,6 +356,8 @@ def _expected_outputs(record):
         expected.add("frames")
     if "balance" in outputs:
         expected.add("balance")
+    if "state" in outputs and record["mode"] == "choreograph":
+        expected.add("state")
     if set(outputs) != expected:
         raise ValueError("unexpected set of artifacts")
     return expected
@@ -408,7 +426,7 @@ def verify(folder: Path):
     report = read(folder / "report.json")
     if ("dynamics" in report) != ("balance" in outputs):
         raise ValueError("missing or unexpected dynamics")
-    numeric_outputs = ("motion", "target", "balance", "fit", "arms")
+    numeric_outputs = ("motion", "target", "balance", "fit", "arms", "state")
     if set(record["arrays"]) != expected.intersection(numeric_outputs):
         raise ValueError("inconsistent array inventory")
     states = {"actor", "target"} if "target" in expected else {"actor"}

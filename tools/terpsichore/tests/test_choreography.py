@@ -401,6 +401,7 @@ def test_a_dance_goes_through_the_same_pipeline_as_every_motion(build, tmp_path,
     assert set(record["inputs"]) == {"job", "dance", "bind", "character"}
     report = json.loads((tmp_path / "take" / "report.json").read_text("utf8"))
     assert not report["choreography"]["support"]["failed_frames"] and report["retarget"]["pelvis"] == "anticipated"
+    assert "state" in record["arrays"]  # what the next version can go on from
     # The same sheet, body and machine give the same numbers.
     from terpsichore.pipeline import freeze, replay
 

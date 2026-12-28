@@ -6,24 +6,31 @@ finished take. It has all steps, poses and timing, but no balance: whether the d
 
 import shutil
 
-from ..jobs import JOB, Job, new_output, read, write
+from ..jobs import EXTRA, JOB, Job, new_output, read, write
 from ..pipeline import rehearsal
 from ..retarget import retarget
 from ..review import review
-from . import listing
+from . import again, listing
 
-FILES = {"dance": "dance.json", "bind": "bind.npz", "profile": "profile.json", "character": "character.json"}
+FILES = {
+    "dance": "dance.json", "bind": "bind.npz", "profile": "profile.json", "character": "character.json", "before": "before.npz",
+}  # fmt: skip
 
 
-def lay_out(directory, sheet, fps, files=None, mass_kg=60):
+def lay_out(directory, sheet, fps, files=None, mass_kg=60, lookahead=None):
     """A folder that holds the sheet, what is known of the character, and the job. Nothing in it points outside.
 
-    ``sheet``: the content, or the path of a JSON file; ``files``: paths of bind, profile and character.
+    ``sheet``: the content, or the path of a JSON file; ``files``: paths of bind, profile and character, and of the version
+    ``before`` (a take that has kept its state, or that file). Then only what the sheet has changed is solved.
     """
     directory = new_output(directory)
     sources = {k: v for k, v in (files or {}).items() if v is not None}
     if unknown := set(sources) - set(FILES) | ({"dance"} & set(sources)):
         raise ValueError(f"unknown files of a character: {sorted(unknown)}")
+    if "before" in sources and sources["before"].is_dir():
+        sources["before"] = sources["before"] / EXTRA["state"]
+        if not sources["before"].is_file():
+            raise ValueError("this take has kept no state to go on from: solve it once more with keep_state in its job")
     content = sheet if isinstance(sheet, dict) else read(sheet)
     directory.mkdir(parents=True, exist_ok=True)
     write(directory / FILES["dance"], content)
@@ -35,6 +42,8 @@ def lay_out(directory, sheet, fps, files=None, mass_kg=60):
         "mode": "choreograph",
         "fps": [fps.numerator, fps.denominator],
         "inputs": {k: FILES[k] for k in ("dance", *sources)},
+        **({"lookahead": lookahead} if lookahead else {}),
+        "keep_state": True,
         "mass_kg": mass_kg,
     })  # fmt: skip
     return Job(path)
@@ -45,7 +54,7 @@ def draft(job, directory):
     if job.mode != "choreograph":
         raise ValueError("only a choreograph job has a draft")
     directory = new_output(directory)
-    dance, sheet = rehearsal(job), read(job.files["dance"])
+    (dance, before), sheet = rehearsal(job), read(job.files["dance"])
     motion = dance.who.fitted(dance.planned().motion)
     target = retarget(motion, dance.who.bind, dance.who.profile)[0] if "bind" in job.files else None
     directory.mkdir(parents=True, exist_ok=True)
@@ -53,6 +62,14 @@ def draft(job, directory):
     review(page, motion, target, None, "draft", clock=(dance.score["bpm"], dance.score["origin"]))
     declared.write_text(listing.table(sheet, dance.score, job.fps), encoding="utf8", newline="\n")
     height = motion.points[:, 0, 2]
+    solve = {}
+    if before is not None:
+        times = {**dict(lead_s=again.LEAD, warmup_s=again.WARMUP), **job.lookahead}
+        _, on, _, spans = again.reach(dance, before, *times.values())
+        solve = {"again": {
+            **times, "changed": round(float(on.mean()), 3),
+            "solve_s": [[round(a / dance.rate, 2), round(b / dance.rate, 2)] for a, b in spans],
+        }}  # fmt: skip
     return {
         "scope": "draft_without_balance",
         "accepted": False,
@@ -63,4 +80,5 @@ def draft(job, directory):
         "seconds": float(motion.count / job.fps),
         "pelvis_height_m": [round(float(v), 3) for v in (height.min(), height.max())],
         "stops_s": [[round(float(dance.seconds(b)), 3) for b in stop] for stop in dance.score["stops"]],
+        **solve,
     }

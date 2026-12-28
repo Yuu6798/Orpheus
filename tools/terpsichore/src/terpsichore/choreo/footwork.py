@@ -406,7 +406,7 @@ def laid(body, t, score, seconds, press=(0.054, 0.116)):
     written = right
     # Around a declared stop the feet press so that the body really stands still, and leaves with a push.
     right = stops.share(beat, t, right, pressed, stance & ~k.firm[:, None], k.stops)
-    air = dict(held=k.held, point=k.point) if k.held.any() else {}
+    air: dict[str, np.ndarray] = dict(held=k.held, point=k.point) if k.held.any() else {}
     if k.fold.any():
         air["fold"] = k.fold
     return dict(
