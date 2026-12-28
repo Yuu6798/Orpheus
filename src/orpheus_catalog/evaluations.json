@@ -9928,7 +9928,7 @@
         "daedalus.recast",
         "aether.render"
       ],
-      "design": "自作映像から作った12カット指定の台帳と35個の確認済みのキメを用い、体格比0.898、別衣装のモデルで24 fps、960×540の15秒を2回作った。",
+      "design": "自作映像の12カットと35個の確認済みのキメを使い、脚長比0.898、別衣装のモデルで24 fps、960×540の15秒を再演した。初回はカメラの回り込み、次は目印を見直して身体を旋回させ、各条件で2回ずつ作った。spin_で始まる指標は後者、ほかは初回の結果。",
       "results": [
         {
           "metric": "frames",
@@ -9992,9 +9992,65 @@
           "unit": "mm",
           "stat": "single",
           "value": 6.385e-06
+        },
+        {
+          "metric": "spin_matched_files",
+          "label": "旋回時に一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 746
+        },
+        {
+          "metric": "spin_affected_frames",
+          "label": "旋回時に補正前の衣装の侵入を検出したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 55
+        },
+        {
+          "metric": "spin_peak_before",
+          "label": "旋回時に補正する前の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 22.7385541
+        },
+        {
+          "metric": "spin_peak_after",
+          "label": "旋回時に補正した後の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "spin_chain_after",
+          "label": "旋回時に補正した後の鎖の余白への最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0.36751636
+        },
+        {
+          "metric": "spin_sole_deviation",
+          "label": "旋回時の接地の靴底の最大絶対偏差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.64e-13
+        },
+        {
+          "metric": "spin_iris_frames",
+          "label": "旋回時に可視の瞳を検査したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 309
+        },
+        {
+          "metric": "spin_remaining_frames",
+          "label": "旋回時に指定前景の遮蔽が残ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
         }
       ],
-      "headline": "12カット360コマの再演で衣装の最大侵入量は13.536 mmから0 mmに減り、全746ファイルが一致した。",
+      "headline": "カメラの回り込みと身体の旋回を別々に再演し、どちらも衣装面の侵入が補正後0 mm、2回の出力が全746ファイルで一致した。",
       "limitations": [
         "検査は登録した三角形と人体のカプセル、可視の瞳と指定前景、各出力コマに限る。",
         "足の目印70点中67点は推定。元の映像の関節や画面外の動きの正解を測った結果ではない。"
