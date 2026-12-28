@@ -9915,6 +9915,95 @@
         "別の衣装を使った演技の採用率"
       ],
       "source": "docs/evaluations.md の「多方向の設定画による五カットの検査」"
+    },
+    {
+      "id": "eval.mv.decompile-recast.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "別の体格と衣装で演出台帳を再演した際、衣装と瞳の検査結果やカラーと深度を再現できるか。",
+      "targets": [
+        "mv.decompile-recast",
+        "terpsichore.recast",
+        "daedalus.recast",
+        "aether.render"
+      ],
+      "design": "自作映像から作った12カット指定の台帳と35個の確認済みのキメを用い、体格比0.898、別衣装のモデルで24 fps、960×540の15秒を2回作った。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "出力コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 360
+        },
+        {
+          "metric": "matched_files",
+          "label": "一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 746
+        },
+        {
+          "metric": "affected_frames",
+          "label": "補正前に衣装の侵入を検出したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 46
+        },
+        {
+          "metric": "peak_before",
+          "label": "補正前の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 13.53614221
+        },
+        {
+          "metric": "peak_after",
+          "label": "補正後の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "sole_deviation",
+          "label": "接地時の靴底の最大絶対偏差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.78e-13
+        },
+        {
+          "metric": "iris_frames",
+          "label": "可視の瞳の検査を行ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 305
+        },
+        {
+          "metric": "remaining_frames",
+          "label": "指定前景の遮蔽が残ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "petal_error",
+          "label": "花弁の目標点までの最大検算誤差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 6.385e-06
+        }
+      ],
+      "headline": "12カット360コマの再演で衣装の最大侵入量は13.536 mmから0 mmに減り、全746ファイルが一致した。",
+      "limitations": [
+        "検査は登録した三角形と人体のカプセル、可視の瞳と指定前景、各出力コマに限る。",
+        "足の目印70点中67点は推定。元の映像の関節や画面外の動きの正解を測った結果ではない。"
+      ],
+      "not_measured": [
+        "機種をまたぐ再現性",
+        "衣装の自己衝突、コマ間の連続衝突と人による演技の採否"
+      ],
+      "source": "docs/evaluations.md の「衣装と体格を替えた十二カットの再演」"
     }
   ]
 }
