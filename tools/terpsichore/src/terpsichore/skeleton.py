@@ -5,6 +5,7 @@ from fractions import Fraction
 
 import numpy as np
 
+from .biomechanics import SEGMENTS
 from .kinematics import X, Y, Z, unit
 from .motion import DIGITS, SIDES, Motion, mv, number
 
@@ -69,6 +70,41 @@ class Body:
             yield key("Shin"), key("Thigh"), -Z * self.thigh, -Z * self.shank
             yield key("Foot"), key("Shin"), -Z * self.shank, np.array([0, -0.09, -0.072])
             yield key("Toe"), key("Foot"), np.array([0, -0.09, -0.072]), np.array([0, -0.077, -0.013])
+
+
+@dataclass
+class Bones:
+    """Some bones as they move. Nothing is checked: a solver makes thousands of these, and none of them leaves it."""
+
+    names: list
+    points: np.ndarray
+    rotations: np.ndarray
+    fps: Fraction
+
+    def point(self, name):
+        return self.points[:, self.names.index(name)]
+
+    def rotation(self, name):
+        return self.rotations[:, self.names.index(name)]
+
+
+def heavy(body: Body):
+    """The bones that have a weight (``biomechanics.SEGMENTS``) and those that carry them: (name, parent, offset)."""
+    bones = [(name, parent, offset) for name, parent, offset, _ in body.bones()]
+    wanted = {name for start, end, *_ in SEGMENTS for name in (start, end) if name}
+    for name, parent, _ in reversed(bones):
+        if name in wanted and parent:
+            wanted.add(parent)
+    return [bone for bone in bones if bone[0] in wanted]
+
+
+def weighty(bones, fps: Fraction, root, rotations):
+    """``assemble`` for the bones of ``heavy`` only."""
+    at = {}
+    for name, parent, offset in bones:
+        at[name] = at[parent] + mv(rotations[parent], offset) if parent else root
+    names = list(at)
+    return Bones(names, np.stack(list(at.values()), axis=1), np.stack([rotations[n] for n in names], axis=1), fps)
 
 
 def assemble(body: Body, fps: Fraction, root, rotations, **extras):

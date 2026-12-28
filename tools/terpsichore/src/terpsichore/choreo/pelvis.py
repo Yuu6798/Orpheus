@@ -12,7 +12,7 @@ from ..biomechanics import balance
 from ..kinematics import X, Z, blur, hinged, leg, mv, norm, swing, turn, two_link, unit
 from ..motion import SIDES
 from ..retarget import pelvis_correction, sole_depth
-from ..skeleton import assemble
+from ..skeleton import assemble, heavy, weighty
 from .character import LEG_ROOM, MASS
 from .footwork import KNEE_FOLLOWS, pad
 from .trunk import FOLD_HIPS
@@ -135,8 +135,11 @@ def _poles(hip, feet):
     return out
 
 
-def _stand(body, fps, rot, level, feet, fist, root, side, poles):
-    """The whole body with its pelvis over ``root`` and both feet where the steps have them."""
+def _stand(body, fps, rot, level, feet, fist, root, side, poles, bones=None):
+    """The whole body with its pelvis over ``root`` and both feet where the steps have them.
+
+    ``bones``: only these (``skeleton.heavy``).
+    """
     rate, hip = float(fps), rot["Hips"]
     bounds = []
     for foot, off in zip(feet["ankle"], side, strict=True):
@@ -154,19 +157,21 @@ def _stand(body, fps, rot, level, feet, fist, root, side, poles):
         thigh = hinged(swing(-hip[:, :, 2], unit(knee - start)) @ hip, start, knee, end, poles[i])
         shin = swing(unit(knee - start), unit(end - knee)) @ thigh
         rot.update({"Thigh" + s: thigh, "Shin" + s: shin, "Foot" + s: feet["foot"][i], "Toe" + s: feet["toe"][i]})
+    if bones:
+        return weighty(bones, fps, root - 0.03 * hip[:, :, 2], rot)
     return assemble(body, fps, root - 0.03 * hip[:, :, 2], rot, fist=fist, **{k: feet[k] for k in FEET})
 
 
 def lower(body, fps, rot, level, feet, fist):
     """The body on its legs: move the pelvis until the body presses on the declared contact point."""
-    rate = float(fps)
+    rate, bones = float(fps), heavy(body)
     hip = rot["Hips"]
     side = [mv(hip, s * body.hip_radius * X) for s in (-1, 1)]
     root = np.c_[blur(feet["ground"], rate / 6), level]
     root[:, 1] += 0.09
     poles = _poles(hip, feet)
     for _ in range(9):
-        m = _stand(body, fps, rot, level, feet, fist, root, side, poles)
+        m = _stand(body, fps, rot, level, feet, fist, root, side, poles, bones)
         d = balance(m.points, m.rotations, m.names, rate, MASS)
         fz = np.maximum(d.force[:, 2], MASS * LIGHTEST)
         error = feet["ground"] - np.c_[-d.moment[:, 1], d.moment[:, 0]] / fz[:, None]
