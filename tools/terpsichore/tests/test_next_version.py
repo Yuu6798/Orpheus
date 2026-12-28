@@ -301,6 +301,35 @@ def test_what_a_pose_says_counts_for_as_long_as_it_is_kept(pulled, name):
     assert on[30:106].all() and not on[:15].any() and not body.any()
 
 
+def told(who, sheet, **words):
+    """A dance, and what a version keeps of its words. ``words``: said by the rope as well, as a later sheet might."""
+    score = again.version(sheet, who, FPS).score
+    left = [{**row, **words} if row["beat"] in (2, 7) else row for row in score["arms"]["L"]]
+    dance = Dance({**score, "arms": {**score["arms"], "L": left}}, who, FPS)
+    return dance, dict(said=state.said(dance.score), tracks=again.tracks(dance))
+
+
+@pytest.mark.parametrize("shape", ["heart", "loose_point"])
+def test_another_shape_of_the_hand_counts_for_as_long_as_it_is_kept(pulled, shape):
+    """These hands can be curled alike, on a wrist that is as firm. Then only the name tells their fingers apart."""
+    (_, old), (dance, now) = (told(pulled[0], roped(hand=name, curl=0.3)) for name in ("pinch", shape))
+    on, body = again.changed(dance, now["tracks"], old)
+    assert on[30:106].all() and not on[:15].any() and not body.any()
+
+
+def test_a_word_that_nobody_knows_yet_counts_as_well(pulled):
+    (_, old), (dance, now) = told(pulled[0], roped()), told(pulled[0], roped(), later="a new word")
+    assert again.changed(dance, now["tracks"], old)[0][30:106].all()
+
+
+def test_the_words_of_a_hand_that_lets_go_later_have_not_changed_before(pulled):
+    """Its row says the same for longer: only the end of the hold is another one."""
+    sheet = roped()
+    next(row for row in sheet["arms"] if row["pose"] == "rope")["until"] = 7.5
+    was, now = (again.wording(told(pulled[0], each)[0].arms[1]) for each in (roped(), sheet))
+    assert np.array_equal(was[:100], now[:100]) and abs(was - now)[100:].max() > 0.1
+
+
 def twice(sheet):
     """One arm at the beginning and once more after the stop: two changes that do not reach each other."""
     sheet["arms"] += [dict(beat=0.5, arm="R", pose="low_front"), dict(beat=4.75, arm="R", pose="side")]

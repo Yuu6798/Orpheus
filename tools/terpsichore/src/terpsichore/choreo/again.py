@@ -23,6 +23,7 @@ from multiprocessing import get_context
 import numpy as np
 
 from ..biomechanics import balance as weigh
+from ..jobs import digest_json
 from ..kinematics import blend, ease, norm
 from ..motion import SIDES, Motion
 from ..skeleton import assemble
@@ -30,7 +31,7 @@ from . import footwork, pelvis
 from .arms import Arm, unevenness
 from .balance import HOLD, INSIDE, MEND, ROUNDS, SEAM, STAGES, WHOLE, Fit, planted, supported, workers
 from .character import MASS, Character
-from .sheet import POSE, compiled
+from .sheet import WAY, compiled
 from .solve import Dance, Draft, clock
 from .state import CLOCK, EVERYWHERE, NUMBERS, said
 from .trunk import gaze, riding, torso
@@ -48,6 +49,7 @@ POINTS = "ankle", "foot", "toe", "height", "roll", "plantar"  # what follows fro
 BONES = "names", "parent", "rest", "tips", "points", "rotations", "fps"  # what ``assemble`` makes of the turns of the bones
 ARM = "u", "v", "past", "offset", "open", "girdle", "weight", "touch", "placed", "held"
 ARM_DEGREES = "curl", "firm", "roll", "shrug", "arc"
+STROKE = "beat", "how", "uneven", "upper", "fore"  # what the numbers of ``ARM`` show of a row; ``wording`` takes the rest
 
 
 class Stretch(Dance):
@@ -137,13 +139,25 @@ def tracks(dance):
             **{v: k[v] * (DEGREE if v in FEET_DEGREES else 1.0) for v in (*FEET, *FEET_DEGREES) if v in k}}  # fmt: skip
     arms = {}
     for s, arm in zip(SIDES, dance.arms, strict=True):
-        arms.update({s + v: getattr(arm, v) for v in ARM}, **{s + "grip": arm.grips()[0]})
+        arms.update({s + v: getattr(arm, v) for v in ARM}, **{s + "grip": arm.grips()[0], s + "words": wording(arm)})
         arms.update({s + v: getattr(arm, v) * DEGREE for v in ARM_DEGREES})
-        # What a row says about its pose holds for as long as the pose is kept. What it does not say is out of the range.
-        arms.update({f"{s} {k}": arm.lane(k, 2 * a - b) / (b - a) for k, (a, b) in POSE.items()})
     groups = dict(body=body, feet=feet, arms=arms)
     each = {(group, name): v for group, some in groups.items() for name, v in some.items()}
     return {name: np.asarray(v, np.float32).reshape(len(t), -1) for name, v in each.items()}
+
+
+def wording(arm):
+    """What the rows of an arm say about their poses, as three numbers per frame that are mixed like the poses.
+
+    The numbers are made from the words themselves. So another shape of the hand or another height of a rope shows for as
+    long as the pose is kept, and a word that a row may say one day shows as well: there is no list to forget it in.
+    """
+    numbers = []
+    for row in arm.rows:
+        says = {k: v for k, v in row.items() if k not in STROKE}
+        says["options"] = {k: v for k, v in row["options"].items() if k not in WAY}
+        numbers.append(np.frombuffer(bytes.fromhex(digest_json(says))[:12], "<u4") / 2**32)
+    return arm.mixed(numbers)
 
 
 def changed(dance, now, old):
