@@ -76,7 +76,7 @@ def inspect(check, poses):
     return np.stack([check.depths(p) for p in poses])
 
 
-def safeguard(sk, sw, check, fps, base, result):
+def safeguard(sk, sw, check, fps, base, result, first_frame=0):
     initial = inspect(check, result)
     before = float(initial.max())
     danger = initial.max(axis=1) > TOL_MM
@@ -95,7 +95,13 @@ def safeguard(sk, sw, check, fps, base, result):
             if candidate < after:
                 result, after, corrections, adaptive = proposal, candidate, extra, steps
     if after > TOL_MM:
-        raise ValueError(f"garment penetrates its declared collider by {after:.6g} mm")
+        depths = inspect(check, result)
+        frame, column = np.unravel_index(depths.argmax(), depths.shape)
+        bar = check.rows[column][2]
+        raise ValueError(
+            f"garment penetrates its declared collider by {after:.6g} mm "
+            f"at frame {first_frame + frame}, bar {bar['name']}, bone {bar['bone']}"
+        )
     return result, dict(
         before_mesh_mm=before,
         max_mesh_inside_mm=after,
@@ -159,7 +165,7 @@ class Cast:
         matrices, report = sw.run(self.sk, body, self.fps)
         result = body.copy()
         result[:, -len(sw.bones) :] = matrices
-        result, audit = safeguard(self.sk, sw, surface, self.fps, body, result)
+        result, audit = safeguard(self.sk, sw, surface, self.fps, body, result, shot["frame_range"][0])
         drawn, scale = drawing(self.sk, self.mesh, result, shot, cameras, self.fps[0] / self.fps[1])
         return (
             result,

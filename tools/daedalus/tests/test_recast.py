@@ -105,12 +105,32 @@ def test_control_rebuilds_only_the_offending_chain_and_preserves_links():
     assert np.allclose(fades(np.arange(13) == 6, 4)[[2, 4, 6, 8, 10]], [0, 0.5, 1, 0.5, 0])
 
 
+def test_extend_the_hold_when_a_fade_brings_clear_triangles_into_the_bar():
+    sw, sk = fixture()
+    check = sheet(sw, sk)
+    tape = track(sk)
+    idx = len(sk.names) - 1
+    # The middle pose crosses the bar. At full swing the adjacent poses
+    # clear it on the other side, but a partial return hits it again.
+    for frame, angle in ((4, 0.73), (6, 0.40), (8, 0.73)):
+        rot = Rotation.from_rotvec([0, angle, 0]).as_matrix()
+        tape[frame, idx, :3, :3] = rot
+        tape[frame, idx, :3, 3] = sk.rest[idx] - rot @ sk.rest[idx]
+    initial = inspect(check, tape)
+    assert np.flatnonzero(initial[:, 0]).tolist() == [6]
+    result, report = correct(sk, sw, check, tape, tape, initial)
+    assert inspect(check, result).max() == 0
+    assert report[0]["frames"] == [6]
+    assert report[0]["expanded_frames"] == [4, 8]
+    assert np.array_equal(result[:, :-2], tape[:, :-2])
+
+
 def test_detect_unresolvable_intersection_instead_of_publishing():
     sw, sk = fixture()
     impossible = sheet(sw, sk, dx=0)
     tape = track(sk)
-    with pytest.raises(ValueError, match="garment penetrates"):
-        safeguard(sk, sw, impossible, (24, 1), tape, tape)
+    with pytest.raises(ValueError, match=r"garment penetrates.*frame 100, bar body, bone Head"):
+        safeguard(sk, sw, impossible, (24, 1), tape, tape, first_frame=100)
 
 
 def test_bounded_phase_refinement_handles_an_inactive_column():

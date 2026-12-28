@@ -119,6 +119,28 @@ def refine(fine, check, group, mask, control, window):
     return (phase, gain, span), steps, float(error.max())
 
 
+def hold(fine, check, group, mask):
+    """The fade toward a safe pose can cross a bar even when both poses clear it.
+
+    Extend only to newly hit frames and retest the complete cosine shoulders.
+    Each retry adds at least one frame of the current shot. A collision even
+    at full follow on the plateau is left for the adaptive solver and gate.
+    """
+    active = mask.copy()
+    while True:
+        window = np.flatnonzero(fades(active, 5) > 0)
+        for gain in (0.8, 0.9, 1.0):
+            control = (0.0, gain, 5)
+            depths = penetration(check, fine.poses(control, active), group, window)
+            depth = float(depths.max())
+            if depth <= TOL_MM:
+                return control, active, depth
+        hits = window[depths.reshape(len(window), -1).max(axis=1) > TOL_MM]
+        if not len(hits) or active[hits].any():
+            return control, active, depth
+        active[hits] = True
+
+
 def correct(sk, sway, check, source, coarse, initial):
     result = source.copy()
     records = []
@@ -130,20 +152,17 @@ def correct(sk, sway, check, source, coarse, initial):
         fine = Response(sk, sway, result, ids)
         choice, window = choose(Response(sk, sway, coarse, ids), fine, check, group, mask)
         tuned, steps, depth = refine(fine, check, group, mask, choice, window)
-        # The hard anchor is a last candidate, never a reason to skip the final gate.
+        original = mask
         if depth > TOL_MM:
-            for gain in (0.8, 0.9, 1.0):
-                tuned = (0.0, gain, 5)
-                depth = penetration(check, fine.poses(tuned, mask), group, window).max()
-                if depth <= TOL_MM:
-                    break
+            tuned, mask, depth = hold(fine, check, group, mask)
         result = fine.poses(tuned, mask)
         records.append(
             dict(
                 bar=check.rows[group[0]][2]["name"],
                 coarse_candidates=len(CONTROLS),
                 fine_candidates=3,
-                frames=np.flatnonzero(mask).tolist(),
+                frames=np.flatnonzero(original).tolist(),
+                expanded_frames=np.flatnonzero(mask & ~original).tolist(),
                 phase_frames=tuned[0],
                 follow=tuned[1],
                 fade_frames=tuned[2],
