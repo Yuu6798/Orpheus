@@ -64,6 +64,8 @@ def _solve(beat, seconds, right, press, stance, stops, reach):
     n = len(beat)
     rate = 1 / (seconds[1] - seconds[0])
     free, quiet = _around(beat, stance.all(1), stops, reach)
+    if not free.any():  # a ``load`` that is ``firm`` all through the stops leaves nothing to choose
+        return right.copy()
     # Pendulum: pressure = position - height / g * acceleration, solved for the position.
     k = HEIGHT / 9.81 * rate**2
     A = np.diag(np.full(n, 1 + 2 * k)) - np.diag(np.full(n - 1, k), 1) - np.diag(np.full(n - 1, k), -1)

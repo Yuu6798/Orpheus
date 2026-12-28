@@ -369,6 +369,17 @@ def test_a_firm_load_frees_a_foot_right_after_a_stop(build):
     assert right().max() > 0.2
 
 
+def test_a_stop_inside_a_firm_load_keeps_the_written_shares(build, monkeypatch):
+    """There is nothing left to choose, and nobody is asked."""
+    monkeypatch.setattr(stops, "lsq_linear", lambda *a, **k: pytest.fail("no share is free"))
+    w = sample.Writer(title="firm", bpm=120, beats=8)
+    w.step("load", 0, None, start=0.8, end=7.2, keys=[[1, 0.7], [4, 0.4], [7, 0.3]], firm=True)
+    w.sheet["stops"].append([3, 4])
+    dance = rehearse(w.sheet, cast(Body(), build), FPS)
+    feet = dance.feet()
+    assert np.array_equal(feet["right"], feet["weight"]) and feet["right"][frame(dance, 4)] == pytest.approx(0.4, abs=0.01)
+
+
 def test_a_stop_is_worked_out_for_its_own_clock(build):
     """Twice the tempo at twice the frame rate: every frame has the same beat, but a body falls as fast as before."""
     who = cast(Body(), build)
