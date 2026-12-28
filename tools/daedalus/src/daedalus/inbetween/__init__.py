@@ -8,6 +8,7 @@ from PIL import Image
 from ..contract import destination, digest, hashes, read, validate_views, write
 from ..coords import Coords
 from .bridge import drawing, project_pins, sealed, soft_offsets, trajectory
+from .gaps import PLAN, adaptive
 from .motion import spline
 from .warp import mix, resolve
 
@@ -61,9 +62,14 @@ def interpolate(keys, draw, mesh, shift):
     yield keys[-1], cache[keys[-1]].pixels, cache[keys[-1]].parts
 
 
-def inbetween(take, plan, target):
+def inbetween(take, plan, target, drawings=None):
+    """Version 0.1 bends the drawings that the plan names. Version 0.2 decides which ones it needs."""
     take = Path(take)
     request = read(plan)
+    if request["schema_version"] == PLAN:
+        return adaptive(take, request, target, drawings)
+    if drawings is not None:
+        raise ValueError(f"drawings need {PLAN}")
     keys = key_schedule(request)
     mesh, skeleton, paint = sealed(take)
     coords = Coords(request["px_to_m"], request["floor_row"])
