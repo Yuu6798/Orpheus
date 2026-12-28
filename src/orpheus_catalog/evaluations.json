@@ -8805,6 +8805,81 @@
       "source": "docs/evaluations.md の「譜面から作る踊りの腕と頭」。"
     },
     {
+      "id": "eval.terpsichore.dance_balance_speed.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "static_proxy",
+      "question": "踊り全体の釣り合いの計算で、姿勢を使い回し、重さのある骨だけを組み立てると、結果を変えずにどれだけ速くなるか。",
+      "targets": [
+        "workflow.terpsichore_dance"
+      ],
+      "design": "見本の踊り（dance demo、18 拍、437 コマ）を 2 組と、実制作の 1 曲（60 拍、1,558 コマ、1 体）を 1 組、見本の下書き（dance draft）を 2 組。各組で、前（without）と後（with）の計算を、1 台の Windows 11 PC で別々のプロセスとして同時に始めた（それぞれ 3 スレッド）。ほかの処理も動いていた。",
+      "results": [
+        {
+          "metric": "demo_clock",
+          "label": "見本の踊りの、始めから終わりまでの時間",
+          "unit": "秒",
+          "stat": "mean_of_2",
+          "without": 250.6,
+          "with": 124.0,
+          "ratio": 0.495
+        },
+        {
+          "metric": "demo_cpu",
+          "label": "見本の踊りの CPU の時間",
+          "unit": "秒",
+          "stat": "mean_of_2",
+          "without": 260.2,
+          "with": 90.0,
+          "ratio": 0.346
+        },
+        {
+          "metric": "song_clock",
+          "label": "実制作の 1 曲の計算時間",
+          "unit": "秒",
+          "stat": "single",
+          "without": 842.5,
+          "with": 442.5,
+          "ratio": 0.525
+        },
+        {
+          "metric": "song_cpu",
+          "label": "実制作の 1 曲の CPU の時間",
+          "unit": "秒",
+          "stat": "single",
+          "without": 1190.5,
+          "with": 430.2,
+          "ratio": 0.361
+        },
+        {
+          "metric": "draft_clock",
+          "label": "見本の踊りの下書きの時間",
+          "unit": "秒",
+          "stat": "mean_of_2",
+          "without": 14.6,
+          "with": 9.8,
+          "ratio": 0.671
+        },
+        {
+          "metric": "arrays",
+          "label": "仕上げで書き出した 18 個の配列のうち、前と 1 ビットでも違った数",
+          "unit": "個",
+          "stat": "count",
+          "value": 0,
+          "n": 54
+        }
+      ],
+      "headline": "見本の踊り（437 コマ）を仕上げる時間は 251 秒から 124 秒、実制作の 1 曲（1,558 コマ）は 843 秒から 443 秒になった。CPU の時間は約 3 分の 1。書き出す配列は、前の計算とビット単位で同じ。",
+      "limitations": [
+        "踊り 2 本・1 台の PC の結果。同じ PC でほかの処理も動いていたので、秒には揺れがある。",
+        "後の計算が先に終わるので、前の計算の残りは、その分だけ空いた PC で動いた。"
+      ],
+      "not_measured": [
+        "別の PC・Linux・macOS での時間、メモリーの量。"
+      ],
+      "source": "docs/evaluations.md の「踊り全体の釣り合いの計算時間」。"
+    },
+    {
       "id": "eval.daedalus.with_without.2026-12-25",
       "date": "2026-12-25",
       "recorded_on": "2026-12-25",

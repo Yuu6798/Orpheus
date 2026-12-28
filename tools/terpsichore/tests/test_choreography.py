@@ -6,9 +6,10 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
+from terpsichore import biomechanics
 from terpsichore.choreo import balance, cast, footwork, poses, rehearse, sample, solve, stops
+from terpsichore.choreo.character import MASS, neutral_bind
 from terpsichore.choreo.character import SCHEMA as CHARACTER
-from terpsichore.choreo.character import neutral_bind
 from terpsichore.choreo.pelvis import Joints
 from terpsichore.cli import main
 from terpsichore.jobs import LEGACY_JOB, PHRASE_JOB, Job, version, write
@@ -247,6 +248,43 @@ def test_the_draft_already_has_steps_and_poses(solved, build):
     plan = rehearse(short(), cast(Body(), build), FPS).planned().motion
     assert np.array_equal(plan.support, m.support)
     assert norm(plan.points - m.points).max() < 0.12
+
+
+@pytest.fixture(scope="module")
+def leaning(build):
+    """The solver at work on a short dance: the body somewhat off its planned path, and turned."""
+    who = cast(Body(), build)
+    fit = balance.Fit(rehearse(short(), who, FPS).planned().motion, who, [])
+    fit.x[:, 3:] = np.random.default_rng(3).normal(0, 0.02, (len(fit.x), 4))
+    fit.read()
+    return fit
+
+
+def test_the_bones_with_a_weight_say_the_same_as_the_whole_body(leaning):
+    """While it solves, only the bones that weigh something are put together."""
+    body = leaning.dancer
+    moved, reach = body.build(leaning.x)
+    d = biomechanics.balance(moved.points, moved.rotations, moved.names, float(FPS), MASS)
+    whole = np.c_[d.moment - np.cross(body.spot, d.force), d.force, reach, body.joints.estimate(moved)]
+    whole[:, :6] += body.beyond
+    assert np.array_equal(body.need(leaning.x), whole)
+
+
+def test_seven_poses_say_the_same_as_thirty_five(leaning):
+    """Every fifth frame is moved at a time. The poses of the others are known already."""
+    body, x, step = leaning.dancer, leaning.x, 1e-6
+    base = body.need(x)
+    slopes = balance.slopes(x, body, base, lambda r: r).toarray()
+    n, width = base.shape
+    body.joints.freeze = True
+    for b, a in ((0, 4), (3, 6), (4, 3)):
+        moved = x.copy()
+        moved[b::5, a] += step
+        slope = (body.need(moved) - base) / step
+        for frame in (b, b + 5, n - 1 - (n - 1 - b) % 5):
+            rows = range(max(0, frame - 2), min(n, frame + 3))
+            assert np.array_equal(slopes[:, frame * balance.WIDTH + a].reshape(n, width)[rows], slope[rows])
+    body.joints.freeze = False
 
 
 def test_shoes_stand_flat_and_only_a_dance_asks_for_it(build, dancer):
