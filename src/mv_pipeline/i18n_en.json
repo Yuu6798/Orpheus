@@ -709,6 +709,7 @@
   "0 から始まるショット始点の列。省略時は自動検出": "shot starts including 0 (default: detect)",
   "拍の秒数の配列 JSON。省略時は音声の強い立ち上がりを使う": "JSON array of beat times in seconds (default: audio onsets)",
   "台帳を保存する新しいフォルダー": "new output folder for the ledger",
+  "確認済みのキメの関節と手足の面積を指定する JSON": "reviewed joint coordinates and endpoint areas for key frames in JSON",
   "手で付けた口の印を動画の動きで追い、lipsync の位置の JSON を作る": "track hand-placed mouth marks through a video and write positions for lipsync",
   "リリックモーション（文字別の透過連番）": "lyric motion per letter (transparent frames)",
   "原典・時代・人物・制作資産の変更を台帳に提案する": "propose a change to the world ledger",

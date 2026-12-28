@@ -688,6 +688,8 @@ analysis = [
     { name = "librosa" },
     { name = "llvmlite" },
     { name = "numba" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 fx = [
     { name = "opencv-python-headless" },
@@ -722,6 +724,8 @@ requires-dist = [
     { name = "opencv-python-headless", marker = "extra == 'fx'", specifier = "==5.1.0.95" },
     { name = "orpheus-model3d", marker = "extra == 'model3d'", editable = "tools/model3d" },
     { name = "pillow", specifier = "==13.0.0" },
+    { name = "scipy", marker = "python_full_version >= '3.12' and extra == 'analysis'", specifier = "==1.18.1" },
+    { name = "scipy", marker = "python_full_version < '3.12' and extra == 'analysis'", specifier = "==1.17.1" },
     { name = "wordfreq", marker = "extra == 'japanese'", specifier = "==3.1.1" },
 ]
 provides-extras = ["analysis", "fx", "japanese", "model3d"]

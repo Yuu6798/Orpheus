@@ -13,7 +13,7 @@ from ..fx import probe
 from ..inspection import video
 from ..io import atomic_json, read_json, run_captured, sha256
 from ..validate import require
-from . import segment, stage_recipe
+from . import marks, segment, stage_recipe
 
 SCHEMA = "orpheus-video-ledger/0.1"
 CATEGORIES = ("self_rendered", "self_ai_storyboard", "licensed_reference")
@@ -126,14 +126,19 @@ def _anchor(frame, index, k, motion, fps, beats, size, first):
     }
 
 
-def directions(images, fps, source, starts, beats):
+def directions(images, fps, source, starts, beats, *, landmarks=None):
     scores, motion, translations = segment.metrics(images)
     auto, events = segment.cuts(images, fps, scores)
     spans = segment.ranges(auto if starts is None else starts, len(images))
+    fitted = marks.load(landmarks, source, spans)
     shots = []
     size = images[0].shape[:2][::-1]
     for index, (first, last) in enumerate(spans, 1):
-        indices = segment.keys(first, last, motion, beats, fps, events)
+        indices = (
+            [m["frame"] for m in fitted[1][index - 1]]
+            if fitted is not None
+            else segment.keys(first, last, motion, beats, fps, events)
+        )
         selected = [images[k] for k in indices]
         stage = stage_recipe.estimate(selected, source["resolution"][0])
         light = stage_recipe.lighting(selected)
@@ -151,7 +156,7 @@ def directions(images, fps, source, starts, beats):
                 "key_anchors": anchors,
             }
         )
-    return {
+    record = {
         "schema_version": SCHEMA,
         "source_provenance": source,
         "segmentation": {
@@ -164,9 +169,11 @@ def directions(images, fps, source, starts, beats):
         "shots": shots,
         "accepted": False,
     }
+    return record, fitted
 
 
-def save(root, record):
+def save(root, record, pending=None):
+    extra = marks.fit(root, record, pending) if pending is not None else {}
     rows = [(s["shot_id"], key) for s in record["shots"] for key in s["key_anchors"]]
     anchors = root / "key_anchors.npz"
     np.savez(
@@ -175,12 +182,13 @@ def save(root, record):
         frame=np.array([k["frame"] for _, k in rows], dtype="<i8"),
         pose_id=np.array([k["pose_id"] for _, k in rows]),
         flow_xy=np.array([k["flow_xy"] for _, k in rows], dtype="<f8"),
+        **extra,
     )
     record["anchors_sha256"] = sha256(anchors)
     atomic_json(root / "video_ledger.json", record)
 
 
-def extract(source, out, *, category, signature, starts=None, beats=None):
+def extract(source, out, *, category, signature, starts=None, beats=None, landmarks=None):
     path = Path(source)
     rights = provenance(category, signature)
     require(path.is_file() and not video.is_image(path), "一定 fps の動画を指定してください")
@@ -202,10 +210,10 @@ def extract(source, out, *, category, signature, starts=None, beats=None):
         require(len(images) == count, "復号コマ数と時刻表が一致しません")
         require(sha256(path) == digest, "処理中に入力動画が変わりました")
         rights.update(source_sha256=digest, fps=fps, total_frames=count, resolution=[width, height])
-        record = directions(images, fps, rights, starts, times)
+        record, fitted = directions(images, fps, rights, starts, times, landmarks=landmarks)
         record["beat_origin"] = beat_origin
         record["beats_s"] = times
-        save(root, record)
+        save(root, record, fitted)
     return {
         "ledger": str(Path(out) / "video_ledger.json"),
         "source_sha256": digest,

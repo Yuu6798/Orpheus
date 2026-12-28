@@ -122,6 +122,7 @@ only-include = [
     "src/daedalus/render.py",
     "src/daedalus/rig/__init__.py",
     "src/daedalus/rig/bind.py",
+    "src/daedalus/rig/foreshorten.py",
     "src/daedalus/rig/jacobian.py",
     "src/daedalus/rig/laplace.py",
     "src/daedalus/rig/quaternion.py",
