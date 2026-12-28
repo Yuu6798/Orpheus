@@ -5391,6 +5391,23 @@
    ]
   },
   {
+   "name": "terpsichore-dance-state",
+   "role": "data",
+   "summary": "仕上げた踊りの続きを解くのに要る配列。変わった所の前後だけを解き直すときに読む",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/choreo/state.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/choreo/state.py"
+   ]
+  },
+  {
    "name": "terpsichore-garment-check",
    "role": "report",
    "summary": "服の接触の検査",

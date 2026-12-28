@@ -81,7 +81,7 @@
   {"prefix": "mv.story.kanji", "formats": ["story-kanji"]},
   {"prefix": "mv.workflow", "formats": ["orpheus-workflow", "orpheus-fx-evidence", "orpheus-workflow-chain"]},
   {"prefix": "terpsichore", "formats": ["terpsichore-job", "terpsichore-run"]},
-  {"prefix": "terpsichore.dance", "formats": ["terpsichore-character", "terpsichore-dance", "terpsichore-job"]},
+  {"prefix": "terpsichore.dance", "formats": ["terpsichore-character", "terpsichore-dance", "terpsichore-dance-state", "terpsichore-job"]},
   {"prefix": "daedalus", "formats": ["daedalus-kit", "daedalus-spec", "daedalus-manifest", "daedalus-faces", "daedalus-notes", "daedalus-freeze"]}
  ],
  "dossiers": [

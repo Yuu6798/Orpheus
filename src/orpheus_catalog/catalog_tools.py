@@ -191,8 +191,9 @@ ITEMS: list[dict[str, Any]] = [
     _terpsichore("demo", "素材なしで振付と、試写用の model3d レシピを作ります。", outputs=["job.json", "recipe.json", "take"]),
     _terpsichore("dance demo", "18 拍の見本の譜面から、腕の重さと足の支えまで計算した踊りを作ります。素材は要りません。",
                  aliases=["譜面から踊りを作る見本"], outputs=["dance.json", "job.json", "recipe.json", "take"]),
-    _terpsichore("dance new", "拍ごとの譜面（技・手の形・腰の深さ・静止）とジョブのフォルダーを作ります。計算はしません。",
-                 aliases=["振付の譜面を書き始める"], outputs=["terpsichore-dance/0.1", "job.json", "recipe.json"]),
+    _terpsichore("dance new", "拍ごとの譜面（技・手の形・腰の深さ・静止）とジョブのフォルダーを作ります。計算はしません。"
+                 "--after で前の版の take を渡すと、変わった所の前後だけを解き直すジョブになります。",
+                 aliases=["振付の譜面を書き始める", "仕上げた踊りの一部だけを直す"], outputs=["terpsichore-dance/0.1", "job.json", "recipe.json"]),
     _terpsichore("dance draft", "譜面の下書きの確認ページと、拍ごとの申告表を作ります。重さの釣り合いは計算しません。",
                  outputs=["declared.md", "review.html"]),
     _terpsichore("dance words", "譜面で使える技・手の形・動き方と、その既定値を JSON で出します。"),
