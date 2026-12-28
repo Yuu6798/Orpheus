@@ -138,7 +138,7 @@ def test_unchanged_prefix_and_forgotten_tail_of_an_edit():
 
 
 @pytest.mark.parametrize("step,cleared", [(0.105, True), (0.13, False)])
-def test_third_axis_improves_a_contact_and_reports_unresolved_peaks(step, cleared):
+def test_third_axis_improves_a_contact_and_reports_unresolved_peaks(step, cleared, monkeypatch):
     coords = Coords(0.005, 346)
     sway = Sway(Frame(coords), settle=0, lookahead=dict(lead_s=0.15))
     sway.bar("body", "Hips", (0, 0, 42), (0, 0, 106), 23)
@@ -147,7 +147,7 @@ def test_third_axis_improves_a_contact_and_reports_unresolved_peaks(step, cleare
     x = np.tile(np.eye(4), (20, len(body.names), 1, 1))
     x[10:, body.index("Head"), 1, 3] = -step
     saved = x.copy()
-    _, report = sway.run(body, x, (60, 1))
+    matrices, report = sway.run(body, x, (60, 1))
     audit = report["lookahead"]
     (event,) = audit["events"]
     assert event["frame"] == 11 and event["coarse_candidates"] == 27
@@ -156,6 +156,13 @@ def test_third_axis_improves_a_contact_and_reports_unresolved_peaks(step, cleare
     assert (audit["after_mm"] <= 0.5) == cleared
     assert bool(audit["remaining"]) != cleared
     assert not audit["accepted"] and x.tobytes() == saved.tobytes()
+
+    # Complete every candidate at both rates, including ties and losing paths.
+    full = la.Rollout.trials
+    monkeypatch.setattr(la.Rollout, "trials", lambda self, w, p, k: full(self, w, p))
+    reference, records = sway.run(body, saved, (60, 1))
+    assert matrices.tobytes() == reference.tobytes()
+    assert report == records
 
 
 def test_improvement_of_the_peak_cannot_buy_a_new_problem_in_a_later_chunk():

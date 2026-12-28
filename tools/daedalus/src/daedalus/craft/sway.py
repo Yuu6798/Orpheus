@@ -787,10 +787,11 @@ class Solver:
             v = x[b] - h
             x[b] = h + v * (self.long[b] / np.maximum(np.linalg.norm(v, axis=1), 1e-9))[:, None]
         touched = np.zeros(len(x), bool)
+        bars = self._world_bars(turn, place)
         for _ in range(self.rounds):
             self._together(x, still)
-            for c in self.bars:
-                self._off_bar(c, x, root, turn, place, touched)
+            for c, a, d, out in bars:
+                self._off_bar(c, x, root, a, d, out, touched)
             for c in self.faces:
                 self._off_face(c, x, root, turn, place, touched)
             self.x = x
@@ -823,10 +824,26 @@ class Solver:
         if s < 1:
             np.add.at(x, self.above[bones][~top], by[~top] * ((1 - s) / both))
 
-    def _off_bar(self, c, x, root, turn, place, touched):
-        m, s, q0 = c["bones"], c["at"], turn[c["bone"]]
-        a = place[c["bone"]] + Q.rotate(q0, c["a"] - self.skeleton.rest[c["bone"]])
-        d = Q.rotate(q0, c["d"])
+    def _world_bars(self, turn, place):
+        """Body transforms stay fixed over the constraint rounds of a tick.
+
+        Rotate independent vectors together, then visit the contacts in their
+        original order. Each contact still sees all earlier corrections to x.
+        """
+        if not self.bars:
+            return ()
+        bones = np.array([c["bone"] for c in self.bars])
+        q = turn[bones]
+        offsets = np.array([c["a"] for c in self.bars]) - self.skeleton.rest[bones]
+        origins = place[bones] + Q.rotate(q, offsets)
+        directions = Q.rotate(q, np.array([c["d"] for c in self.bars]))
+        return tuple(
+            (c, origins[i], directions[i], Q.rotate(q[i], c["out"]) if "out" in c else None)
+            for i, c in enumerate(self.bars)
+        )
+
+    def _off_bar(self, c, x, root, a, d, o, touched):
+        m, s = c["bones"], c["at"]
         top = self.above[m] < 0
         p = np.where(top[:, None], root[m], x[self.above[m]])
         q = p + s * (x[m] - p) - a
@@ -835,8 +852,7 @@ class Solver:
         q = q - t[:, None] * d
         n = np.linalg.norm(q, axis=1)
         r = c["ra"] + (c["rb"] - c["ra"]) * t + c["off"]
-        if "out" in c:  # a point of the sleeve that the arm has passed goes back to its own side
-            o = Q.rotate(q0, c["out"])
+        if o is not None:  # a point of the sleeve that the arm has passed goes back to its own side
             ends = np.clip(np.minimum(u, 1 - u) / 0.15 + 1, 0, 1)
             home = np.clip(-c["least"] - (q * o).sum(1), 0, self.lim.hold) * ends * (n < 3.2 * r)
             x[m] += home[:, None] * o
