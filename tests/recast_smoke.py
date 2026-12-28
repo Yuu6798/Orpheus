@@ -69,6 +69,7 @@ def test_two_cut_separate_process_recast(tmp_path):
         assert [c["render_mode"] for c in report["cuts"]] == ["foreshortened_3d", "closeup_25d"]
         assert [r["frame"] for r in report["samples"]] == list(range(8))
         assert report["max_mesh_inside_mm"] <= 1e-8
+        assert all(c["max_chain_inside_mm"] <= c["chain_limit_mm"] + 1e-8 for c in report["cuts"])
         with Image.open(out / "frames_depth" / "000008.png") as im:
             assert im.mode == "I;16" and np.asarray(im).max() > 0
         results.append({p.relative_to(out): sha256(p) for p in out.rglob("*") if p.is_file()})

@@ -186,6 +186,10 @@ daedalus recast TAKE LEDGER BODY PROFILE CAST
   補正を弱めるときに別のコマで侵入したら、そのコマまで補正を保って前後を再検査する。
   カット内の最初の対象を `frames`、追加した対象を `expanded_frames` に記録する。
   解消できないときは台帳でのコマ番号（0 始まり）、衝突棒とボーンの名前をエラーに示す。
+- 登録した衝突棒について、布の面の侵入と、揺れ物の鎖が余白に入った量を別々に検査する。
+  `max_mesh_inside_mm` は補正後の面の侵入量、`max_chain_inside_mm` は補正後の鎖の値。
+  面は 0 mm（数値許容差 1e-8 mm）、鎖は `lookahead.limit_mm`（既定 0.5 mm）以内が必要。
+  `sway.lookahead` は衣装の補正に入る前の記録なので、補正後の値と異なることがある。
   `hair_chains` で揺らす毛束、`spin_shots` で広がりを評価するカットを選べる。
 - `physical.npz` は物理姿勢、`poses.npz` は末端の遠近を誇張した描画姿勢。
   身長比を反映した `cameras.json` と、接地・貫通・補正の記録 `recast.json` を出す。

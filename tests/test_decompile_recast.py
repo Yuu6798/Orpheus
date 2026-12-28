@@ -7,6 +7,16 @@ from mv_pipeline.decompile import recast, scene
 from mv_pipeline.io import PipelineError, atomic_json, sha256
 
 
+def test_chain_margin_after_cloth_correction_must_match_the_requested_limit():
+    cut = dict(chain_limit_mm=0.25, max_mesh_inside_mm=0, max_chain_inside_mm=0.23)
+    report = dict(accepted=False, max_mesh_inside_mm=0, max_abs_sole_mm=0, cuts=[cut])
+    plan = {"lookahead": {"limit_mm": 0.25}}
+    recast.check_physics(report, plan)
+    for change in ({"max_chain_inside_mm": 0.3}, {"chain_limit_mm": 1.0}, {"max_mesh_inside_mm": 0.01}):
+        with pytest.raises(PipelineError):
+            recast.check_physics({**report, "cuts": [cut, {**cut, **change}]}, plan)
+
+
 def test_camera_frame_numbers_are_global_exposure_samples_are_local():
     camera: dict = dict(
         resolution=[320, 180],

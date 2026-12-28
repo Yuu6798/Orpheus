@@ -8,13 +8,13 @@ from scipy.spatial.transform import Rotation
 
 from daedalus.coords import Coords
 from daedalus.craft.pieces import Frame
-from daedalus.craft.sway import LONG_HAIR, Sway
-from daedalus.physics.lookahead import SwayState
+from daedalus.craft.sway import LONG_HAIR, Solver, Sway, body_of
+from daedalus.physics.lookahead import Options, SwayState
 from daedalus.recast.clearance import SurfaceCheck, intrusion
 from daedalus.recast.portrait import act
 from daedalus.recast.response import correct, fades, refine
 from daedalus.recast.rig import restore, snapshot
-from daedalus.recast.solve import inspect, retime, retry, safeguard
+from daedalus.recast.solve import enforce, inspect, retime, retry, safeguard
 from daedalus.rig.skeleton import humanoid
 from daedalus.rig.skinning import LEVELS
 
@@ -133,11 +133,51 @@ def test_detect_unresolvable_intersection_instead_of_publishing():
         safeguard(sk, sw, impossible, (24, 1), tape, tape, first_frame=100)
 
 
+def test_recast_preserves_the_chain_margin_even_if_the_triangle_is_clear():
+    sw, sk = fixture()
+    sw.lookahead = Options(limit_mm=0.5)
+    for bone in sw.bones:
+        bone["avoid"] = ("body",)
+    for end in ("a", "b"):
+        sw.bars[0][end][0] = 0.03
+    surface = sheet(sw, sk, dx=-0.05)
+    tape = track(sk)
+    rotation = Rotation.from_rotvec([0, -0.225, 0]).as_matrix()
+    tape[6, -1, :3, :3] = rotation
+    tape[6, -1, :3, 3] = sk.rest[-1] - rotation @ sk.rest[-1]
+    fps = (24, 1)
+    probe = Solver(sw, sk, fps)
+
+    def depth(pose):
+        links = pose[-len(sw.bones) :]
+        probe.x = (links[:, :3, :3] @ probe.tail0[..., None])[..., 0] + links[:, :3, 3]
+        return probe.look(*body_of(sk, pose))["inside_mm"]
+
+    assert inspect(surface, tape).max() == 0
+    assert depth(tape[6]) > 10
+    result, audit = safeguard(sk, sw, surface, fps, tape, tape)
+    assert max(map(depth, result)) <= 0.5
+    assert audit["before_chain_mm"] == pytest.approx(depth(tape[6]))
+    assert audit["max_chain_inside_mm"] == pytest.approx(max(map(depth, result)), abs=1e-9)
+    assert audit["affected_frames"] == 0 and audit["chain_affected_frames"] == 1
+    assert audit["max_mesh_inside_mm"] == inspect(surface, result).max() == 0
+
+
 def test_bounded_phase_refinement_handles_an_inactive_column():
     fine = SimpleNamespace(poses=lambda c, m: np.array([[c[1]]]))
     check = SimpleNamespace(depths=lambda row, g: np.maximum(0, 0.73 - row))
     tuned, steps, residual = refine(fine, check, [0], np.array([True]), (0.0, 0.65, 4), np.array([0]))
     assert 0 < steps <= 3 and residual == 0 and 0.73 <= tuned[1] <= 1
+
+
+def test_margin_gate_reports_the_absolute_frame_and_rejects_invalid_samples():
+    check = SimpleNamespace(limit_mm=0.2, rows=[(None, None, {"name": "arm", "bone": "Forearm.R"})])
+    mesh = np.zeros((2, 1))
+    enforce(check, mesh, np.array([[0.0], [0.2]]), 25)
+    with pytest.raises(ValueError, match=r"chain exceeds.*frame 26, bar arm, bone Forearm.R"):
+        enforce(check, mesh, np.array([[0.0], [0.45]]), 25)
+    with pytest.raises(ValueError, match="non-finite"):
+        enforce(check, mesh, np.full_like(mesh, np.nan), 25)
 
 
 def test_blink_is_a_pulse_even_when_the_next_key_is_far_away():
