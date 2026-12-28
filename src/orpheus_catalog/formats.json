@@ -5341,6 +5341,21 @@
    "readers": []
   },
   {
+   "name": "sway-clearance",
+   "role": "record",
+   "summary": "揺れ物の補正前後の貫入と瞳の遮蔽、区間ごとの採否と動きの変化",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/recast/adjust.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "terpsichore-blender",
    "role": "record",
    "summary": "骨の動きを Blender へ書き出した記録",
