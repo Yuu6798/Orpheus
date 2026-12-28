@@ -30,6 +30,10 @@ def parser():
     shot = commands.add_parser("shot", help="画角と余白の指定からカメラの連番を作る")
     shot.add_argument("spec", type=Path, metavar="SHOT")
     shot.add_argument("target", type=Path, metavar="CAMERAS")
+    laplace = add("laplace", "spec target", "動く人物を、光を前後のコマから予測して検算しながら描く")
+    laplace.add_argument("--against", type=Path, metavar="REF", help="前回の出力と同じになるか、全コマを比べる")
+    laplace.add_argument("--proof", type=int, default=0, help="このコマ数だけ、全部を計算した絵との差を測る")
+    laplace.add_argument("--frames", type=int, nargs="+", metavar="T", help="このコマだけを描く（下見用）")
     preview = add("preview", "spec target", "代表コマの背景・塗膜・合成結果を比較する")
     selection = preview.add_mutually_exclusive_group()
     selection.add_argument("--frames", type=int, help="等間隔に選ぶコマ数（既定 4）")
@@ -76,6 +80,13 @@ def dispatch(command, **options):
         from .shot import compile_shot
 
         return compile_shot(**options)
+    if command == "laplace":
+        from .contract import backend_info
+
+        backend_info("numba")
+        from .laplace.run import run
+
+        return run(**options)
     if command == "preview":
         from .preview import preview
 
