@@ -3,6 +3,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 
 from mv_pipeline import handoff_assets, io, media, pipeline
 from orpheus_catalog import docs_reader, resources, runtime
@@ -38,11 +40,22 @@ def test_independent_tools_share_the_pins_and_cooldown_and_are_watched_by_depend
     def pins(project):
         groups = [project["project"]["dependencies"], *project["project"].get("optional-dependencies", {}).values(),
                   *project["dependency-groups"].values()]
-        return dict(pin.split("==", 1) for group in groups for pin in group)
+        result = {}
+        for group in groups:
+            for pin in group:
+                dep = Requirement(pin)
+                if dep.marker and not dep.marker.evaluate({"python_version": "3.13", "python_full_version": "3.13.0"}):
+                    continue
+                spec, = dep.specifier
+                assert spec.operator == "==" and "*" not in spec.version, pin
+                assert result.setdefault(dep.name, spec.version) == spec.version, pin
+        return result
 
+    # Compare the common interpreter even on a Python 3.11/3.12 CI runner.
+    assert all("3.13" in SpecifierSet(p["project"]["requires-python"]) for p in projects)
     primary, separate = map(pins, projects)
     shared = primary.keys() & separate.keys() - {"numpy"}  # numba が本体の numpy を 2.3.5 に留める
-    assert {"Pillow", "pytest", "ruff"} <= shared
+    assert {"Pillow", "pytest", "ruff", "scipy"} <= shared
     assert {name: primary[name] for name in shared} == {name: separate[name] for name in shared}
     assert projects[0]["build-system"] == projects[1]["build-system"]
     dependabot = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
