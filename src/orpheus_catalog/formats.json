@@ -247,6 +247,36 @@
    ]
   },
   {
+   "name": "daedalus-inbetween",
+   "role": "input",
+   "summary": "中割りの原画番号と投影窓・ばねの設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/daedalus/src/daedalus/inbetween/__init__.py"
+   ]
+  },
+  {
+   "name": "daedalus-inbetween-result",
+   "role": "record",
+   "summary": "原画から中割りした連番、部品と自動ピンの照合値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/inbetween/__init__.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "daedalus-kit",
    "role": "input",
    "summary": "レイヤーに分けた頭の絵の場所と、設定画からの切り出し・依頼文の言葉",
@@ -275,6 +305,7 @@
     "tools/daedalus/src/daedalus/build.py"
    ],
    "readers": [
+    "tools/daedalus/src/daedalus/inbetween/bridge.py",
     "tools/daedalus/src/daedalus/verify.py"
    ]
   },
