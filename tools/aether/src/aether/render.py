@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from .bake import sample
 from .contract import load_npz, read, write
 from .deform import deform, illuminate, motion
-from .fields import field
+from .fields import Petals, field
 from .lighting import probe
 from .materials import base_rgb
 from .raster import Gaussians, cameras, options, rasterize
@@ -26,6 +26,15 @@ class SceneMotion:
         self.curves = CharacterShutter(data, static, track, shots)
         self.wind_data = read(design.files[data["wind"]]) if "wind" in data else None
         self.wind = WindField.parse(self.wind_data) if "wind" in data else None
+        # Resolve and check all targets before drawing or copying any frames.
+        self.petals = {
+            i: Petals(config, self.wind, shots[0].fps)
+            for i, config in enumerate(data.get("fields", []))
+            if isinstance(config, dict) and config.get("kind") == "falling_petals"
+        }
+
+    def targets(self):
+        return [dict(field=i, **row) for i, plan in self.petals.items() for row in plan.report]
 
 
 @dataclass(frozen=True)
@@ -57,9 +66,10 @@ def _scene(
     elif (curve := scene_motion.curves.at(camera.T)) is not None:
         char = replace(char, exposures=(curve,))
     effects = []
-    for config in data.get("fields", []):
-        fx = field(config, camera, shots, static=static, positions=surface.mu, wind=scene_motion.wind)
-        effects.append(shutter.effect(fx, config, shots, wind=scene_motion.wind) if shutter is not None else fx)
+    for i, config in enumerate(data.get("fields", [])):
+        wind, petals = scene_motion.wind, scene_motion.petals.get(i)
+        fx = field(config, camera, shots, static=static, positions=surface.mu, wind=wind, petals=petals)
+        effects.append(shutter.effect(fx, config, shots, wind=wind, petals=petals) if shutter is not None else fx)
     film = Gaussians.join(char, *effects, room)
     return Layers(
         room if "scene" in layers else None, materials, film, surface.collapsed, light["rim_light"]["strength"]
@@ -144,6 +154,8 @@ def render(design, folder, *, previous=None, backend="numpy"):
         tau_occ=data.get("tau_occ", 0.5),
         samples=rows,
     )
+    if scene_motion.petals:
+        report["petal_targets"] = scene_motion.targets()
     write(folder / "render.json", report)
     build_viewer(folder, report)
     if previous is not None:

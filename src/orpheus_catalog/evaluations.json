@@ -9496,6 +9496,66 @@
         "実際の風の再現性"
       ],
       "source": "docs/evaluations.md の「同じ風を髪と演出に与えて照合する」"
+    },
+    {
+      "id": "eval.aether.petals.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "花びらを風に乗せて目標点に届けるときの見逃しをどれだけ減らせるか。人物のぶれと併用したとき何コマを描き直すか",
+      "targets": ["aether.render"],
+      "design": "進行する余弦形の突風9条件と各191点で、描画と同じ刻みだけでの往復（without）と、風の変化に合わせて別の刻みでも検算する方法（with）を解析解と比較。合成の公式デモ16コマでは姿勢4コマを変更した。風を共有したDaedalusの例題では360コマのうち1秒だけを編集し、再利用とフル描画を照合した。",
+      "results": [
+        {"metric": "missed_targets", "label": "解析解とのずれが0.05 mmを超えたのに通過した目標", "unit": "count", "stat": "single", "with": 0, "without": 555, "ratio": 0},
+        {"metric": "accepted_trajectories", "label": "2つの検算を通った軌道", "unit": "count", "stat": "single", "value": 1558},
+        {"metric": "failed_trajectories", "label": "480 Hzでも許容値を満たさなかった軌道", "unit": "count", "stat": "single", "value": 161},
+        {"metric": "render_error", "label": "通過した軌道の描画用の到達誤差", "unit": "mm", "stat": "max", "value": 0.044263},
+        {"metric": "reused_with_blur", "label": "公式デモで風、花びら、ぶれを指定し、姿勢4コマを変えて再利用できたコマ", "unit": "frames", "stat": "single", "value": 11},
+        {"metric": "files_with_blur", "label": "再利用とフル描画で一致したファイル", "unit": "count", "stat": "single", "value": 44},
+        {"metric": "edited_motion_frames", "label": "12秒で1秒編集した後に骨の行列が変わったコマ", "unit": "frames", "stat": "single", "value": 176},
+        {"metric": "redrawn_motion_frames", "label": "ぶれの前後参照も含めて描き直したコマ", "unit": "frames", "stat": "single", "value": 178},
+        {"metric": "reused_motion_frames", "label": "同じ描画入力を再利用したコマ", "unit": "frames", "stat": "single", "value": 182},
+        {"metric": "equal_motion_files", "label": "12秒で再利用とフル描画が一致したファイル", "unit": "count", "stat": "single", "value": 734}
+      ],
+      "headline": "突風の 1,719 点で、許容値超過の見逃しが 555 点から 0 点に減った。1,558 点が通過し、161 点は停止。ぶれと花びらを併用した公式デモでも 11 コマの再利用で全 44 ファイルが一致した。",
+      "limitations": [
+        "解析解の試験は1方向に進む1つの突風を完全に通過する条件。任意の風の厳密な誤差上限を与えない。",
+        "位置の誤差は世界座標。画面内の視認性や瞳の遮蔽を保証しない。"
+      ],
+      "not_measured": [
+        "あらゆる風での到達誤差",
+        "実作品の見え方"
+      ],
+      "source": "docs/evaluations.md の「風に乗る花びらの到達点と再描画の範囲を測る」"
+    },
+    {
+      "id": "eval.aether.petals_film.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "髪と花びらが同じ風で動く5カットの映像で、花びらの到達位置と瞳の前景を検算し、高速版でも標準版と同じ画像を得られるか",
+      "targets": ["workflow.daedalus", "aether.render"],
+      "design": "実キャラクターと演出用の背景を使った12秒の技術試験。1920×1080・30 fpsで人物の曲線ぶれ、薄レンズ、霧、光粒、花びらを併用し、NumPy（without）と4スレッドのNumba（with）で全コマを描画。両方のPNGを照合し、瞳に重なる前景を保護の前後で比較した。 髪の物理計算は240 Hzで行った。別の簡易モデルで4.5秒続く干渉も調べた。",
+      "results": [
+        {"metric": "film_time", "label": "全360コマの描画と保存の時間", "unit": "seconds", "stat": "single", "with": 2347.7529, "without": 6924.1966, "ratio": 0.339065},
+        {"metric": "equal_png", "label": "色と16bit深度のSHA-256が一致したPNG", "unit": "count", "stat": "single", "value": 720},
+        {"metric": "goal_count", "label": "到達位置を検算した花びらの数", "unit": "count", "stat": "single", "value": 13},
+        {"metric": "goal_error", "label": "描画と別刻みの検算を含む到達誤差", "unit": "mm", "stat": "max", "value": 0.000008758900650634325},
+        {"metric": "guarded_iris", "label": "瞳を囲む画素に手前の光粒または花びらが重なるコマ。保護ありと保護なしの比較", "unit": "frames", "stat": "single", "with": 0, "without": 34, "ratio": 0},
+        {"metric": "wind_components", "label": "基準点・関節・花びらの位置で両ツールの値が一致した風速成分", "unit": "count", "stat": "single", "value": 21681},
+        {"metric": "film_hair_contact", "label": "映像の髪と髪飾りの鎖で測っためり込み", "unit": "mm", "stat": "max", "value": 0.015967191232660327},
+        {"metric": "persistent_contact", "label": "別の簡易モデルで4.5秒続く干渉の補正後と補正前", "unit": "mm", "stat": "max", "with": 10.924183336989287, "without": 10.924183336989287, "ratio": 1}
+      ],
+      "headline": "人物約286万粒の全360コマで色と深度のPNG計720枚が一致した。花びら13枚の到達誤差は最大0.00000876 mm未満。",
+      "limitations": [
+        "同じWindows PCで各1回。他の処理も並行し、実行時の負荷が異なる。",
+        "瞳の検算は前景の光粒と花びらに限定した。作品の採否は人が判断する。"
+      ],
+      "not_measured": [
+        "異なるCPUやOS間での画像の一致",
+        "髪、袖、霧による遮蔽"
+      ],
+      "source": "docs/evaluations.md の「実キャラクターと花びらを同時に描いた全コマで色と深度を照合する」"
     }
   ]
 }
