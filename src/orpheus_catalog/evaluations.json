@@ -9664,6 +9664,62 @@
         "衣装変更後の転写精度"
       ],
       "source": "docs/evaluations.md の「遠近の誇張をカメラから切り分ける」"
+    },
+    {
+      "id": "eval.daedalus.hair_rim.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "回転中の髪を広げる補正が体への衝突を深くせず、暗転で虹彩だけを発光できるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "5束がある合成の体を60コマで一回転させた。別に合成デモで虹彩の倍率を1と3.5に切り替え、通常と仕上げの両方でWebGL2の画素を比較した。",
+      "results": [
+        {
+          "metric": "locks",
+          "label": "髪の束",
+          "unit": "count",
+          "stat": "single",
+          "value": 5
+        },
+        {
+          "metric": "area_ratio",
+          "label": "画面に投影した凸包の面積比",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 1.0085946680668452
+        },
+        {
+          "metric": "bar_mm",
+          "label": "胴の棒に対する最大深さ",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "iris_changes",
+          "label": "発光倍率で変化した画素",
+          "unit": "count",
+          "stat": "single",
+          "value": 5652
+        },
+        {
+          "metric": "outside_irises",
+          "label": "左右の虹彩周辺の外の変化",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "5束の投影面積は0.86%増え、胴の棒との衝突深さは0 mm。2種類の表示で虹彩付近だけが5,652画素変化した。",
+      "limitations": [
+        "測ったのは合成の鎖と胴体の棒。面全体の衝突や別GPUでの再現は含まない。"
+      ],
+      "not_measured": [
+        "外部レンダラーへの移植後の色"
+      ],
+      "source": "docs/evaluations.md の「回転時の髪の広がりと暗転時の虹彩を測る」"
     }
   ]
 }

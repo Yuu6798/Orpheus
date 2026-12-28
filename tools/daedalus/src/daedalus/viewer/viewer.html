@@ -302,6 +302,16 @@ uniform int pass;
 uniform int mode;
 uniform bool shadow;
 uniform float browAlpha;
+#ifdef CHIAROSCURO
+uniform vec3 contrastRim;
+uniform ivec2 irisParts;
+float irisCoverage=0.;
+vec3 dramatic(vec3 rgb,float lit,float facing){
+  float level=mix(.012,1.,smoothstep(contrastRim.x-.04,contrastRim.x+.04,lit));
+  float edge=pow(1.-clamp(abs(facing),0.,1.),3.)*contrastRim.y;
+  return mix(rgb*level+edge*vec3(1.,.42,.15),rgb*contrastRim.z,irisCoverage);
+}
+#endif
 // Expressions. Twin of craft/gaze.py: an eye is painted where its lids and its iris are
 uniform sampler2D tiles;
 uniform ivec2 plates;
@@ -363,6 +373,9 @@ vec3 eyeColour(int eyeball,vec2 uv,vec2 step2){
   if(wet>0.)for(int i=0;i<2;i++)
     ball=mix(ball,vec3(1.),wet*cover(at-vec2(turn*tears[i].x,tears[i].y),tears[i].zw,grain));
   float edge=(1.-length(q/irisForm.xy))*min(irisForm.x*a.z,irisForm.y*a.w);
+#ifdef CHIAROSCURO
+  irisCoverage=clamp(edge/grain+.5,0.,1.)*clamp(min(above,below)/grain+.5,0.,1.);
+#endif
   result=mix(result,ball,clamp(edge/grain+.5,0.,1.));
   if(wet>0.){
     float x=p.x-standing.x, k=smoothstep(shore.x,shore.y,x)*(1.-smoothstep(shore.z,shore.w,x));
@@ -521,6 +534,9 @@ void main(){
   if(pass==1){colour=vec4(srgb(ink),1.);return;}
 #endif
   vec3 base=texel.rgb, wash=vec3(1.);
+#ifdef CHIAROSCURO
+  if(id==irisParts.x||id==irisParts.y)irisCoverage=1.;
+#endif
   if(id==plates.x||id==plates.y)base=eyeColour(id==plates.x?0:1,UV,grain);
   for(int i=0;i<marks;i++){
     if(int(markUse[i].x)!=id||markUse[i].y<=0.)continue;
@@ -551,6 +567,9 @@ void main(){
 #ifdef DUSK
   if(dusk>0.)pigment=evening(pigment,linearRGB(base),n,light,kind==1?1:ramp.w>.5?3:group==1&&kind==0?2:0,tex);
 #endif
+#ifdef CHIAROSCURO
+  if(mode==0)pigment=dramatic(pigment,lit,localN.z);
+#endif
   if(mode==0){colour=vec4(pigment*wash*diagnostic.x,pass==2?browAlpha:1.);return;}
 #else
   float occlusion=shadow?shade(group,lit):0.;
@@ -561,6 +580,9 @@ void main(){
       pigment*=mix(vec3(1.),tone,darkness);
     }else if(kind==1) pigment=softSkin(pigment,n,lights[group],occlusion,.17,darkness,light);
   }
+#ifdef CHIAROSCURO
+  if(mode==0)pigment=dramatic(pigment,lit,localN.z);
+#endif
 #endif
   vec3 rgb=srgb(pigment*wash*diagnostic.x);
   if(mode==1)rgb=base;
@@ -820,7 +842,8 @@ async function init(){
   const tf=program(skinVS,"void main(){}",["positionTF","normalTF"]);
   const finish=data.finish||null;
   const extra=finish?["#define FINISH",finish.smooth&&"#define SMOOTH",finish.dusk&&"#define DUSK",""].filter(v=>v!==false&&v!==undefined).join("\n"):"";
-  const main=program(drawVS,drawFS,undefined,extra), shadow=program(drawVS,depthFS,undefined,extra);
+  const drama=data.chiaroscuro_rim;
+  const main=program(drawVS,drawFS,undefined,extra+(drama?"#define CHIAROSCURO\n":"")), shadow=program(drawVS,depthFS,undefined,extra);
   const vertices=decode(data.vertices), count=vertices.length/3, parts=decode(data.part);
   const indices=decode(data.faces,Uint32Array), joints=buffer(decode(data.joints,Uint16Array));
   const shares=buffer(Float32Array.from(decode(data.weights,Uint16Array),x=>x/4095));
@@ -1030,6 +1053,11 @@ async function init(){
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.useProgram(main);
+    if(drama){
+      vector(main,"contrastRim",[drama.shadow_fill_threshold,drama.rim_intensity,drama.iris_emission_gain]);
+      const ids=drama.iris_parts.map(name=>data.names.indexOf(name));
+      gl.uniform2i(uniform(main,"irisParts"),ids[0]??-1,ids[1]??-1);
+    }
     integer(main,"paint",2);integer(main,"depthMaps",3);
     integer(main,"mode",mode);integer(main,"selected",selected);integer(main,"boneID",+$("joint").value);
     integer(main,"shadow",$("shadow").checked);

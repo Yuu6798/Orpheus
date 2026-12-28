@@ -11,6 +11,44 @@ DIRECTIONS = {"face": [-12, 38], "hair": [-20, 48], "body": [-28, 42], "legs": [
 SKIN = ("depth", "red", "sheen", "edge")
 
 
+def rim_settings(row, parts=None):
+    allowed = {"kind", "shadow_fill_threshold", "rim_intensity", "iris_emission_gain", "iris_parts"}
+    if not isinstance(row, dict) or set(row) - allowed or row.get("kind", "chiaroscuro_rim") != "chiaroscuro_rim":
+        raise ValueError("invalid chiaroscuro_rim settings")
+    iris = row.get("iris_parts", [])
+    if (
+        not isinstance(iris, list)
+        or len(iris) > 2
+        or not all(isinstance(n, str) and n for n in iris)
+        or len(set(iris)) != len(iris)
+        or (parts is not None and not set(iris) <= set(parts))
+    ):
+        raise ValueError("expected at most two named iris parts")
+    out = dict(iris_parts=iris)
+    for key, default, high in (
+        ("shadow_fill_threshold", 0.82, 1),
+        ("rim_intensity", 2.4, 12),
+        ("iris_emission_gain", 3.5, 12),
+    ):
+        value = row.get(key, default)
+        if type(value) not in (int, float) or not 0 <= value <= high:
+            raise ValueError(f"invalid chiaroscuro_rim {key}")
+        out[key] = value
+    return out
+
+
+def chiaroscuro_rim(pigment, lit, facing, iris, settings):
+    """Linear RGB reference for the beauty pass. Only visible iris coverage emits."""
+    cfg = rim_settings(settings)
+    x = np.clip((np.asarray(lit) - cfg["shadow_fill_threshold"] + 0.04) / 0.08, 0, 1)
+    level = 0.012 + 0.988 * x * x * (3 - 2 * x)
+    edge = (1 - np.clip(np.abs(facing), 0, 1)) ** 3 * cfg["rim_intensity"]
+    coverage = np.clip(np.asarray(iris, float), 0, 1)
+    rgb = np.asarray(pigment, float)
+    shaded = rgb * level[..., None] + edge[..., None] * np.array([1.0, 0.42, 0.15])
+    return shaded * (1 - coverage[..., None]) + rgb * cfg["iris_emission_gain"] * coverage[..., None]
+
+
 def linear_rgb(color):
     rgb = np.array(colour(color)) / 255
     return np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4).tolist()
@@ -35,6 +73,7 @@ def lighting(parts, materials, spec):
         "brow_distance_m",
         "turn_deg",
         "finish",
+        "chiaroscuro_rim",
     }
     if bad := sorted(set(look) - allowed):
         raise ValueError(f"unknown look settings: {bad}")
@@ -152,6 +191,7 @@ def lighting(parts, materials, spec):
     if len(angle) != 2 or not 0 <= angle[0] < angle[1] <= 90:
         raise ValueError("invalid eyebrow fade")
     finished = finish(look.get("finish"))
+    drama = rim_settings(look["chiaroscuro_rim"], available) if "chiaroscuro_rim" in look else None
     return dict(
         lights=[light_direction(directions[k]) for k in GROUPS],
         shadow_masks=masks,
@@ -172,5 +212,6 @@ def lighting(parts, materials, spec):
             ),
         ),
         lit=lit,
+        **({} if drama is None else dict(chiaroscuro_rim=drama)),
         **({} if finished is None else dict(finish=finished)),
     )

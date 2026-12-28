@@ -520,6 +520,7 @@ class Solver:
         B, self.skeleton, self.rounds = sway.bones, skeleton, sway.rounds
         self.lim = sway.limits or Limits().scaled(sway.scale(skeleton))
         self.wind_field = sway.wind_field
+        self.wind_phase = None
         self.ticks = max(1, round(sway.rate * fps[1] / fps[0]))
         self.dt = dt = fps[1] / fps[0] / self.ticks
         n, index = len(B), {name: i for i, name in enumerate(skeleton.names)}
@@ -762,7 +763,10 @@ class Solver:
         start = self.x + (root - self.root)[self.first] * self.carry[:, None]
         still = self._lay(np.empty_like(self.x), root, way)
         if self.wind_field is not None:
-            flow = self.wind_field.velocity(start + origin, time) * self.dt
+            if self.wind_phase is None:
+                flow = self.wind_field.velocity(start + origin, time) * self.dt
+            else:
+                flow = self.wind_field.velocity(start + origin, time, response_phase=self.wind_phase) * self.dt
             flow[:, :2] += (side, wind)
             thick = 1 + THICKER * np.linalg.norm(flow, axis=1) / self.dt
             damp = self.damp**thick

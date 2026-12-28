@@ -104,14 +104,17 @@ class WindField:
             _vector(data, "base_mps"), tuple(_Gust.parse(g) for g in gusts), tuple(_Wave.parse(w) for w in waves)
         )
 
-    def velocity(self, x, t):
-        """Velocity at each world position. A scalar time or one time per position."""
+    def velocity(self, x, t, *, response_phase=None):
+        """World wind. Optional strand lag shifts only the sinusoidal response."""
         x = np.asarray(x, float)
         flow = np.broadcast_to(self.base, x.shape).copy()
         for g in self.gusts:
             strength = g.peak * 0.5 * (1 - np.cos(math.tau * g.phase(x, t)))
             flow += strength[..., None] * g.direction
         for w in self.waves:
-            strength = w.amplitude * np.sin(_dot(x, w.k) - math.tau * w.hz * t + w.phase)
+            phase = _dot(x, w.k) - math.tau * w.hz * t + w.phase
+            if response_phase is not None:
+                phase = phase + response_phase
+            strength = w.amplitude * np.sin(phase)
             flow += strength[..., None] * w.direction
         return flow

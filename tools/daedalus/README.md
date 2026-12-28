@@ -163,6 +163,16 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 - 材質の `gloss` は、`matcap` の材質を塗りの上に重ねます。`{"material": "satin", "how": "screen", "amount": 0.7}` の形で、`screen` は明るく、`multiply` は暗くします。`look.finish` が要ります。
 - `look.outlines` は部品 ID ごとに `width_mm`・`ink`・`sink_mm` を上書きできます。線の太さには各頂点の `line_width` が掛かります。`sink_mm` は、ビューアーの輪郭線を面より奥に置く距離です。髪のように重なる部品で、線を外まわりにだけ残します。`over` は眉や目尻のための正射影向けの重ねです。`look.brow_distance_m`、`brow_alpha`、`turn_deg` を設定できます。
 
+#### 暗転のリムと瞳の発光
+
+`look.chiaroscuro_rim` を指定すると、WebGL2 の通常表示と仕上げ表示の両方で陰を落とし、輪郭に暖色の光を加えます。合成デモでの指定例です。
+
+```json
+{"shadow_fill_threshold":0.82,"rim_intensity":2.4,"iris_emission_gain":3.5,"iris_parts":["iris.L","iris.R"]}
+```
+
+発光の対象は最大 2 枚の虹彩専用パーツか、動く眼球のうちまぶたから見える虹彩です。白目や顔全体を指定しないでください。線形 RGB で計算します。設定を省いた時の表示、診断用の色、GLB の材質は変わりません。`look.npr.chiaroscuro_rim` で同じ明暗を CPU 上でも計算できます。髪の多束制御は [造形の手順](../../docs/daedalus-craft.md#長髪の束ごとに風への応答を変える) を参照してください。
+
 ### 作り方の部品（craft）
 
 `daedalus.craft` は、組立コードから呼ぶ描き込みの部品です。髪型も衣装も違う 2 体を作ったコードから、キャラを選ばない作り方を抜き出し、数はすべて引数に出しました。作る順番、設定画の読み方、見えた物からの直し方は [手引き](../../docs/daedalus-craft.md) に、組んだ絵を見て「変な所」を部品の名前で言えるようにする手順は [見方の文書](../../docs/daedalus-method.md) にあります。
