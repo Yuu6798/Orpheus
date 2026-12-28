@@ -31,7 +31,7 @@ def plant(cam, rows, which, colour, data, sizes, spans, blur, Z, out):
     """
     H, W = Z.shape
     e, r, u, f = cam[0:3], cam[3:6], cam[6:9], cam[9:12]
-    s = 1 / math.sqrt(r[0] * r[0] + r[1] * r[1])
+    s = 1 / max(math.sqrt(r[0] * r[0] + r[1] * r[1]), 1e-9)
     rx, ry = r[0] * s, r[1] * s
     for band in prange((H + BAND - 1) // BAND):
         Y0, Y1 = band * BAND, min(band * BAND + BAND, H)
@@ -180,19 +180,19 @@ def order(cam, at):
 
 
 def push(at, time, gusts):
-    """How far a gust has moved things by now (n x 2, metres) and how strongly it still blows. gusts: rows of
-    (time, x, y, strength, turn). The air leaves the place in a ring, turned to one side."""
-    out, blow = np.zeros((len(at), 2)), np.zeros(len(at))
+    """How far gusts have moved things by now, and which way and how strongly they still blow (both n x 2, metres).
+    gusts: rows of (time, x, y, strength, turn). The air leaves the place in a ring, turned to one side."""
+    out, blow = np.zeros((len(at), 2)), np.zeros((len(at), 2))
     for t0, x, y, strength, turn in gusts:
         d = at[:, :2] - [x, y]
         r = np.linalg.norm(d, axis=1)
         age = time - t0 - r / 5.5  # it needs time to get there
         on = np.maximum(age, 0)
         way = d / np.maximum(r, 1e-6)[:, None]
-        way = way + turn * np.stack([-way[:, 1], way[:, 0]], 1)
         far = strength * np.exp(-((r / 2.6) ** 2))
+        blow += (far * np.exp(-on / 0.7) * np.sin(2 * math.pi * 0.95 * on))[:, None] * way
+        way = way + turn * np.stack([-way[:, 1], way[:, 0]], 1)
         out += (far * (1 - np.exp(-on / 0.55)))[:, None] * way
-        blow += far * np.exp(-on / 0.7) * np.sin(2 * math.pi * 0.95 * on) * (age > 0)
     return out, blow
 
 
@@ -247,15 +247,15 @@ class Field:
         """light: colour that falls on them. back: (direction, colour) of a light behind them, which shines through
         those that stand between it and the camera. mist: (x, y) -> colour into which far ones fade, haze: share per metre.
         wind: metres at the top, to +X, +Y. sample: between two pictures of a flower, some samples take one and some
-        the other, so that it turns smoothly when the camera goes round it. only: (places, depths) -> bool, which
-        flowers to paint."""
+        the other, so that it turns smoothly when the camera goes round it. only: places -> bool, which flowers to
+        paint."""
         at = np.concatenate([self.at, np.zeros((len(self.at), 1))], 1)
         rank = order(cam, at)[::-1]
         at = at[rank]
         d = (at - cam[:3]) @ cam[9:12]
         near = (d > 0.25) & (d < 60)
         if only is not None:
-            near &= only(at, d)
+            near &= only(at)
         if not near.any():
             return
         rank, at, d = rank[near], at[near], d[near]
@@ -263,10 +263,7 @@ class Field:
         x, y = at[:, 0], at[:, 1]
         sway = 0.6 * np.sin(1.25 * time - 0.9 * x - 0.5 * y) + 0.4 * np.sin(2.9 * time + self.phase[rank])
         lean = np.outer(1 + 0.8 * sway, wind)
-        mid = np.array([g[1:3] for g in gusts]).mean(0) if len(gusts) else np.zeros(2)
-        out_way = at[:, :2] - mid
-        out_way /= np.maximum(np.linalg.norm(out_way, axis=1), 1e-6)[:, None]
-        lean += blow[:, None] * 0.35 * out_way
+        lean += 0.35 * blow
         rows = np.concatenate([at[:, :2], self.size[rank, None], lean], 1)
         k = np.exp(-((d * haze) ** 2))[:, None]
         ways = np.stack([x - cam[0], y - cam[1]], 1)

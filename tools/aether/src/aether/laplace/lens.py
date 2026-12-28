@@ -14,6 +14,7 @@ else:
     from numba import prange
 
 LEVELS = 6
+NONE = np.empty((0, 0), np.float32)
 
 
 @njit(parallel=True, cache=True)
@@ -86,12 +87,13 @@ def _look(levels, spread, x, y, wide):
 
 
 @njit(parallel=True, cache=True)
-def _widths(picture, deep, focus, most, out):
+def _widths(picture, deep, less, focus, most, out):
     for y in prange(deep.shape[0]):
         for x in range(deep.shape[1]):
             for q in range(3):
                 out[y, x, q] = picture[y, x, q]
-            out[y, x, 3] = ((deep[y, x] * focus - 1) * most) ** 2
+            wide = ((deep[y, x] * focus - 1) * most) ** 2
+            out[y, x, 3] = max(wide - ((less[y, x] * focus - 1) * most) ** 2, 0) if len(less) else wide
 
 
 @njit(parallel=True, cache=True)
@@ -113,10 +115,11 @@ class Lens:
             self.small.append(np.empty((H, W, 4), np.float32))
         self.copy = np.empty((size[1], size[0], 4), np.float32)
 
-    def __call__(self, picture, deep, focus, most):
+    def __call__(self, picture, deep, focus, most, less=NONE):
         """deep: one over the depth of what each pixel shows. focus: the distance that is sharp. most: how far, in
-        pixels, a very distant point is spread. Changes the picture."""
-        _widths(picture, deep, focus, most, self.copy)
+        pixels, a very distant point is spread. less: one over the depth of a mirror through which the picture will be
+        seen, whose own softness is still to come. Changes the picture."""
+        _widths(picture, deep, less, focus, most, self.copy)
         a = self.copy
         for b in self.small:
             _halve(a, b)

@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+import llvmlite
+import numba
 import numpy as np
 from PIL import Image
 
@@ -119,11 +121,13 @@ class Film:
             raise ValueError("the picture needs an even width and height of 16 or more")
         self.weights = self._acting(job, f)
         lamps, shown = values["light"], values["film"]
-        some = [c for r in self.runs for c in self._some(r, 0.05 * f.body)]
+        if min(r.eye[:, 2].min() for r in self.runs) < 0.05 * f.body:
+            raise ValueError("a camera must stay a hand's breadth above the water, which lies at the height 0")
+        frames = [c.T - 1 for c in rows]
         self.place, self.round, self.now = place.build(
             f,
-            [v for _, v in some],
-            [k for k, _ in some],
+            [track(track.first + k) for track in self.runs for k in range(len(track.eye))],
+            frames,
             values["place"],
             lamps,
             first=rows[0].T - 1,
@@ -149,16 +153,6 @@ class Film:
             )
             for track in self.runs
         ]
-
-    @staticmethod
-    def _some(track, step):
-        """Cameras so close to one another that nothing gets between the figure and the camera in the meantime."""
-        out, last = [], len(track.eye) - 1
-        for k in range(last + 1):
-            view = track(track.first + k)
-            if not out or k in (out[-1][0] + 12, last) or np.linalg.norm(view.eye - out[-1][1].eye) > step:
-                out.append((k, view))
-        return [(track.first + k, view) for k, view in out]
 
     @staticmethod
     def _acting(job, f):
@@ -241,16 +235,23 @@ def _finished(folder):
 
 
 def _machine():
-    import llvmlite
-    import numba
-
     return dict(environment(), numba=numba.__version__, llvmlite=llvmlite.__version__)
+
+
+def _patient():
+    """Threads of the usual kind wait for each other in a busy loop. Beside other work on the same machine, every one of
+    the many short loops of a frame then lasts until all its threads have had their turn: pictures of the shadows that
+    take 0.2 seconds took 5. The other kind sleeps while it waits. The pictures are the same."""
+    options = vars(numba.config)
+    if options["THREADING_LAYER"] == "default":  # nobody has asked for one
+        options["THREADING_LAYER"] = "workqueue"
 
 
 def run(spec, target, against=None, proof=0, frames=None):
     """Paints the film of a spec. against: an earlier output of the same spec, whose files must come out again.
     proof: at so many frames between measured ones, all light is measured as well and the pictures are compared.
     frames: only these T, for a quick look."""
+    _patient()
     job = Job.load(spec)
     every_t = [c.T for c in job.shots]
     wanted = every_t if frames is None else sorted(set(frames))
@@ -259,6 +260,8 @@ def run(spec, target, against=None, proof=0, frames=None):
     if type(proof) is not int or proof < 0:
         raise ValueError("proof must be a number of frames")
     reference = None if against is None else (Path(against), read(Path(against) / "laplace.json"))
+    if reference and not (isinstance(reference[1], dict) and reference[1].get("schema_version") == RECORD):
+        raise ValueError(f"{against} is not an output of aether laplace")
     seal = dict(schema_version=RECORD, accepted=False, inputs=job.inputs(), only=None if frames is None else wanted)
     seal = json.loads(canonical(dict(seal, code=engine(), environment=_machine())))
     whole = Pace()
@@ -350,7 +353,7 @@ def _proof(show, some):
         _, total, _ = next(scene.frames(a, min(a + every, last), [k]))
         one, seen = show.picture(total, k + 1), scene.shown.copy()
         m = scene.moment(k)
-        scene.sitter.stand(k, scene.shutter, m.face)
+        scene.sitter.stand(k, scene.shutter, m.face, (track.first, last))
         scene.sitter.lamps(m.ways)
         scene.sitter.shine(whole)
         scene.sitter.surround(m.round, whole)
@@ -359,7 +362,7 @@ def _proof(show, some):
 
 
 def _changed(folder, earlier, record):
-    """Files that are not what an earlier output holds. Its files are read again: a record may have outlived them."""
+    """Files that are not what an earlier output holds, or that it has lost: its files are read again."""
     names = earlier["files"].keys() | record["files"].keys()
     real = {name: digest(path) for name in names if (path := folder / relative(name)).is_file()}
-    return sorted(name for name in names if real.get(name) != record["files"].get(name))
+    return sorted(name for name in names if name not in real or real[name] != record["files"].get(name))

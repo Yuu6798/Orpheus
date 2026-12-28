@@ -9,6 +9,7 @@ from numba import njit
 from scipy import ndimage
 
 from . import kernels, light, paint
+from .paint import tone
 
 if TYPE_CHECKING:
     from builtins import range as prange
@@ -112,15 +113,16 @@ class Sitter:
         args = f.normal, f.tangent, f.joints, f.weights, f.slope, f.extra_at, f.extra
         kernels.skin(which, rest, *args, bones, P, N)
 
-    def stand(self, at, shutter, face=None):
-        """at counts frames. While the shutter is open, points go straight from one place to the other."""
+    def stand(self, at, shutter, face=None, shot=None):
+        """at counts frames. While the shutter is open, points go straight from one place to the other. shot: see
+        Figure.pose."""
         f = self.f
         rest = f.shape(face or {})
-        self.bones = f.pose(at)
+        self.bones = f.pose(at, shot)
         self.skin(rest, self.bones, self.middle, self.N)
         if shutter:
-            self.skin(rest, f.pose(at - shutter / 2), self.open, self.trash)
-            self.skin(rest, f.pose(at + shutter / 2), self.shut, self.trash)
+            self.skin(rest, f.pose(at - shutter / 2, shot), self.open, self.trash)
+            self.skin(rest, f.pose(at + shutter / 2, shot), self.shut, self.trash)
         else:
             self.open[:], self.shut[:] = self.middle, self.middle
         kernels.rooms(self.open, self.shut, f.faces, self.rooms)
@@ -208,15 +210,15 @@ def see(sitter, screen, cam, share, line, hand=1, coarse=False):
         fill(sitter.E, kernels.members(more, len(faces)), sitter.hull, screen.Ze, screen.edge)
 
 
-def enough(sitter, cam, least=8, most=32, gap=1.5):
+def enough(sitter, cams, least=8, most=32, gap=1.5):
     """How many moments a frame needs, so that what moves fast does not fall apart into copies of itself: from one to
-    the next, only the fastest hundredth of the points may jump more than gap pixels."""
-    f = sitter.f
-    m = np.array([[*cam[3:6]], [*cam[6:9]], [*cam[9:12]]])
-    k = slice(None, None, max(len(f.rest) // 20000, 1))
-    a, b = ((p[k] - cam[:3]) @ m.T for p in (sitter.open, sitter.shut))
-    a, b = (p[:, :2] / np.maximum(p[:, 2:], 0.05) * cam[12] for p in (a, b))
-    return int(np.clip(math.ceil(np.percentile(np.linalg.norm(b - a, axis=1), 99) / gap), least, most))
+    the next, only the fastest hundredth of the points may jump more than gap pixels. cams: the camera when the
+    shutter opens and when it closes."""
+    k, seen = slice(None, None, max(len(sitter.f.rest) // 20000, 1)), []
+    for p, cam in zip((sitter.open, sitter.shut), cams, strict=True):
+        q = (p[k] - cam[:3]) @ cam[3:12].reshape(3, 3).T
+        seen.append(q[:, :2] / np.maximum(q[:, 2:], 0.05) * cam[12:14] + cam[14:16] * [1, -1])
+    return int(np.clip(math.ceil(np.percentile(np.linalg.norm(seen[1] - seen[0], axis=1), 99) / gap), least, most))
 
 
 def lines(share):
@@ -234,8 +236,8 @@ def strength(figure, view, bones):
 
 
 def draw(sitter, screen, cam, share, light_at, now, plain, line, hand=1, brows=None, coarse=False):
-    """One sample over what screen.one holds. coarse: the simple shape without lines, for a mirror. The lines come last,
-    with ink, because they also lie over what is painted behind the figure later."""
+    """One sample over what screen.one holds. coarse: the simple shape without lines, for a mirror. The lines come
+    later, with ink, because they also lie over what is painted behind the figure after this."""
     f = sitter.f
     screen.clear()
     see(sitter, screen, cam, share, line, hand, coarse)
@@ -297,7 +299,7 @@ def draw(sitter, screen, cam, share, light_at, now, plain, line, hand=1, brows=N
 
 
 def ink(sitter, screen, cam, light_at, now, plain):
-    """The lines of the last draw, over everything that is painted by now."""
+    """The lines of the last draw, over what is painted by now. What comes after them may stand before them."""
     f = sitter.f
     paint.ink(
         screen.edge,
@@ -324,7 +326,7 @@ def touches(figure, first, last, ground=0.0, near=0.012):
     low = low[:: max(len(low) // 1500, 1)]
     p = np.concatenate([figure.rest[low], np.ones((len(low), 1))], 1)
     middle = np.median(p[:, 0])
-    feet = [p[:, 0] < middle, p[:, 0] >= middle]
+    feet = [foot for foot in (p[:, 0] < middle, p[:, 0] >= middle) if foot.any()]
     rows, was = [], {}
     for k in range(max(first, 0), min(last, len(figure.bones))):
         m = np.asarray(figure.bones[k])[figure.joints[low]]
@@ -371,15 +373,11 @@ def _develop(c, halo, seed, corner, warm, out):
                 v = (halo[j, i, k] * (1 - fx) + halo[j, i + 1, k] * fx) * (1 - fy)
                 v += (halo[j + 1, i, k] * (1 - fx) + halo[j + 1, i + 1, k] * fx) * fy
                 v = (max(c[y, x, k], 0.0) + v) * dim * warm[k]
-                if v > 0.8:
-                    v = 0.8 + 0.2 * (1 - math.exp(-(v - 0.8) / 0.2))
-                v = v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
-                out[y, x, k] = int(min(max(v * 255 + grain * 0.7 + 0.5, 0.0), 255.0))
+                out[y, x, k] = int(min(max(tone(v) + grain * 0.7 + 0.5, 0.0), 255.0))
 
 
 def develop(light_sum, seed=0, glow=(0.10, 0.08, 0.06), above=0.75, corner=0.22, warm=(1.0, 1.0, 1.0)):
-    """From light to a picture: bright things glow into their surroundings, the corners are a little darker, and the
-    very brightest parts are held back softly instead of being cut off."""
+    """From light to a picture: bright things glow into their surroundings, and the corners are a little darker."""
     c = np.ascontiguousarray(light_sum, np.float32)
     H, W = c.shape[:2]
     n = 4 if min(H, W) >= 64 else 1

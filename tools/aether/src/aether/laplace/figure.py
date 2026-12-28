@@ -105,10 +105,13 @@ class Figure:
         self.small = flat.reshape(-1, 3).astype(np.int32)
         self.near, self.share = neighbours(self.rest, self.normal, self.part, self.few)
 
-    def pose(self, at):
-        """Bones between two frames. at counts frames from 0 and may be any number in the take."""
-        i = min(max(int(math.floor(at)), 0), len(self.bones) - 1)
-        j, k = min(i + 1, len(self.bones) - 1), min(max(at - i, 0.0), 1.0)
+    def pose(self, at, shot=None):
+        """Bones at any moment, at counts frames from 0. They go straight on from frame to frame, and so for up to half
+        a frame before the first and after the last one. shot: these two, if not those of the whole take: over a cut,
+        a figure may be somewhere else."""
+        first, last = shot or (0, len(self.bones) - 1)
+        i = min(max(math.floor(at), first), last)
+        j, k = (i + 1, max(at - i, -0.5)) if i < last else (max(i - 1, first), max(i - at, -0.5))
         a = self.bones[i].astype(np.float32)
         return a if k == 0 else a + (self.bones[j].astype(np.float32) - a) * np.float32(k)
 
@@ -183,7 +186,7 @@ def take(folder, poses="poses.npz"):
         key = (path, tuple(rect) if rect else None)
         if key not in index:
             with Image.open(folder / path) as im:
-                if im.mode == "RGBA" and np.asarray(im.getchannel("A")).min() < 255:
+                if im.has_transparency_data and np.asarray(im.convert("RGBA"))[..., 3].min() < 255:
                     raise ValueError(f"{path}: pictures with holes are not drawn yet")
                 image = np.asarray(im.convert("RGB"))
             index[key] = len(images)

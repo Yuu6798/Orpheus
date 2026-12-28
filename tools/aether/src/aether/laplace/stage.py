@@ -206,7 +206,7 @@ WAVES = np.array(
         [2.63, 0.155, 0.0028, 5.3],
     ]
 )
-DEEP, SHINE, STRENGTH, HAZE, GLINT, FROM = 0, 3, 6, 7, 8, 9
+DEEP, STRENGTH, HAZE = 0, 3, 4  # its own colour, how strongly it mirrors, and how soon it is lost in the mist
 
 
 @njit(cache=True)
@@ -241,6 +241,16 @@ def _slope(x, y, time, foot, rings):
         sx += s * dx / d
         sy += s * dy / d
     return sx, sy
+
+
+@njit(parallel=True, cache=True)
+def level(cam, out):
+    """One over the depth of the water in every pixel, and 0 above the horizon."""
+    for y in prange(out.shape[0]):
+        b = (cam[15] - y - 0.5) / cam[13]
+        for x in range(out.shape[1]):
+            a = (x + 0.5 - cam[14]) / cam[12]
+            out[y, x] = max(-(cam[11] + a * cam[5] + b * cam[8]) / cam[2], 0)
 
 
 @njit(parallel=True, cache=True)
@@ -299,11 +309,10 @@ def behind(cam, time, seen, Z, deep, mirror, from_, sky, clouds, face, hills, wa
             k = min(max(1 - c, 0.0), 1.0)
             shine = water[STRENGTH] + (1 - water[STRENGTH]) * k * k * k * k * k
             haze = 1 - math.exp(-((far * water[HAZE]) ** 2))
-            s = 1 / math.sqrt(dx * dx + dy * dy)
+            s = 1 / max(math.sqrt(dx * dx + dy * dy), 1e-9)
             mist = _mist(dx * s, dy * s, sky)
-            glint = max(rx * water[FROM] + ry * water[FROM + 1] + rz * water[FROM + 2], 0.0) ** 420 * water[GLINT]
             for q in range(3):
                 s = (mirror[j, i, q] * (1 - fx) + mirror[j, i + 1, q] * fx) * (1 - fy)
                 s += (mirror[j + 1, i, q] * (1 - fx) + mirror[j + 1, i + 1, q] * fx) * fy
-                s = s * shine + water[DEEP + q] * (1 - shine) + glint * water[SHINE + q]
+                s = s * shine + water[DEEP + q] * (1 - shine)
                 out[y, x, q] = s + (mist[q] - s) * haze

@@ -94,8 +94,9 @@ def skin(which, rest, normal, tangent, joints, weights, slope, extra_at, extra, 
 @njit(parallel=True, cache=True)
 def project(A, B, share, N, swell, sink, cam, S, least=0.0):
     """To the screen: x, y in pixels (y down) and one over the depth. Points move from A to B while the shutter is
-    open; share says where between them. swell pushes along the normal, sink away from the eye (both in metres).
-    What swells at all swells by at least least pixels: a line thinner than a pixel would be a row of dots."""
+    open; share says where between them. swell pushes along the normal, in metres. What swells at all swells by at
+    least least pixels: a line thinner than a pixel would be a row of dots. sink: so many metres farther away than it
+    is a point counts where one thing hides another. In the picture it stays where it is."""
     e, r, u, f = cam[0:3], cam[3:6], cam[6:9], cam[9:12]
     for v in prange(len(A)):
         w = swell[v]
@@ -105,11 +106,11 @@ def project(A, B, share, N, swell, sink, cam, S, least=0.0):
         if w > 0:
             w = max(w, least * (x * f[0] + y * f[1] + z * f[2]) / cam[12])
             x, y, z = x + N[v, 0] * w, y + N[v, 1] * w, z + N[v, 2] * w
-        d = x * f[0] + y * f[1] + z * f[2] + sink[v]
+        d = x * f[0] + y * f[1] + z * f[2]
         i = 1.0 / d if d > NEAR else 0.0
         S[v, 0] = (x * r[0] + y * r[1] + z * r[2]) * i * cam[12] + cam[14]
         S[v, 1] = cam[15] - (x * u[0] + y * u[1] + z * u[2]) * i * cam[13]
-        S[v, 2] = i
+        S[v, 2] = 1.0 / (d + sink[v]) if min(d, d + sink[v]) > NEAR else 0.0
 
 
 @njit(parallel=True, cache=True)
@@ -205,10 +206,9 @@ def in_view(rooms, swell, sink, least, cam, W, H, low, out):
                 behind += 1
                 continue
             near = min(near, d - least * d / cam[12])
-            for back in range(2):
-                a = (x * r[0] + y * r[1] + z * r[2]) / (d + back * sink[g]) * cam[12] + cam[14]
-                b = cam[15] - (x * u[0] + y * u[1] + z * u[2]) / (d + back * sink[g]) * cam[13]
-                x0, x1, y0, y1 = min(x0, a), max(x1, a), min(y0, b), max(y1, b)
+            a = (x * r[0] + y * r[1] + z * r[2]) / d * cam[12] + cam[14]
+            b = cam[15] - (x * u[0] + y * u[1] + z * u[2]) / d * cam[13]
+            x0, x1, y0, y1 = min(x0, a), max(x1, a), min(y0, b), max(y1, b)
         if far <= NEAR:
             continue
         if behind:  # partly at the eye: no telling where it is

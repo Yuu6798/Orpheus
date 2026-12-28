@@ -27,7 +27,7 @@ class Place:
     """Everything around a figure. Where each thing is follows from the time alone."""
 
     sky: stage.Sky
-    water: np.ndarray  # see stage; the direction of its glint is filled in for every frame
+    water: np.ndarray  # see stage
     flowers: list = field(default_factory=list)  # of Field
     petals: list = field(default_factory=list)
     sparks: list = field(default_factory=list)
@@ -116,15 +116,16 @@ class Scene:
         self.samples, self.shutter, self.line = samples, shutter, line
         self.soft, self.shown = soft, np.zeros((size[1], size[0]), bool)  # where the figure is in the last picture
         self.screen, self.half = film.Screen(size), film.Screen((size[0] // 2, size[1] // 2))
-        self.layers, self.fps, self.lens = [Layer(size), Layer(size)], sitter.f.fps, Lens(size)
+        self.layers, self.fps = [Layer(size), Layer(size)], sitter.f.fps
+        self.lens, self.small = Lens(size), Lens((size[0] // 2, size[1] // 2))
         self.none = np.zeros((1, 1, 4), np.float32)
         self.between = Between(sitter, moment, **options)
         self.total = np.empty((size[1], size[0], 3), np.float32)
 
-    def _blur(self, view):
+    def _blur(self, view, body):
         """What is sharp, and how fast other things lose their sharpness: a lens that looks at the figure."""
-        focus = float(np.linalg.norm(view.eye[:2] - np.median(self.sitter.fewP[:, :2], 0)))
-        return focus, 5.5 * self.soft * self.size[1] / 1920 * (4.4 / max(focus, 0.5)) ** 1.2
+        focus = max(float((body - view.eye) @ view.ahead), 0.5)
+        return focus, 5.5 * self.soft * self.size[1] / 1920 * (4.4 / focus) ** 1.2
 
     def _flowers(self, cam, at, blur, Z, out, sample, only=None):
         p = self.place
@@ -167,6 +168,8 @@ class Scene:
         self._flowers(down, at, soft, half.Z, half.one, 0)
         for g in p.sparks:
             g.paint(down, at, p.gusts, soft, half.Z, half.one)
+        stage.level(down, half.Ze)  # what the water adds comes later, when the picture is seen through its waves
+        self.small(half.one, np.where(half.Z > 0, half.Z, (1 - p.crisp) / blur[0]), blur[0], blur[1] / 2, half.Ze)
         return np.concatenate([half.one, half.Z[..., None]], 2)
 
     def _behind(self, k, look, light, blur):
@@ -187,9 +190,9 @@ class Scene:
             )
             layer.Zt[:] = layer.Z
             sharp = blur[0], 0.0
-            self._flowers(cam, second, sharp, layer.Z, layer.one, i, lambda at, d: ~self._among(at, d))
+            self._flowers(cam, second, sharp, layer.Z, layer.one, i, lambda at: ~self._among(at))
             _nearer(layer.Zt, layer.Z, layer.deep)
-            self.lens(layer.one, layer.deep, *blur)
+            self.lens(layer.one, np.where(layer.Z > 0, layer.Z, layer.deep), *blur)
             layer.deep[layer.Z == 0] = 0  # the sky, which was only painted less soft than its distance asks for
 
     def _reach(self, cam):
@@ -202,9 +205,11 @@ class Scene:
         wide = 0.03 * self.size[0] + float(np.ptp(x)) * 0.05
         self.room = x.min() - wide, x.max() + wide, d.max() + 0.05 * s.f.body, cam
 
-    def _among(self, at, d):
-        """Flowers that may stand in front of some part of the figure: they are painted again for every moment."""
+    def _among(self, at):
+        """Flowers that may stand in front of some part of the figure: they are painted again for every moment. One
+        camera decides for the whole frame, so that each flower is painted either here or with what is behind."""
         left, right, far, cam = self.room
+        d = (at - cam[:3]) @ cam[9:12]
         x = ((at - cam[:3]) @ cam[3:6]) / np.maximum(d, 0.1) * cam[12] + cam[14]
         wide = 0.35 * cam[12] / np.maximum(d, 0.1)
         return (d < far) & (x + wide > left) & (x - wide < right)
@@ -212,14 +217,13 @@ class Scene:
     def paint(self, k, look, light):
         """The light that falls into the camera during frame k. The figure must stand there, see Sitter.stand."""
         s, p, H, one = self.sitter, self.place, self.size[1], self.screen
-        view = self.view(k)
-        cam, blur = view.row(), self._blur(view)
-        p.water[stage.FROM : stage.FROM + 3] = look.ways[2]
-        self._reach(cam)
-        n = film.enough(s, cam, self.samples, self.samples * 4, 1.5 * H / 1920)
+        view, body = self.view(k), np.median(s.fewP, 0)
+        blur = self._blur(view, body)
+        self._reach(view.row())
+        ends = [self.view(k + q * self.shutter).row() for q in (-0.5, 0.5)]
+        n = film.enough(s, ends, self.samples, self.samples * 4, 1.5 * H / 1920)
         self._behind(k, look, light, blur)
         brows = film.strength(s.f, view, s.bones) if look.over is None else look.over
-        body = np.median(s.fewP, 0)
         self.total.fill(0)
         self.shown.fill(False)
         for i, (move, share) in enumerate(zip(film.nudges(n), film.moments(n), strict=True)):
@@ -230,8 +234,8 @@ class Scene:
             film.draw(s, one, cam, share, light, look.now, 0, width, brows=brows)
             layer = self.layers[min(int(share * len(self.layers)), len(self.layers) - 1)]
             _lay(one.seen, one.Z, one.one, cam, layer.cam, layer.Z, layer.deep, layer.one, self.shown)
-            self._flowers(cam, second, blur, one.Z, one.one, i, self._among)
             film.ink(s, one, cam, light, look.now, 0)
+            self._flowers(cam, second, blur, one.Z, one.one, i, self._among)
             for g in p.petals:
                 g.paint(cam, second, p.gusts, p.sky.way, *p.fall, blur, one.Z, one.one)
             for g in p.sparks:
@@ -251,6 +255,6 @@ class Scene:
         what was measured)."""
         for k, asked in self.between.frames(first, last, wanted):
             look = self.moment(k)
-            self.sitter.stand(k, self.shutter, look.face)
+            self.sitter.stand(k, self.shutter, look.face, (first, last))
             self.sitter.lamps(look.ways)
             yield k, self.paint(k, look, self.between.light), asked

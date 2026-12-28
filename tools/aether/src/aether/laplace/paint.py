@@ -25,6 +25,14 @@ KEY, SHARE, BACK, FROM = 0, 3, 4, 7
 
 
 @njit(cache=True, inline="always")
+def tone(v):
+    """What the eye sees of some light, 0..255. The very brightest parts are held back softly, not cut off."""
+    if v > 0.8:
+        v = 0.8 + 0.2 * (1 - math.exp(-(v - 0.8) / 0.2))
+    return (v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055) * 255
+
+
+@njit(cache=True, inline="always")
 def _weights(S, a, b, c, x, y):
     """Shares of three corners at a pixel, and how the last two change per pixel. All on the screen."""
     ax, ay = S[a, 0], S[a, 1]
@@ -45,21 +53,25 @@ def _deep(S, a, b, c, v1, v2):
 
 @njit(cache=True, inline="always")
 def _read(S, uv, a, b, c, w, data, places, picture, cubic):
+    """The picture under a pixel. How it goes on to the next pixels is worked out at this one: the plane of a face
+    that is seen from the side may end before it gets there."""
     v1, v2, ux, uy, vx, vy, _ = w
-    g0, g1, g2 = _deep(S, a, b, c, v1, v2)
-    u, v = uv[a, 0] * g0 + uv[b, 0] * g1 + uv[c, 0] * g2, uv[a, 1] * g0 + uv[b, 1] * g1 + uv[c, 1] * g2
-    h0, h1, h2 = _deep(S, a, b, c, v1 + ux, v2 + vx)
-    k0, k1, k2 = _deep(S, a, b, c, v1 + uy, v2 + vy)
+    qa, qb, qc = S[a, 2], S[b, 2], S[c, 2]
+    w0, w1, w2 = (1 - v1 - v2) * qa, v1 * qb, v2 * qc
+    i = 1.0 / (w0 + w1 + w2)
+    u, v = (uv[a, 0] * w0 + uv[b, 0] * w1 + uv[c, 0] * w2) * i, (uv[a, 1] * w0 + uv[b, 1] * w1 + uv[c, 1] * w2) * i
+    h0, h1, h2 = -(ux + vx) * qa * i, ux * qb * i, vx * qc * i
+    k0, k1, k2 = -(uy + vy) * qa * i, uy * qb * i, vy * qc * i
     return under(
         data,
         places,
         picture,
         u,
         v,
-        uv[a, 0] * h0 + uv[b, 0] * h1 + uv[c, 0] * h2 - u,
-        uv[a, 1] * h0 + uv[b, 1] * h1 + uv[c, 1] * h2 - v,
-        uv[a, 0] * k0 + uv[b, 0] * k1 + uv[c, 0] * k2 - u,
-        uv[a, 1] * k0 + uv[b, 1] * k1 + uv[c, 1] * k2 - v,
+        (uv[a, 0] - u) * h0 + (uv[b, 0] - u) * h1 + (uv[c, 0] - u) * h2,
+        (uv[a, 1] - v) * h0 + (uv[b, 1] - v) * h1 + (uv[c, 1] - v) * h2,
+        (uv[a, 0] - u) * k0 + (uv[b, 0] - u) * k1 + (uv[c, 0] - u) * k2,
+        (uv[a, 1] - v) * k0 + (uv[b, 1] - v) * k1 + (uv[c, 1] - v) * k2,
         cubic,
     )
 
@@ -81,7 +93,7 @@ def _skin(r, g, b, nx, ny, nz, L, cam, dark, least, f, rim):
     g *= math.exp(-d) * (1 - red)
     b *= math.exp(-d * 0.97) * (1 - red * 0.95)
     hx, hy, hz = L[0] - cam[9], L[1] - cam[10], L[2] - cam[11]
-    size = 1.0 / math.sqrt(hx * hx + hy * hy + hz * hz)
+    size = 1.0 / max(math.sqrt(hx * hx + hy * hy + hz * hz), 1e-9)  # the light may come from right ahead
     h = max((nx * hx + ny * hy + nz * hz) * size, 0.0)
     sheen = f[2] * (h**26 * 0.26 + h**200 * 0.42) * through
     rear = nx * (0.7796 * cam[3] - 0.4145 * cam[4]) + ny * (0.7796 * cam[4] + 0.4145 * cam[3]) + nz * 0.4695
@@ -97,7 +109,8 @@ def _skin(r, g, b, nx, ny, nz, L, cam, dark, least, f, rim):
 def shade(
     seen, S, N, uv, ao, faces, part, whole, other, data, places, lights, light, cam, now, hand, plain, rows, out
 ):
-    """Paints out where a face is seen. rows: first and last row to look at.
+    """Paints out where a face is seen. rows: first and last row to look at. hand: -1 for a mirror image, in which
+    pictures of a sphere stay upright: what is bright on top is so in the mirror as well.
 
     plain: 1 leaves the main light white and the surroundings out, as the viewer does.
     """
@@ -121,7 +134,7 @@ def shade(
             nx, ny, nz = nx * size, ny * size, nz * size
             kind = whole[q, KIND]
             cu = (nx * cam[3] + ny * cam[4] + nz * cam[5]) * o[CAP] + 0.5
-            cv = 0.5 - (nx * cam[6] + ny * cam[7] + nz * cam[8]) * o[CAP]
+            cv = 0.5 - hand * (nx * cam[6] + ny * cam[7] + nz * cam[8]) * o[CAP]
             if kind == MATCAP:
                 r, g, bl = between(data, places, whole[q, PICTURE], 0.0, cu, cv)
             else:
@@ -195,8 +208,7 @@ def appears(p, n, own, w, o, lights, main, around, cam, now):
     for i, c in ((0, r), (1, g), (2, b)):
         j = 4 * i
         e = max(around[j] + n[0] * around[j + 1] + n[1] * around[j + 2] + n[2] * around[j + 3], 0.0)
-        v = min(max(c * (now[KEY + i] + now[SHARE] * e) + (0.10 + 0.90 * c) * back * now[BACK + i], 0.0), 1.0)
-        out[i] = 255 * (v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)
+        out[i] = tone(max(c * (now[KEY + i] + now[SHARE] * e) + (0.10 + 0.90 * c) * back * now[BACK + i], 0.0))
     return out[0], out[1], out[2]
 
 
@@ -225,8 +237,8 @@ def plain_colours(uv, part, whole, data, places, level, out):
 
 @njit(parallel=True, cache=True)
 def ink(edge, Ze, Z, S, faces, part, other, width, least, light, cam, now, plain, out):
-    """Lines over a finished picture. edge, Ze: their faces and depth. width: of the line at each point, metres; one
-    that had to be widened to least pixels is as much fainter."""
+    """Lines over a picture. edge, Ze: their faces and depth, which becomes that of the picture. width: of the line at
+    each point, metres; one that had to be widened to least pixels is as much fainter."""
     for y in prange(edge.shape[0]):
         for x in range(edge.shape[1]):
             f = edge[y, x]
@@ -239,6 +251,8 @@ def ink(edge, Ze, Z, S, faces, part, other, width, least, light, cam, now, plain
             for i in range(3):
                 e = 1.0 if plain else now[KEY + i] * 0.8 + now[SHARE] * light[a, ROUND + 4 * i]
                 out[y, x, i] = out[y, x, i] * (1 - k) + other[part[f], INK + i] * e * k
+            if k > 0.5:
+                Z[y, x] = Ze[y, x]
 
 
 @njit(parallel=True, cache=True)

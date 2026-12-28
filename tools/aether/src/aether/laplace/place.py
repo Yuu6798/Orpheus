@@ -199,6 +199,12 @@ def build(figure, views, frames, given, lamps, *, first, last):
     """The place, the light from all sides, and the numbers of a moment (see paint). views and frames: some cameras
     of the film and their frames. first, last: what is shown, in frames."""
     body, seed = figure.body, given["seed"]
+    plants, petals, sparks = given["flowers"], given["petals"], given["sparks"]
+    kinds, shares = plants["kinds"], plants["shares"]
+    if len(kinds) != len(shares) or not kinds or sum(shares) <= 0:
+        raise ValueError("place.flowers needs as many shares as kinds, and one share above 0")
+    if petals["count"] and not petals["colors"]:
+        raise ValueError("place.petals needs a colour")
     moon, air, pond = given["moon"], given["sky"], given["water"]
     glow = linear(moon["glow"], 0.55 * moon["glow_strength"])
     sky = stage.Sky(
@@ -217,11 +223,7 @@ def build(figure, views, frames, given, lamps, *, first, last):
     middle = whereabouts(figure, frames)
     front = linear(lamps["front"], lamps["front_strength"])
     behind = linear(lamps["behind"], lamps["behind_strength"])
-    plants, flowers = given["flowers"], []
-    kinds, shares = plants["kinds"], plants["shares"]
-    if len(kinds) != len(shares) or not kinds or sum(shares) <= 0:
-        raise ValueError("place.flowers needs as many shares as kinds, and one share above 0")
-    bed = np.zeros(3)
+    flowers, bed = [], np.zeros(3)
     if plants["density"] > 0:
         lit = [0.5 * (linear(row[0]) + linear(row[1])) for row in kinds]
         bed = np.average(lit, 0, shares) * (front * 0.66 + behind * 0.2) * min(plants["density"], 1.0)
@@ -234,9 +236,6 @@ def build(figure, views, frames, given, lamps, *, first, last):
         (low[0] - wide * body, low[1] - wide * body, floor * body),
         (high[0] + wide * body, high[1] + wide * body, top * body),
     )
-    petals, sparks = given["petals"], given["sparks"]
-    if petals["count"] and not petals["colors"]:
-        raise ValueError("place.petals needs a colour")
     tints = np.array([linear(v) for v in petals["colors"]]).reshape(-1, 3)
     falling = [
         field.Petals(seed + 4, petals["count"], room(3.2, 0, 3), tints, np.ones(len(tints)), size=0.019 * body)
@@ -251,7 +250,7 @@ def build(figure, views, frames, given, lamps, *, first, last):
         )
     ]
     gusts = [(s, *whereabouts(figure, [s * figure.fps])[0, :2], k, 0.7) for s, k in given["gusts"]]
-    water = np.array([*linear(pond["color"]), 0.95, 0.97, 1.0, pond["shine"], pond["haze"], 1.4, 0, 0, 0], float)
+    water = np.array([*linear(pond["color"]), pond["shine"], pond["haze"]])
     place = Place(
         sky,
         water,

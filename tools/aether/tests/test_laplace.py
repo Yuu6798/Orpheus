@@ -12,7 +12,20 @@ from PIL import Image
 from aether import cli, contract
 
 numba = pytest.importorskip("numba")
-from aether.laplace import field, figure, film, kernels, lens, light, paint, place, run, scene, stage  # noqa: E402
+from aether.laplace import (  # noqa: E402
+    field,
+    figure,
+    film,
+    flower,
+    kernels,
+    lens,
+    light,
+    paint,
+    place,
+    run,
+    scene,
+    stage,
+)
 from aether.laplace.between import Between, Moment, halves, unlike  # noqa: E402
 
 FRAMES = 13
@@ -51,6 +64,27 @@ PARTS = dict(  # name: (shape, material, bone)
     brow=(sheet(-0.112, (-0.05, 0.05), (1.50, 1.515), 2), "brow", 0),
     foot=(ball((0.07, 0, 0.03), (0.04, 0.09, 0.03), 12, 8), "cloth", 2),
 )
+
+
+@pytest.fixture(scope="module", autouse=True)
+def drawn_once():
+    """Pictures of flowers, of the moon and of clouds take longer to draw than the short films here to paint. They
+    depend on nothing but what is asked for, and nobody changes them, so one set does for all tests."""
+    drawn = {}
+
+    def once(make):
+        def ready(*args):
+            key = make.__name__, repr(args)
+            if key not in drawn:
+                drawn[key] = make(*args)
+            return drawn[key]
+
+        return ready
+
+    with pytest.MonkeyPatch.context() as patch:
+        for module, name in ((flower, "cards"), (stage, "lunar"), (stage, "cloudy")):
+            patch.setattr(module, name, once(getattr(module, name)))
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -284,6 +318,15 @@ def test_a_proof_that_cannot_be_is_refused_before_anything_is_painted(film_spec,
     assert not list(film_spec.parent.glob(".unproven*"))
 
 
+def test_only_a_film_of_this_command_can_be_compared(film_spec, tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "Film", None)
+    for text in ('{"schema_version": "aether-run/0.1", "files": {}}', "[]"):
+        (tmp_path / "laplace.json").write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError, match="not an output of aether laplace"):
+            run.run(film_spec, film_spec.parent / "compared", against=tmp_path)
+    assert not list(film_spec.parent.glob(".compared*"))
+
+
 def test_frames_for_a_proof_are_different_ones():
     track = type("Track", (), dict(first=2, eye=np.zeros((9, 3))))
     show = type("Film", (), dict(predict=dict(every=4), scenes=[None], runs=[track]))
@@ -315,6 +358,14 @@ def test_threads_do_not_matter(film_spec, whole):
     assert all(all_[name] == data for name, data in alone.items())
     assert result["identical"] is False and "frames.json" in result["changed"]  # the other frames are missing
     assert contract.read(film_spec.parent / "alone/frames.json")["missing"] == [1, 2, 4, 5, 8, 9, 10, 11, 12, 13]
+
+
+def test_threads_do_not_wait_in_a_busy_loop(monkeypatch):
+    options = vars(numba.config)
+    for given, taken in (("default", "workqueue"), ("omp", "omp")):  # what somebody has asked for stays
+        monkeypatch.setitem(options, "THREADING_LAYER", given)
+        run._patient()
+        assert options["THREADING_LAYER"] == taken
 
 
 def views(n, seed=1):
@@ -365,6 +416,96 @@ def test_what_can_be_drawn_right_before_the_eye_is_not_left_out():
     none, seen = np.zeros(len(rooms)), np.empty(len(rooms), np.uint8)
     kernels.in_view(rooms, none, none, 0.0, cam, 64, 64, np.zeros((8, 8), np.float32), seen)
     assert seen.tolist() == [1, 0, 0, 1]
+
+
+def test_what_lies_farther_back_stays_where_it_is():
+    """Lines go back and brows come forward only where one thing hides another. In the picture they stay in place."""
+    P = np.array([[0.5, 0, 0.4], [-0.3, 0.2, 0.1]], np.float32)
+    cam, none = film.View.look([0, -3, 0], [0, 0, 0], 400, (96, 96)).row(), np.zeros(2, np.float32)
+    plain, moved = np.empty((2, 3), np.float32), np.empty((2, 3), np.float32)
+    kernels.project(P, P, 0.0, P, none, none, cam, plain)
+    kernels.project(P, P, 0.0, P, none, np.array([0.5, -0.5], np.float32), cam, moved)
+    np.testing.assert_array_equal(plain[:, :2], moved[:, :2])
+    np.testing.assert_allclose(1 / moved[:, 2] - 1 / plain[:, 2], [0.5, -0.5], atol=1e-5)
+
+
+def test_brows_show_where_they_are(sitter):
+    """A fringe hangs in front of the brows, and the face is in the middle or in the corner of a wide picture."""
+    f, light_at = sitter.f, np.zeros((len(sitter.f.rest), light.WIDTH), np.float32)
+    now, screen = np.array([1.0, 1, 1, 0, 0, 0, 0, 0, 0, 1]), film.Screen((320, 320))
+    show = np.where(f.over > 0, 1, 0).astype(np.float32)
+    points = f.rest[f.over[f.part] > 0]
+    sitter.stand(0, 0)
+    sitter.lamps([*f.lights, film.unit([0.2, 1, 0.4])])
+    for x, z in ((0.0, 0.0), (0.5, 0.5)):
+        view = film.View.look([x, -1.2, 1.5 + z], [x, 0, 1.5 + z], 300, (320, 320))
+        film.draw(sitter, screen, view.row(), 0.5, light_at, now, 0, 0)
+        without = screen.one.copy()
+        film.draw(sitter, screen, view.row(), 0.5, light_at, now, 0, 0, brows=show)
+        rows, columns = np.nonzero(np.abs(screen.one - without).max(-1) > 0.02)
+        q = points - view.eye
+        true = q @ view.right / (q @ view.ahead) * 300 + 160, 160 - q @ view.up / (q @ view.ahead) * 300
+        for got, there in zip((columns + 0.5, rows + 0.5), true, strict=True):
+            assert abs(got.min() - there.min()) < 1.1 and abs(got.max() - there.max()) < 1.1
+
+
+def test_a_mirror_shows_the_same_figure_upside_down(sitter, monkeypatch):
+    """Seen from below the water and turned over, all of it looks the same, also what a picture of a sphere shows."""
+    f, light_at = sitter.f, np.zeros((len(sitter.f.rest), light.WIDTH), np.float32)
+    now, pictures, whole = (
+        np.array([0.8, 0.8, 0.85, 0, 0.5, 0.5, 0.6, *film.unit([0.2, 1, 0.4])]),
+        [],
+        f.whole.copy(),
+    )
+    whole[list(PARTS).index("body"), paint.KIND] = paint.MATCAP
+    monkeypatch.setattr(f, "whole", whole)
+    sitter.stand(3, 0)
+    sitter.lamps([*f.lights, now[7:]])
+    for z, mirror in ((0.4, True), (-0.4, False)):
+        screen = film.Screen((240, 320))
+        cam = film.View.look([0.6, -3.5, z], [0, 0, z], 300, (240, 320)).row(mirror=mirror)
+        film.draw(sitter, screen, cam, 0.5, light_at, now, 0, 0, hand=-1 if mirror else 1, coarse=True)
+        pictures.append(np.where(screen.seen[..., None] >= 0, screen.one, 0))
+    over = np.abs(pictures[0][::-1] - pictures[1]).max(-1)
+    assert (pictures[1].max(-1) > 0).sum() > 1500 and (over > 0.01).sum() < 20
+
+
+def test_a_surface_that_ends_in_a_pixel():
+    """Its tip lies in the middle of one. Where its plane would go on in the next, it is as far away as can be."""
+    S = np.array([[-464, 19.5, 1.0], [560, 19.5, 1.0], [48.5, 20.5, 0.5]], np.float32)
+    uv, faces = np.array([[0, 0], [1, 0], [0.5, 1]], np.float32), np.array([[0, 1, 2]], np.int32)
+    seen, out = np.full((32, 96), -1, np.int32), np.zeros((32, 96, 3), np.float32)
+    seen[20, 48] = 0
+    album, N = figure.Album([np.full((64, 64, 3), 200, np.uint8)]), np.tile(np.array([0, 0, 1], np.float32), (3, 1))
+    args = S, N, uv, np.ones(3, np.float32), faces, np.zeros(1, np.int32), np.zeros((1, 7), np.int64)
+    rest = np.zeros((5, 14)), np.zeros((3, light.WIDTH), np.float32), np.zeros(16), np.zeros(10), 1, 1, (20, 21)
+    paint.shade(seen, *args, np.zeros((1, 15), np.float32), album.data, album.places, *rest, out)
+    np.testing.assert_allclose(out[20, 48], out[20, 48, 0])
+    assert out[20, 48, 0] > 0.4
+
+
+def test_light_from_right_ahead(sitter):
+    """The way to the light is the way of the view: there is no direction half way between the two."""
+    f, ahead = sitter.f, np.array([0.0, 1, 0])
+    sitter.stand(0, 0)
+    sitter.lamps([ahead] * 5)
+    cam, screen = film.View.look([0, -3, 1], [0, 0, 1], 200, (96, 96)).row(), film.Screen((96, 96))
+    np.testing.assert_array_equal(cam[9:12], ahead)
+    screen.one.fill(np.nan)  # what goes wrong for one pixel leaves out the rest of its row without a word
+    film.draw(sitter, screen, cam, 0.5, np.zeros((len(f.rest), light.WIDTH), np.float32), np.ones(10), 0, 0)
+    assert (screen.seen >= 0).sum() > 500 and np.isfinite(screen.one[screen.seen >= 0]).all()
+
+
+def test_the_figure_goes_on_while_the_shutter_is_open(sitter):
+    """Also in the first and the last frame of a shot. What it does after a cut does not count."""
+    f = sitter.f
+    a, b, c = (f.bones[k].astype(np.float32) for k in (3, 4, 5))
+    np.testing.assert_array_equal(f.pose(4), b)
+    np.testing.assert_allclose(f.pose(4.25), b + (c - b) * 0.25, atol=1e-6)
+    np.testing.assert_allclose(f.pose(4.25, (0, 4)), b + (b - a) * 0.25, atol=1e-6)
+    np.testing.assert_allclose(f.pose(3.75, (4, 9)), b - (c - b) * 0.25, atol=1e-6)
+    np.testing.assert_array_equal(f.pose(90, (0, 4)), f.pose(4.5, (0, 4)))
+    np.testing.assert_array_equal(f.pose(4.25, (4, 4)), b)
 
 
 def test_light_is_the_same_for_some_points_as_for_all(sitter):
@@ -499,6 +640,33 @@ def test_a_frame_does_not_depend_on_what_else_is_asked_for(sitter):
     assert halves(0, 4) == [2, 1, 3] and halves(0, 1) == []
 
 
+def test_the_very_brightest_is_held_back_softly():
+    v = np.linspace(0, 3, 3001)
+    shown = np.array([paint.tone(x) for x in v])
+    assert shown[0] == 0 and 254 < shown[-1] <= 255 and (np.diff(shown) >= 0).all()
+    assert np.diff(shown).max() < 14 and paint.tone(1.3) - paint.tone(1.0) > 6  # also above 1, light is light
+
+
+def test_things_blow_away_from_every_gust():
+    """Between two gusts of the same strength nothing leans. Beside one of them things lean away from that one."""
+    gusts = [(0.0, -1.0, 0.0, 0.5, 0.7), (0.0, 1.0, 0.0, 0.5, 0.7)]
+    out, blow = field.push(np.array([[0.0, 0.0, 0.0], [0.8, 0.0, 0.0], [1.2, 0.0, 0.0]]), 0.2, gusts)
+    np.testing.assert_allclose([out[0], blow[0]], 0, atol=1e-12)
+    assert blow[1, 0] < 0 < blow[2, 0] and abs(blow[2, 1]) < 1e-12
+
+
+def test_the_lens_looks_at_the_figure():
+    """Also when the camera looks down on it, where the way along the ground says nothing."""
+    looks = object.__new__(scene.Scene)
+    looks.soft, looks.size = 1.0, (1080, 1920)
+    middle = np.array([0.0, 0, 1])
+    for eye in ([0, -4.4, 1], [0, -0.01, 5.4], [0, -4.4 * 0.6, 1 + 4.4 * 0.8]):
+        focus, most = looks._blur(film.View.look(eye, middle, 1000, (1080, 1920)), middle)
+        assert abs(focus - 4.4) < 1e-3 and abs(most - 5.5) < 0.01
+    near = film.View.look([0, -0.2, 1], middle, 1000, (1080, 1920))
+    assert looks._blur(near, middle)[0] == 0.5
+
+
 def test_a_petal_keeps_its_shape_however_it_is_turned():
     """The same petal upright and lying down: one picture is the other one turned."""
     pictures = []
@@ -514,18 +682,19 @@ def test_a_petal_keeps_its_shape_however_it_is_turned():
 
 
 def test_what_moves_fast_is_painted_more_often():
-    """Nothing moves, or five points in a hundred cross 29 pixels while the shutter is open."""
+    """Nothing moves, or five points in a hundred cross 29 pixels while the shutter is open, or the camera turns so
+    that the whole picture does."""
     n = 1000
     figure = type("Figure", (), dict(rest=np.zeros((n, 3))))
     still = np.zeros((n, 3), np.float32)
     moved = still.copy()
     moved[: n // 20, 0] = 0.29
-    cam = film.View.look([0, -4, 0], [0, 0, 0], 400, (96, 96)).row()
+    cam, turned = (film.View.look([0, -4, 0], [x, 0, 0], 400, (96, 96)).row() for x in (0, 0.29))
     asked = [
-        film.enough(type("Sitter", (), dict(f=figure, open=still, shut=shut)), cam, 8, 32, gap)
-        for shut, gap in ((still, 1.5), (moved, 1.5), (moved, 0.5))
+        film.enough(type("Sitter", (), dict(f=figure, open=still, shut=shut)), (cam, end), 8, 32, gap)
+        for shut, end, gap in ((still, cam, 1.5), (moved, cam, 1.5), (moved, cam, 0.5), (still, turned, 1.5))
     ]
-    assert asked == [8, 20, 32]
+    assert asked == [8, 20, 32, 20]
 
 
 def test_a_stem_is_as_soft_as_what_is_around_it():
@@ -540,11 +709,52 @@ def test_a_stem_is_as_soft_as_what_is_around_it():
     np.testing.assert_array_equal(picture[20:44, 60:84], before[20:44, 60:84])
 
 
+def test_a_picture_in_the_water_is_softened_only_once():
+    """It is seen through the waves, and what is near the waves is as sharp as they are. The softness of both comes to
+    that of the way from the camera to the water and on to the thing."""
+    far, water = (np.full((129, 129), v, np.float32) for v in (0.05, 0.3))
+    blur, soft, row = lens.Lens((129, 129)), (2.0, 4.0), np.arange(129)
+    picture = np.zeros((129, 129, 3), np.float32)
+    picture[64, 64] = 100
+    wide = []  # how far one bright point is spread: the variance, in pixels
+    for looks in ([(far,)], [(far, *soft, water)], [(far, *soft, water), (water,)], [(far, *soft, far)]):
+        spread = picture.copy()
+        for deep, *more in looks:
+            blur(spread, deep, *(more or soft))
+        share = spread[..., 0].sum(1) / 100
+        assert abs(share.sum() - 1) < 1e-3
+        wide.append(float((share * (row - 64) ** 2).sum()))
+    np.testing.assert_allclose(wide, [3.6**2, 3.6**2 - 1.6**2, 3.6**2, 0], atol=0.01)
+    view, there = film.View.look([0, -4, 1.4], [0.5, 6, 1.2], 200, (160, 120)), np.array([0.7, 1.5, 0])
+    deep = np.empty((120, 160), np.float32)
+    for mirror in (False, True):  # the water lies where it lies, also for the camera below it
+        stage.level(view.row(mirror=mirror), deep)
+        q = there - view.eye
+        d = q @ view.ahead
+        x, y = q @ view.right / d * 200 + 80, 60 - q @ view.up / d * 200
+        assert abs(1 / deep[int(y), int(x)] - d) < 0.05 and deep[0, 0] == 0
+
+
+def test_lines_belong_to_what_is_in_front(sitter):
+    """What is painted after them hides them where it is nearer, and only there."""
+    f, screen = sitter.f, film.Screen((120, 160))
+    light_at, now = np.zeros((len(f.rest), light.WIDTH), np.float32), np.ones(10)
+    sitter.stand(0, 0)
+    sitter.lamps([*f.lights, film.unit([0.2, 1, 0.4])])
+    cam = film.View.look([0, -3, 0.8], [0, 0, 0.8], 200, (120, 160)).row()
+    film.draw(sitter, screen, cam, 0.5, light_at, now, 0, 15.0)
+    before, deep = screen.one.copy(), screen.Z.copy()
+    screen.one[screen.seen < 0] = before[screen.seen < 0] = 0.5
+    film.ink(sitter, screen, cam, light_at, now, 0)
+    line = (deep == 0) & (np.abs(screen.one - before).max(-1) > 0.3)
+    assert line.sum() > 100 and (screen.Z[line] > 0).mean() > 0.95 and (screen.Z >= deep).all()
+
+
 def test_what_is_behind_moves_with_the_camera():
     """The place is painted once and moved to where a camera sees it a moment later."""
     size = 160, 120
-    sky = stage.Sky((10, 12), 4, *([[0.5, 0.4, 0.3]] * 2), *([[0.02, 0.03, 0.08]] * 5), stars=0.0, seed=4)
-    water = np.array([0.01, 0.01, 0.02, 0.9, 0.9, 1, 0.3, 0.03, 1.0, *sky.way])
+    sky = stage.Sky((10, 12), 4, *([[0.5, 0.4, 0.3]] * 2), *([[0.02, 0.03, 0.08]] * 5), stars=0.0, seed=5)
+    water = np.array([0.01, 0.01, 0.02, 0.3, 0.03])
     views_ = [film.View.look([0.02 * k, -4, 1.4], [0.5 + 0.03 * k, 6, 1.2], 700, size) for k in range(2)]
     pictures = []
     for view in views_:
@@ -584,14 +794,33 @@ def test_what_is_behind_moves_with_the_camera():
     np.testing.assert_allclose(Z[inside], b.Z[inside], atol=0.02)
 
 
+def test_what_is_drawn_once_would_be_the_same_again():
+    lily = flower.lily(3, *np.eye(4, 3))
+    one, two = (flower.picture(*lily, 0.4) for _ in range(2))
+    assert one.tobytes() == two.tobytes() and one[..., 3].max() == 1
+    assert [a.tobytes() for a in lily] == [a.tobytes() for a in flower.lily(3, *np.eye(4, 3))]
+    assert stage.noise((20, 40), (3, 5), 4, True).tobytes() == stage.noise((20, 40), (3, 5), 4, True).tobytes()
+
+
 def test_a_sky_without_a_moon():
-    sky = stage.Sky((10, 12), 0, *([[0.5, 0.4, 0.3]] * 2), *([[0.02, 0.03, 0.08]] * 5), seed=4)
+    sky = stage.Sky((10, 12), 0, *([[0.5, 0.4, 0.3]] * 2), *([[0.02, 0.03, 0.08]] * 5), seed=5)
     there = sky.at([sky.way])
     assert np.isfinite(there).all() and there.max() < 0.3
 
 
+def test_a_figure_that_touches_with_one_point_only():
+    """All of its lowest points lie at one side."""
+    points = np.array([[0.1, 0, 0], [0.1, 0.1, 0], [0.1, 0, 1.6]])
+    bones = np.tile(np.eye(3, 4), (9, 1, 1, 1))
+    bones[:, 0, 2, 3] = np.linspace(0.16, 0, 9)
+    one = np.zeros((3, 4), int), np.tile([1.0, 0, 0, 0], (3, 1))
+    f = type("Figure", (), dict(rest=points, body=1.0, bones=bones, joints=one[0], weights=one[1], fps=24.0))
+    (row,) = film.touches(f, 0, 9)
+    assert row[0] == 8 / 24 and abs(row[1] - 0.1) < 1e-9
+
+
 def test_nothing_stands_in_the_way(film_spec):
-    job = run.Job.load(variant(film_spec, "dense", place=dict(flowers=dict(density=3, clear_m=0.5))))
+    job = run.Job.load(variant(film_spec, "dense", place=dict(seed=5, flowers=dict(density=3, clear_m=0.5))))
     show = run.Film(job)
     (flowers,) = show.place.flowers
     at = flowers.at
@@ -607,12 +836,21 @@ def test_nothing_stands_in_the_way(film_spec):
 
 
 def test_a_figure_with_holes_in_its_pictures_is_refused(film_spec, tmp_path):
-    take = film_spec.parent / "take"
-    for path in take.iterdir():
-        (tmp_path / path.name).write_bytes(path.read_bytes())
-    Image.new("RGBA", (64, 64), (200, 100, 50, 0)).save(tmp_path / "paint.png")
-    with pytest.raises(ValueError, match="holes"):
-        figure.take(tmp_path)
+    take = tmp_path / "take"
+    shutil.copytree(film_spec.parent / "take", take)
+    some = Image.new("P", (64, 64), 1)
+    some.putpalette([0, 0, 0, 200, 100, 50])
+    for image, options in (
+        (Image.new("RGBA", (64, 64), (200, 100, 50, 0)), {}),
+        (Image.new("LA", (64, 64), (200, 0)), {}),
+        (some, dict(transparency=1)),
+        (Image.new("RGB", (64, 64), (200, 100, 50)), dict(transparency=(200, 100, 50))),
+    ):
+        image.save(take / "paint.png", format="PNG", **options)
+        with pytest.raises(ValueError, match="holes"):
+            figure.take(take)
+    some.save(take / "paint.png", transparency=0)  # a colour that no pixel has
+    assert figure.take(take).album.places.shape[0] == 2
 
 
 def test_poses_of_another_model_are_refused(film_spec, tmp_path):
@@ -640,12 +878,17 @@ def test_poses_of_another_model_are_refused(film_spec, tmp_path):
         (dict(place=dict(moon=dict(size_deg=99))), "place.moon.size_deg outside"),
         (dict(place=dict(flowers=dict(kinds=[["#ffffff"]]))), "four colours"),
         (dict(place=dict(flowers=dict(shares=[1]))), "as many shares"),
+        (dict(place=dict(petals=dict(colors=[]))), "petals needs a colour"),
         (dict(place=dict(gusts=[[1]])), "a second and a strength"),
         (dict(take="../take"), "unsafe relative path"),
         (dict(cameras="none.json"), "none.json"),
+        (dict(cameras="low.json"), "hand's breadth above the water"),
     ],
 )
 def test_a_wrong_spec_says_what_is_wrong(film_spec, change, message):
+    low = contract.read(film_spec.parent / "cameras.json")
+    low["frames"][3]["matrix"][2][3] = -0.2
+    contract.write(film_spec.parent / "low.json", low)
     path = variant(film_spec, "wrong", **change)
     with pytest.raises((ValueError, OSError), match=message):
         run.Film(run.Job.load(path))
