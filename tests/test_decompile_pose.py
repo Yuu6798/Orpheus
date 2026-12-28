@@ -53,6 +53,7 @@ def test_area_is_not_a_length_or_a_camera_constraint():
 
 
 def test_two_modes_one_portable_camera_track(tmp_path):
+    pytest.importorskip("cv2")
     image, mark = boot()
     movie = tmp_path / "check.mp4"
     encode.write_video(movie, iter([image] * 12), (320, 180), 24, 0.5, 12)
