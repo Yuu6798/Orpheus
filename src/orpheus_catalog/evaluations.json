@@ -10425,7 +10425,8 @@
         {"metric": "new_bend_errors", "label": "関節の新規超過と既存超過の悪化", "unit": "joints", "stat": "single", "value": 0},
         {"metric": "depth_error", "label": "別計算での最大深度差", "unit": "mm", "stat": "single", "value": 3.552713678800501e-15},
         {"metric": "peak_tip_offset", "label": "補正による最大変位", "unit": "mm", "stat": "single", "value": 82.711968},
-        {"metric": "solver_s", "label": "検査と補正の実時間", "unit": "s", "stat": "single", "value": 881.811}
+        {"metric": "forehead_samples", "label": "指定コマで前髪が額飾りに重なる検査点", "unit": "samples", "stat": "single", "with": 135, "without": 135, "ratio": 1},
+        {"metric": "solver_s", "label": "検査と補正の実時間", "unit": "s", "stat": "single", "value": 1207.051}
       ],
       "headline": "裾の追加貫入が許容を超えた132点は0点になり、カメラ側を向く148コマで瞳に重なりがあるコマは59から0に減った。袖と長髪には貫入が残った。",
       "limitations": [
