@@ -1245,6 +1245,24 @@
       "promotion_criteria": ["複数の実制作で遮蔽と動きの採否を記録する。描いた絵を渡した制作を 1 本含める。"]
     },
     {
+      "ids": ["daedalus.drawings"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成原画と短い顔のカットで線と再生成を確認した。",
+      "scope": "登録した原画の間の顔・髪・房飾りと手の動き、まばたきと独立した文字レイヤー。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 少数の顔の原画から中割りを作る",
+          "summary": "登録した原画の間の顔・髪・房飾りと手の動き、まばたきと独立した文字レイヤー。"
+        }
+      ],
+      "limitations": ["目印と輪郭の指定が必要。画面の外から入る髪や隠れていた部分の塗りには推定が含まれる。"],
+      "promotion_criteria": ["画面端、横顔、指の交差と字幕の消し跡を異なる原画で検収する。"]
+    },
+    {
       "ids": ["daedalus.perform"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-28",

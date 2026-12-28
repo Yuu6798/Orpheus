@@ -245,6 +245,36 @@
    "readers": []
   },
   {
+   "name": "daedalus-drawings",
+   "role": "input",
+   "summary": "顔と衣装の目印、揺らす部品、焼き付いた文字と撮影の指定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/daedalus/src/daedalus/drawings/direct.py"
+   ]
+  },
+  {
+   "name": "daedalus-drawings-result",
+   "role": "record",
+   "summary": "原画から中割りした画像と動作資料の照合記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/drawings/direct.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "daedalus-faces",
    "role": "data",
    "summary": "表情の名前と、目・眉・口・瞳・涙の割り当て、まばたきと移り変わりの表",
