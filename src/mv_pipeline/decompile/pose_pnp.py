@@ -192,6 +192,13 @@ def _areas(mark, xyz, camera, height):
 
 def solve_anchored_pose(mark, resolution, height_m=1.65):
     rest = template(height_m)
+    # PnP must see the declared physical turn of the actor. Otherwise it assigns
+    # that turn to the camera as well, and retargeting applies it a second time.
+    yaw = math.radians(scalar(mark.get("body_yaw_deg", 0), -180, 180, "body_yaw_deg"))
+    c, s = math.cos(yaw), math.sin(yaw)
+    turn = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    if yaw:
+        rest = {name: turn @ xyz for name, xyz in rest.items()}
     obs = _obs(mark, rest, resolution)
     core = {n: p for n, p in rest.items() if n.split(".")[0] in (*CORE, "Clavicle", "UpperArm", "Thigh")}
     cam, rms = _camera(core, obs, mark, resolution)
@@ -214,4 +221,7 @@ def solve_anchored_pose(mark, resolution, height_m=1.65):
         area_ratio=ratios,
         foreshortening=scales,
     )
-    return measurements, joints, np.asarray([obs[n][1] ** 2 if n in obs else 0.0 for n in posed])
+    # Measurements and cameras are in world space. The motion consumer rotates
+    # local joint offsets into world space after adapting them to the next rig.
+    local = joints @ turn if yaw else joints
+    return measurements, local, np.asarray([obs[n][1] ** 2 if n in obs else 0.0 for n in posed])

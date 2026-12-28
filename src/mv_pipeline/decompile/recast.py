@@ -143,6 +143,26 @@ def encode(root, count, size, fps):
     write_video(root / "recast.mp4", stream(), size, fps, 16, count)
 
 
+def check_physics(report, plan):
+    require(
+        report["accepted"] is False
+        and 0 <= report["max_mesh_inside_mm"] <= 1e-8
+        and 0 <= report["max_abs_sole_mm"] <= 1e-5,
+        "衣装または靴底の検査が未解決です",
+    )
+    limit = plan.get("lookahead", {}).get("limit_mm", 0.5)
+    require(
+        report["cuts"]
+        and all(
+            c["chain_limit_mm"] == limit
+            and 0 <= c["max_chain_inside_mm"] <= limit + 1e-8
+            and 0 <= c["max_mesh_inside_mm"] <= 1e-8
+            for c in report["cuts"]
+        ),
+        "補正後の衣装または揺れ物の鎖が許容範囲を超えています",
+    )
+
+
 def recast(ledger, take, profile, out, *, terpsichore, daedalus, aether, backend):
     from .ledger import new_folder
 
@@ -153,12 +173,7 @@ def recast(ledger, take, profile, out, *, terpsichore, daedalus, aether, backend
         run(terpsichore, "recast", ledger, take, profile, root / "body")
         run(daedalus, "recast", take, ledger, root / "body", profile, root / "cast")
         report = read_json(root / "cast" / "recast.json", finite_floats=True)
-        require(
-            report["accepted"] is False
-            and 0 <= report["max_mesh_inside_mm"] <= 1e-8
-            and report["max_abs_sole_mm"] <= 1e-5,
-            "衣装または靴底の検査が未解決です",
-        )
+        check_physics(report, plan)
         for name, expected in report["files"].items():
             require(sha256(safe_path(root / "cast", name)) == expected, "動作の検査記録と実ファイルが一致しません")
         frames = draw_all(root, table, take, plan, report, backend, aether)

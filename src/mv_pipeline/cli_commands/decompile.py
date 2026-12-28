@@ -32,8 +32,12 @@ def _decompile_parser(commands):
     r.add_argument("profile", type=Path, help="体格、衣装、接写と前景の設定 JSON")
     r.add_argument("--out", type=Path, required=True, help="映像、深度と検査記録を保存する新しいフォルダー")
     r.add_argument("--backend", choices=["numpy", "numba"], default="numpy", help="描画に使う実装")
-    for name in ("terpsichore", "daedalus", "aether"):
-        r.add_argument("--" + name, default=name, help=f"{name} のコマンド名または実行ファイルの絶対パス")
+    for name, description in (
+        ("terpsichore", "terpsichore のコマンド名または実行ファイルの絶対パス"),
+        ("daedalus", "daedalus のコマンド名または実行ファイルの絶対パス"),
+        ("aether", "aether のコマンド名または実行ファイルの絶対パス"),
+    ):
+        r.add_argument("--" + name, default=name, help=description)
 
 
 def recast_command(args):

@@ -2,14 +2,16 @@
 
 import json
 
-import cv2
 import numpy as np
 import pytest
-from fx_synth import run_cli
 
-from mv_pipeline import encode
-from mv_pipeline.decompile import ledger, segment, stage_recipe
-from mv_pipeline.io import PipelineError, read_json, sha256
+cv2 = pytest.importorskip("cv2")
+
+from fx_synth import run_cli  # noqa: E402
+
+from mv_pipeline import encode  # noqa: E402
+from mv_pipeline.decompile import ledger, segment, stage_recipe  # noqa: E402
+from mv_pipeline.io import PipelineError, read_json, sha256  # noqa: E402
 
 
 def scene(value):

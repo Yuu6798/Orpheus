@@ -107,6 +107,49 @@ def test_recast_keeps_contact_length_and_cut_boundaries(tmp_path, capsys):
         recast(*args, first)
 
 
+def test_body_turn_rotates_free_and_planted_ankles_around_the_translated_hips(tmp_path):
+    source, take, profile = setup(tmp_path)
+    path = source / "video_ledger.json"
+    doc = json.loads(path.read_text(encoding="utf8"))
+    for shot in doc["shots"]:
+        for key in shot["key_anchors"]:
+            key.update(body_yaw_deg=90, contacts=["R"])
+    save(path, **doc)
+    out = tmp_path / "turned"
+    recast(source, take, profile, out)
+    motion = Motion(arrays(out / "motion.npz"))
+    assert motion.point("Hips")[16, 0] == pytest.approx(0.35 * 0.86)
+    assert np.ptp(motion.point("Foot.R")[:16], axis=0).max() < 1e-9
+    for side, sign in (("R", -1), ("L", 1)):
+        relative = motion.point("Foot." + side) - motion.point("Hips")
+        assert np.allclose(relative[:, 0], 0, atol=1e-9)
+        assert np.allclose(relative[:, 1], sign * 0.09 * 0.86, atol=1e-9)
+        assert np.allclose(motion.point("Foot." + side)[:, 2], 0.086, atol=1e-9)
+
+
+def test_anticipation_reverses_the_arm_without_stretching_the_wrist_target(tmp_path):
+    source, take, profile = setup(tmp_path)
+    path = source / "video_ledger.json"
+    doc = json.loads(path.read_text(encoding="utf8"))
+    anchors = source / "key_anchors.npz"
+    data = arrays(anchors)
+    poses = data["joints_m"]
+    # Rotate a reachable arm through 90 degrees about the shoulder.
+    arm = poses[0, 8:10] - poses[0, 7]
+    quarter_turn = np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]])
+    poses[1, 8:10] = poses[1, 7] + arm @ quarter_turn
+    np.savez(anchors, **data)
+    doc["anchors_sha256"] = sha256(anchors)
+    save(path, **doc)
+    out = tmp_path / "anticipation"
+    recast(source, take, profile, out)
+    motion = Motion(arrays(out / "motion.npz"))
+    wrist = motion.point("Hand.R") - motion.point("UpperArm.R")
+    assert np.allclose(wrist[[0, 15]], 0.86 * (poses[:2, 9] - poses[:2, 7]))
+    assert wrist[:15, 1].max() > wrist[0, 1] > wrist[15, 1]
+    assert motion.data["wrist_error_m"].max() <= 1.01e-5
+
+
 def test_countermove_is_earlier_and_deeper_with_load():
     def curve(mass, inertia):
         return phase(np.array([0, 60]), np.arange(61), 60, dict(mass_kg=mass, inertia_kg_m2=inertia))

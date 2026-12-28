@@ -12,6 +12,7 @@ from ..rig.foreshorten import apply, envelope
 from ..rig.jacobian import deform
 from ..rig.skeleton import Skeleton
 from .clearance import SurfaceCheck
+from .margins import Guard
 from .response import TOL_MM, correct
 from .rig import restore
 
@@ -76,30 +77,54 @@ def inspect(check, poses):
     return np.stack([check.depths(p) for p in poses])
 
 
-def safeguard(sk, sw, check, fps, base, result):
-    initial = inspect(check, result)
-    before = float(initial.max())
-    danger = initial.max(axis=1) > TOL_MM
+def enforce(check, mesh, gaps, first_frame):
+    if not np.isfinite(mesh).all() or not np.isfinite(gaps).all():
+        raise ValueError("non-finite garment or chain clearance")
+    depth = gaps - check.limit_mm
+    what = "chain exceeds its lookahead allowance"
+    if mesh.max() > TOL_MM:
+        depth = mesh
+        what = "garment penetrates its declared collider"
+    if depth.max() > TOL_MM:
+        frame, column = np.unravel_index(depth.argmax(), depth.shape)
+        bar = check.rows[column][2]
+        raise ValueError(
+            f"{what} by {depth.max():.6g} mm at frame {first_frame + frame}, bar {bar['name']}, bone {bar['bone']}"
+        )
+
+
+def safeguard(sk, sw, surface, fps, base, result, first_frame=0):
+    check = Guard(surface, sk, sw, fps)
+    mesh = inspect(surface, result)
+    gaps = np.stack([check.margins(pose) for pose in result])
+    initial = np.maximum(mesh, gaps - check.limit_mm)
     corrections = []
     adaptive = []
-    after = before
-    if danger.any():
+    final_mesh, final_gaps = mesh, gaps
+    if initial.max() > TOL_MM:
         coarse = coarse_tape(sw, sk, fps, base)
         result, corrections = correct(sk, sw, check, result, coarse, initial)
-        residual = inspect(check, result)
+        final_mesh = inspect(surface, result)
+        final_gaps = np.stack([check.margins(pose) for pose in result])
+        residual = np.maximum(final_mesh, final_gaps - check.limit_mm)
         after = float(residual.max())
         if after > TOL_MM:
             fine, steps = retry(sw, sk, fps, base, residual.max(axis=1) > TOL_MM)
             proposal, extra = correct(sk, sw, check, fine, coarse, inspect(check, fine))
-            candidate = float(inspect(check, proposal).max())
-            if candidate < after:
-                result, after, corrections, adaptive = proposal, candidate, extra, steps
-    if after > TOL_MM:
-        raise ValueError(f"garment penetrates its declared collider by {after:.6g} mm")
+            candidate = inspect(surface, proposal)
+            clearance = np.stack([check.margins(pose) for pose in proposal])
+            if np.maximum(candidate, clearance - check.limit_mm).max() < after:
+                result, corrections, adaptive = proposal, extra, steps
+                final_mesh, final_gaps = candidate, clearance
+    enforce(check, final_mesh, final_gaps, first_frame)
     return result, dict(
-        before_mesh_mm=before,
-        max_mesh_inside_mm=after,
-        affected_frames=int(danger.sum()),
+        before_mesh_mm=float(mesh.max()),
+        max_mesh_inside_mm=float(final_mesh.max()),
+        affected_frames=int((mesh.max(axis=1) > TOL_MM).sum()),
+        chain_limit_mm=check.limit_mm if sw.lookahead else None,
+        before_chain_mm=float(gaps.max()),
+        max_chain_inside_mm=float(final_gaps.max()),
+        chain_affected_frames=int((gaps.max(axis=1) > check.limit_mm + TOL_MM).sum()),
         corrections=corrections,
         adaptive_ticks=adaptive,
     )
@@ -159,7 +184,7 @@ class Cast:
         matrices, report = sw.run(self.sk, body, self.fps)
         result = body.copy()
         result[:, -len(sw.bones) :] = matrices
-        result, audit = safeguard(self.sk, sw, surface, self.fps, body, result)
+        result, audit = safeguard(self.sk, sw, surface, self.fps, body, result, shot["frame_range"][0])
         drawn, scale = drawing(self.sk, self.mesh, result, shot, cameras, self.fps[0] / self.fps[1])
         return (
             result,
