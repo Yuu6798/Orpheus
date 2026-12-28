@@ -325,6 +325,36 @@
    "readers": []
   },
   {
+   "name": "daedalus-performance",
+   "role": "input",
+   "summary": "演技のキメ、多方向の設定画の登録、カットと拍の指定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/daedalus/src/daedalus/performance/direct.py"
+   ]
+  },
+  {
+   "name": "daedalus-performance-result",
+   "role": "record",
+   "summary": "関節・揺れと描画の照合値、コマ別の視点と瞳の保護領域",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/performance/direct.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "daedalus-spec",
    "role": "input",
    "summary": "設定画の画素に基づく造形、塗膜と骨格の設計書",

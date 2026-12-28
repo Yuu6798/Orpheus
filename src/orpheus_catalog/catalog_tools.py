@@ -247,6 +247,8 @@ ITEMS: list[dict[str, Any]] = [
               outputs=["spec.json", "build.py", "read.json", "hair.json", "parts.json", "report.json", "check"]),
     _daedalus("inbetween", "限られたコマの姿勢と塗膜だけから部品を切り出し、関節と揺れ鎖を使って間を描きます。",
               outputs=["inbetween.json", "pins.npz", "frames/*.png", "masks/*.npy"]),
+    _daedalus("perform", "姿勢のキメと拍表から、正面・側面・8方向の設定画を揺れ物や天候とともに動かします。",
+              outputs=["performance.json", "frames/*.png", "motion.npz"]),
     _daedalus("measure", "設定画と試写を重ねて輪郭と横顔の修正位置を記録し、指定した部品の貫通を調べます。", outputs=["notes.json"],
               external="opt-in", external_note="--model3d で紙と横顔の検査を呼ぶ。面の組を指定してあれば check.penetration も呼ぶ。"),
     _daedalus("verify", "組立コードを実行せずに入力・出力・重み・重ね着と凍結先を検査します。"),
