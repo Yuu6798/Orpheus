@@ -136,6 +136,26 @@ def test_an_outline_stays_on_the_contour():
     assert np.array_equal(pixels, expected)
 
 
+def test_a_frame_that_no_drawing_shows_does_not_stop_the_export():
+    mesh, at = cards()
+    ink, line = np.full((4, 4, 3), 90, np.uint8), Line(4, "#102030")
+    bones = np.tile(np.eye(4), (3, 2, 1, 1))
+    bones[1, :, 0, 3], bones[2, :, 0, 3] = 30, 1000
+    # A strip two pixels wide at the edge of the window. The line covers all of it, so it needs no paint.
+    strip = pose(mesh, ink, bones[1], CAMERA)
+    assert np.flatnonzero((strip.which >= 0).any(0)).tolist() == [38, 39]
+    assert ask(mesh, ink, bones, range(3), CAMERA, LIMITS, line=line) == [0]
+    assert ask(mesh, ink, bones[1:], range(2), CAMERA, LIMITS, keys=[0], line=line) == [0]
+    alone = {0: drawn(mesh, strip, 1.0, line)}
+    pixels, best, points = compose(mesh, strip, alone, 0, 1.0, line)
+    assert (pixels[strip.which >= 0] == [16, 32, 48, 255]).all() and len(best) == len(points.faces) == 0
+    # Without a line it is painted like the average of what is known, and counted.
+    back, now = drawn(mesh, at(500, 180), 1.0), at(500)
+    pixels, best, points = compose(mesh, now, {0: back}, 4, 1.0)
+    assert checks(best, np.zeros(len(best), bool)).tolist() == [100, 0, 0]
+    assert np.array_equal(np.unique(pixels[now.which >= 0], axis=0), [[0, 100, 100, 255]])
+
+
 def test_a_smooth_edge_is_not_an_outline():
     mesh, at = cards()
     now = at(0)

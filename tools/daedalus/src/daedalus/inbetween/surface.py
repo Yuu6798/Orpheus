@@ -223,17 +223,24 @@ def compose(mesh, now, drawings, frame, pixel, line=None):
         colour[part] += np.einsum("kn,knc->nc", shares, drawing.pixels.reshape(-1, 4)[around, :3])
         total[part] += shares.sum(0)
         best[part] = np.where(shown, np.minimum(best[part], enlarged), best[part])
+    free, distance = np.ones(len(flat), bool), np.empty(0)
+    if line is not None:
+        distance = now.contour(mesh, pixel)
+        free = distance.reshape(-1)[flat] > line.reach
     shown = total > 0
-    if len(flat) and not shown.any():
-        raise ValueError(f"no drawing shows anything of frame {frame}")
-    colour[shown] /= total[shown, None]
-    fill(mesh, np.column_stack(np.divmod(flat, now.which.shape[1])), points.faces, colour, shown)
+    if shown.any():
+        colour[shown] /= total[shown, None]
+        fill(mesh, np.column_stack(np.divmod(flat, now.which.shape[1])), points.faces, colour, shown)
+    elif free.any():
+        # A sliver at the edge of the window, which the planner missed. It still counts as unseen.
+        known = np.concatenate([d.pixels[d.cover > 0, :3] for d in drawings.values()])
+        if not len(known):
+            raise ValueError(f"no drawing shows anything of frame {frame}")
+        colour[:] = known.mean(0)
+    elif line is not None:
+        colour[:] = rgb(line.ink)
     pixels = np.zeros((now.which.size, 4), np.uint8)
     pixels[flat, :3] = np.clip(np.rint(colour), 0, 255)
     pixels[flat, 3] = 255
     pixels = pixels.reshape(*now.which.shape, 4)
-    if line is None:
-        return pixels, best, points
-    distance = now.contour(mesh, pixel)
-    free = distance.reshape(-1)[flat] > line.reach
-    return line.draw(pixels, distance), best[free], points[free]
+    return (pixels if line is None else line.draw(pixels, distance)), best[free], points[free]
