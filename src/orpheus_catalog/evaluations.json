@@ -9917,6 +9917,86 @@
       "source": "docs/evaluations.md の「多方向の設定画による五カットの検査」"
     },
     {
+      "id": "eval.daedalus.perform_tail.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "30 fpsで30.5秒の演技と最後の打点を再現できるか。従来の15秒を同じ指定で作り直した場合に変化はあるか。",
+      "targets": [
+        "daedalus.perform"
+      ],
+      "design": "同じ設定画と拍表で、15秒の元の指定を再実行した。追加の試演では後半の動きを組み、肩の分離を調整して、姿勢100個と14カットから1280×720の連番を独立に2回生成した。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "出力コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 915
+        },
+        {
+          "metric": "matched_files",
+          "label": "長尺版の2回の生成で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 917
+        },
+        {
+          "metric": "original_files",
+          "label": "従来の指定で変更前と一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 452
+        },
+        {
+          "metric": "final_hit_frame",
+          "label": "最後の打点のコマ番号（0始まり）",
+          "unit": "frames",
+          "stat": "single",
+          "value": 897
+        },
+        {
+          "metric": "max_inside_mm",
+          "label": "胴体の棒への鎖の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0.001992
+        },
+        {
+          "metric": "iris_filtered_frames",
+          "label": "前景の効果を抑制したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 94
+        },
+        {
+          "metric": "iris_filtered_pixels",
+          "label": "前景の効果を抑制した画素",
+          "unit": "pixels",
+          "stat": "single",
+          "value": 9935
+        },
+        {
+          "metric": "off_grid_cuts",
+          "label": "丸め前の規則拍と1コマを超えて離れた切り替え",
+          "unit": "cuts",
+          "stat": "single",
+          "value": 5
+        }
+      ],
+      "headline": "30.5秒の全917ファイルが再現し、最後の打点は897コマ。従来の15秒の指定では全452ファイルが変更前と一致した。",
+      "limitations": [
+        "一組の私有素材を使った同一環境での測定。長尺版では肩の分離と補間の境界条件が変わり、前半の450枚で元の版と同じPNGは139枚。",
+        "最後の打点は拍表、姿勢と動画の表示時刻を比較した。動きの自然さや音源の知覚上の同期は判定していない。",
+        "全13か所の切り替えを一律に規則拍から1コマ以内とした検査は5か所で不合格。個別に指定した時刻と照合した5か所は半コマ以内。曲の途中を使用したため末尾の音に警告あり。"
+      ],
+      "not_measured": [
+        "他機種でのバイト一致",
+        "映像上の靴底の全区間の接地精度"
+      ],
+      "source": "docs/evaluations.md の「三十秒を超える演技と最後の打点」"
+    },
+    {
       "id": "eval.mv.decompile-recast.2026-12-28",
       "date": "2026-12-28",
       "recorded_on": "2026-12-28",
