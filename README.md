@@ -275,7 +275,7 @@ uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --fra
 ```
 
 `projects/laplace-film/video/<run_id>/dance.mp4` に、夜の花畑の水の上で踊り始める 2 秒ができます。
-描画の [`aether laplace`](docs/aether.md#光を前後から言い当てて描く)（ラプラス予測描写）は、間のコマの光を過去と未来の両方から予測し、画面での色が合わない所だけを測り直します。
+描画の [`aether laplace`](docs/aether.md#光を前後から言い当てて描く) は、間のコマの光を過去と未来の両方から予測し、画面での色が合わない所だけを測り直します。
 譜面・カメラ・景色の直し方、自分の人物や曲の渡し方は[手順書](docs/recipes/laplace-film.md)にあります。
 
 ### 背景と人物の前後関係を比べる

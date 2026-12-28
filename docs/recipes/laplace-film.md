@@ -70,7 +70,7 @@ uv run --no-sync python examples/laplace_film/run.py projects/my-film --look 1 2
 ## できたかどうかを見る
 
 - `motion/report.json` の `choreography.support.failed_frames` が空なら、全コマで靴底の上に体を支えられています。
-- `film/laplace.json` の `summary.proof` に、予測で描いたコマと、全部の光を測って描いた絵との差があります。
+- `film/laplace.json` の `summary.proof` に、予測で描いたコマと、全部の光を測って描いた絵との差があります。比べる枚数は `--proof 24` のように変えられます。変えると、全部のコマを描き直します。
 - 同じ設計書でもう一度描いて `--against` を付けると、全部のコマが同じになるかを照合できます（[結果を確かめる](../aether.md#結果を確かめる)）。
 - 動きが踊りとして成り立っているか、絵が良いかは、動画を見て人が決めます。数値の検査に通っても採用を意味しません。
 
