@@ -303,15 +303,28 @@ class Arm:
             out.append((w, base @ self.palm[k]))
         return out
 
+    def taken(self, k):
+        """The row in which the hand took hold of what it holds in the row ``k``, and the frame of that moment."""
+        while self.same[k]:  # a pose that is kept still holds what it took hold of
+            k -= 1
+        return k, int(np.clip(round((self.times[k] - self.t[0]) * self.rate), 0, len(self.t) - 1))
+
+    def holds(self):
+        """Every hold of something in the room: the frame that decides on its place, and the first one after it."""
+        ks, part, _ = self.in_room
+        end: dict = {}
+        for k, share in zip(ks, part.T, strict=True):
+            if len(on := np.flatnonzero(share > 1e-6)):
+                took = self.taken(k)[1]
+                end[took] = max(end.get(took, 0), int(on[-1]) + 1)
+        return sorted(end.items())
+
     def grasped(self, R, clav, carry, ks):
         """Where the hands of the rows ``ks`` take hold of something in the room, and how they lie there (room axes)."""
         chest, places, palms = R["UpperChest"], [], []
         joint = carry + self.who.shoulder_on(R, clav, self.sign)
         for k in ks:
-            first = k
-            while self.same[first]:  # a pose that is kept still holds what it took hold of
-                first -= 1
-            i = int(np.clip(round((self.times[first] - self.t[0]) * self.rate), 0, len(self.t) - 1))
+            first, i = self.taken(k)
             base = chest[i]
             if self.M[first].get("plumb", 0.0) >= 0.5:
                 base = turn(Z, np.degrees(np.arctan2(chest[i, 1, 0], chest[i, 0, 0])))

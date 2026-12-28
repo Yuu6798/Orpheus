@@ -11,6 +11,9 @@ a second and a half. So a change of the sheet reaches a little back and a little
    the seams are solved once more. Without an old version the whole dance is one long stretch.
 4. The dance is checked as a whole, as always, and what still fails is solved on alone, as always. Outside the stretches
    every frame keeps its old bits.
+
+One thing does not fade: a hand on a rope or at a wall stays where the body was when it took hold (``Arm.holds``). Where
+that moment is solved again, all of the hold is, and a piece that begins in a hold begins early enough to see that moment.
 """
 
 import os
@@ -27,7 +30,7 @@ from . import footwork, pelvis
 from .arms import Arm, unevenness
 from .balance import HOLD, INSIDE, MEND, ROUNDS, SEAM, STAGES, WHOLE, Fit, planted, supported, workers
 from .character import MASS, Character
-from .sheet import compiled
+from .sheet import POSE, compiled
 from .solve import Dance, Draft, clock
 from .state import CLOCK, EVERYWHERE, NUMBERS, said
 from .trunk import gaze, riding, torso
@@ -136,6 +139,8 @@ def tracks(dance):
     for s, arm in zip(SIDES, dance.arms, strict=True):
         arms.update({s + v: getattr(arm, v) for v in ARM}, **{s + "grip": arm.grips()[0]})
         arms.update({s + v: getattr(arm, v) * DEGREE for v in ARM_DEGREES})
+        # What a row says about its pose holds for as long as the pose is kept. What it does not say is out of the range.
+        arms.update({f"{s} {k}": arm.lane(k, 2 * a - b) / (b - a) for k, (a, b) in POSE.items()})
     groups = dict(body=body, feet=feet, arms=arms)
     each = {(group, name): v for group, some in groups.items() for name, v in some.items()}
     return {name: np.asarray(v, np.float32).reshape(len(t), -1) for name, v in each.items()}
@@ -483,38 +488,51 @@ class Team:
         return [done[i][0] for i in range(len(jobs))]
 
 
-def widened(on, rate, lead, warmup, room):
-    """The stretches to solve: every changed frame, ``lead`` seconds before it and ``warmup`` after it."""
-    n, near = len(on), np.zeros(len(on), bool)
+def widened(on, rate, lead, warmup, room, holds=()):
+    """The stretches to solve: every changed frame, ``lead`` seconds before it and ``warmup`` after it.
+
+    ``holds``: when a hand takes hold of something in the room, and when it is free again. Solved there, solved to its end.
+    """
+    near, count = np.zeros(len(on), bool), 0
     for a, b in runs(on):
         near[max(0, a - round(lead * rate)) : b + round(warmup * rate)] = True
-    for a, b in runs(~near):  # too little left between two of them to hold on to
-        if b - a < room:
-            near[a:b] = True
-    if n and near.any():
-        first, last = np.flatnonzero(near)[[0, -1]]
-        near[: first + 1] |= first < room
-        near[last:] |= n - 1 - last < room
+    while near.sum() > count:  # what is added can reach the next hold
+        count = near.sum()
+        for took, end in holds:
+            if near[took]:
+                near[took : end + round(SEAM * rate)] = True
+        for a, b in runs(~near):  # too little left between two of them, or at an end, to hold on to
+            if b - a < room:
+                near[a:b] = True
     return [(int(a), int(b)) for a, b in runs(near)]
 
 
-def pieces(a, b, rate, lead, warmup, longest):
-    """A stretch cut into pieces: the frames of each, the frames it solves, and on which sides it was cut."""
+def pieces(a, b, rate, lead, warmup, longest, holds=()):
+    """A stretch cut into pieces: the frames of each, the frames it solves, and whether it is the first or the last one.
+
+    A hand that holds something at a cut has to take hold of it at the same place on both sides. So the piece after the cut
+    begins before that moment, and nothing is cut where it would have to begin more than a whole piece earlier.
+    """
     count = max(1, round((b - a) / (longest * rate)))
-    cuts = np.round(np.linspace(a, b, count + 1)).astype(int).tolist()
-    out = []
-    for i, (c, e) in enumerate(zip(cuts[:-1], cuts[1:], strict=True)):
-        first, last = i == 0, i == count - 1
-        before, after = 0 if first else round(warmup * rate), 0 if last else round(lead * rate)
-        out.append((c, e, max(a, c - before), min(b, e + after), first, last))
-    return out
+    cuts = [(a, a)]
+    for c in np.round(np.linspace(a, b, count + 1)).astype(int).tolist()[1:-1]:
+        took = max(a, min([c, *(took for took, end in holds if took < c and end > c - SEAM * rate / 2)]))
+        if c - took <= longest * rate:
+            cuts.append((c, max(a, took - round(warmup * rate))))
+    ends = [c for c, _ in cuts[1:]] + [b]
+    return [(c, e, za, min(b, e + round(lead * rate)), c == a, e == b) for (c, za), e in zip(cuts, ends, strict=True)]
 
 
 def reach(dance, old, lead=LEAD, warmup=WARMUP):
     """What the sheet says now, where it has changed since ``old`` (at all, and beside the arms), and what to solve again."""
     now, n = tracks(dance), len(dance.t)
     on, body = (np.ones(n, bool),) * 2 if old is None else changed(dance, now, old)
-    return now, on, body, widened(on, dance.rate, lead, warmup, 3 * HOLD)
+    return now, on, body, widened(on, dance.rate, lead, warmup, 3 * HOLD, holds(dance))
+
+
+def holds(dance):
+    """``Arm.holds`` of both arms."""
+    return [hold for arm in dance.arms for hold in arm.holds()]
 
 
 def again(dance, old=None, lead=LEAD, warmup=WARMUP, longest=LONGEST):
@@ -557,8 +575,8 @@ def laid_out(dance, old, spans, body, lead, warmup, longest):
     n, rate, jobs, plan = len(dance.t), dance.rate, [], []
     pad = round(PAD * rate)
     for a, b in spans:
-        for c, e, za, zb, first, last in pieces(a, b, rate, lead, warmup, longest):
-            left, right = a > 0 and first, b < n and last
+        for c, e, za, zb, first, last in pieces(a, b, rate, lead, warmup, longest, holds(dance)):
+            left, right = a > 0 and za == a, b < n and last
             lo, hi = max(0, za - pad) if left else za, min(n, zb + pad) if right else zb
             while left and lo > 0 and any(arm.in_room[2][lo] > 0 for arm in dance.arms):
                 lo -= 1  # a hand that holds something took hold of it before

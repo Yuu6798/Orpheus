@@ -1164,7 +1164,7 @@
     {
       "ids": ["terpsichore.dance.demo", "terpsichore.dance.new", "terpsichore.dance.draft", "terpsichore.dance.words", "workflow.terpsichore_dance"],
       "maturity": "experimental",
-      "reviewed_on": "2026-12-28",
+      "reviewed_on": "2026-12-29",
       "review_basis": "実制作の 1 曲を作った計算を汎用の形に移し、移す前と後の数値を途中の段階まで照合した。その後の実制作で、足技の踊りの作り直しと、前の版から続けた計算を、全編の計算と比べた。",
       "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
       "reason": "実制作の 1 曲（1,558 コマ）と別の短い踊りで、移す前の計算とビット単位で一致した。同じキャラを作り直した別のモデルで、足技の踊り 3 本と、それをつないで直した 3,030 コマを作った。作ったのは 1 人で、別のキャラと別の PC では未確認。",

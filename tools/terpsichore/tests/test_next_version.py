@@ -8,8 +8,10 @@ import numpy as np
 import pytest
 from test_choreography import FPS, build, short
 from test_feet_in_the_air import AIR, HIGH, written
+from test_hands_that_hold import ROPE
 
-from terpsichore.choreo import again, balance, cast, footwork, pelvis, state
+from terpsichore.choreo import again, balance, cast, footwork, pelvis, sample, state
+from terpsichore.choreo.sheet import POSE
 from terpsichore.choreo.solve import Dance
 from terpsichore.cli import main
 from terpsichore.jobs import JOB, Job, write
@@ -213,6 +215,90 @@ def test_a_foot_goes_close_by_the_other_one_as_it_was_drafted():
     assert near.any() and far.any() and not np.allclose(belongs, before.rotation("Foot.R"), atol=0.05)
     assert np.allclose(foot[near], before.rotation("Foot.R")[near], atol=1e-9)
     assert np.allclose(foot[far], belongs[far], atol=1e-9)
+
+
+def roped(turned=0, **feel):
+    """She stands, and her left hand holds a rope from beat 2 to beat 7. Her chest turns away from it, to the right."""
+    w = sample.Writer(title="roped", bpm=120, beats=9)
+    w.sheet["poses"] = dict(rope=ROPE)
+    for beat, height in ((0, -1.5), (1, -4), (8, -4), (9, -1.5)):
+        w.hips(beat, height, pitch=3)
+    for beat, yaw in ((0, 0), (2, turned), (2.6, 0), (3.2, 0), (4, -20), (7, -20)):
+        w.chest(beat, yaw)
+    w.face(0)
+    w.arm("RL", 0, "rest", until=1)
+    w.arm("L", 2, "rope", "hit", until=7, **{"room": 1, "high": 1.15, **feel})
+    w.arm("L", 8, "rest")
+    return w.sheet
+
+
+def hand(motion):
+    """Where the left hand is while it holds the rope."""
+    return motion.point("Hand.L")[33:105]
+
+
+@pytest.fixture(scope="module")
+def pulled():
+    """Solved in two pieces. The hand holds the rope at the cut, and it took hold of it more than a second before."""
+    who = cast(Body())
+    dance = again.version(roped(), who, FPS)
+    return who, dance, *again.again(dance, longest=2, lead=0.5, warmup=0.5)
+
+
+def test_a_hand_holds_the_same_place_in_every_piece(pulled):
+    _, dance, motion, report, _ = pulled
+    ((took, end),) = again.holds(dance)
+    assert took == 30 and end > 105
+    # The second piece sees the half second before the hand takes hold, long before the cut.
+    assert [p["frames"] for p in report["again"]["pieces"] if p["kind"] == "piece"] == [[0, 83], [15, 135]]
+    place = hand(motion)
+    assert norm(place - place[0]).max() < 0.03 and not report["support"]["failed_frames"]
+
+
+def test_a_hand_that_takes_hold_elsewhere_stays_there_to_the_end(pulled):
+    """The chest is turned when the hand takes hold, and only then. That moves the hand for as long as it holds."""
+    who, _, before, _, old = pulled
+    dance = again.version(roped(turned=12), who, FPS, old)
+    assert not again.changed(dance, again.tracks(dance), old)[0][60:].any()
+    motion, _, _ = again.again(dance, old, **NEAR)
+    place = hand(motion)
+    assert norm(place - hand(before)).min() > 0.03
+    assert norm(place - place[0]).max() < 0.03
+
+
+def test_a_stretch_with_a_grasp_goes_on_until_the_hand_lets_go():
+    def solved(holds, *frames):
+        on = np.zeros(400, bool)
+        on[list(frames)] = True
+        return again.widened(on, 30, 0.5, 0.5, 18, holds)
+
+    assert solved([], 100) == [(85, 116)]
+    assert solved([(90, 200)], 100) == [(85, 212)]
+    assert solved([(80, 200)], 100) == [(85, 116)]  # it took hold before, and stays where it was
+    assert solved([(200, 300), (90, 205)], 100) == [(85, 312)]  # one hand lets go when the other one has taken hold
+    assert solved([(125, 300)], 100, 148) == [(85, 312)]  # taken hold of where too little is left between two stretches
+    assert solved([(5, 60)], 25) == [(0, 72)]  # or before the first one
+
+
+def test_no_piece_begins_long_before_its_own_frames_for_a_hand_that_holds_on():
+    def cut(a, b, *holds):
+        return [(za, c, e) for c, e, za, *_ in again.pieces(a, b, 30, 0.5, 0.5, 5, holds)]
+
+    assert cut(0, 600) == [(0, 0, 150), (135, 150, 300), (285, 300, 450), (435, 450, 600)]
+    # The first cut is still close to the moment in which the hand takes hold. The second one is not, and is left out.
+    assert cut(0, 600, (100, 320)) == [(0, 0, 150), (85, 150, 450), (435, 450, 600)]
+    # It took hold before the stretch: the old version is held on to there, by the first two pieces.
+    assert cut(200, 800, (20, 700)) == [(200, 200, 350), (200, 350, 800)]
+
+
+@pytest.mark.parametrize("name", POSE)
+def test_what_a_pose_says_counts_for_as_long_as_it_is_kept(pulled, name):
+    """A rope that hangs higher is higher all the time, and not only when the hand takes hold of it and lets go."""
+    who, _, _, _, old = pulled
+    least, most = POSE[name]
+    dance = again.version(roped(**{name: 0.6 * most + 0.4 * least}), who, FPS, old)
+    on, body = again.changed(dance, again.tracks(dance), old)
+    assert on[30:106].all() and not on[:15].any() and not body.any()
 
 
 def twice(sheet):
