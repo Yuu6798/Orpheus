@@ -33,6 +33,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `build SPEC DIR` | 入力を保存し、設計書の指定に従って `DIR` に組み立てる |
 | `crops KIT DIR` | 設定画から正面・横顔・目を切り出し、レイヤー分解の依頼文（`image-job/0.1`）を `DIR` に書く。送信はしない |
 | `head KIT DIR` | レイヤーに分けた絵から頭を読み、設計書・表・確認用の絵を `DIR` に書く。続けて `build DIR/spec.json` で、まばたきと髪の揺れまで付いた頭を組む（[手引き](../../docs/daedalus-drawn.md)） |
+| `inbetween TAKE PLAN DIR [--drawings DIR]` | 少ない原画から間のコマを描く。原画のコマを指定するか、検算が通らない所だけエンジンに頼ませる。`--drawings` で、頼まれたコマに自分で描いた絵を渡せる（[手引き](../../docs/daedalus.md#原画から歩行を中割りする)） |
 | `measure TAKE DIR [--model3d PATH]` | 設定画と重ねて `*_over.png` と `notes.json` を作る |
 | `verify TAKE [--spec SPEC]` | 設計コードを実行せず、保存した入力、エンジン、環境、成果物と形・骨・重ね着を検査する。凍結先のフォルダーも指定できる。`--spec` は元ファイルも照合する |
 | `replay SPEC REF DIR [--model3d PATH]` | 新しい場所に組み直し、マニフェストを含む全ファイルを比較する |
