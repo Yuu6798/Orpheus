@@ -61,6 +61,7 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 | `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
 | `aether preview SPEC DIR` | [代表コマ](#カメラと試写)の背景・塗膜・合成結果と確認用の一覧を出力 |
 | `aether render SPEC DIR [--reuse PREVIOUS] [--backend BACKEND]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
+| `aether laplace SPEC DIR [--proof N] [--against REF] [--frames T …]` | [光を前後のコマから予測して検算しながら](#光を前後から言い当てる描画)、人物と夜の水辺を面のまま描き、連番・仕上げ用ファイル・コマごとの記録を出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
 | `aether replay SPEC DIR NEW` | DIR と同じ工程を NEW で再実行し、マニフェストも含む全ファイルを比較 |
 | `aether freeze SPEC DIR BUNDLE` | 再生成が一致したときだけ、実装・依存ロック・入力・出力をまとめて保存 |
@@ -275,13 +276,39 @@ RGB 出力では、遮蔽深度が確定し、残る透過率と全粒子の最�
 - `shutter_angle_deg`（0〜360、既定 0）。180 は 1 コマの半分の露光です。人物・効果・背景の前後の位置を、それぞれのコマの焦点距離と主点で画面に投影します。露光中の移動を現在の奥行きでの変位 `d` に戻し、3D 共分散に `d dᵀ / 12` を加えます。移動で投影面積が広がった分だけピークの不透明度を下げ、絞りによる補正と合わせて粒子の光量を保ちます。カメラの手前と背後をまたぐ粒子には動きぼかしを加えません。カメラ面にかかる粒子の画角判定には、ぼかす前の形を使います。最初と最後は片側の差分だけを使います。カメラが 1 コマだけの場合は変化しません。`stage` の背景にも適用します。動く背景は同じ粒子が同じ順に並ぶ前提で、粒子数が変わる区間はカメラの移動分だけを反映します。急な方向転換や露光中の遮蔽の変化は近似です。
 - `keepout_radius_m` は正の半径、`keepout_offset_m` はカメラ表の `dancer` からのずれ（m、既定はゼロ）です。球内の効果粒子を境界まで押し出し、中心に近いほど薄くします。`falling_petals` では通過点と形を保つため、位置を変えずに1枚全体を薄くします。`bokeh_motes` と `falling_petals` では手前から球に重なる光も画素ごとに弱めます。`face_guard` が指定されている場合、画面上の保護はそちらの部位を追います。
 
+## 光を前後から言い当てる描画
+
+`aether laplace` の設計書は `aether-laplace/0.1` です。`take`・`cameras`・`schema_version` が必須で、ほかは省略できます。知らない項目があると止まります。使い方と仕組みは [docs/aether.md](../../docs/aether.md#光を前後から言い当てて描く) を参照してください。
+
+| 項目 | 内容（既定、範囲） |
+| --- | --- |
+| `take` | `daedalus build` の出力。`model.npz`・`materials.json` とその画像・`look.json`・`skeleton.json`・`poses.npz` を読む。`acting.npz` があれば表情も動かす。透明な所のある絵は使えない |
+| `poses` | `take` の中の動き（`poses.npz`）。fps はカメラと同じにする |
+| `cameras` | `model3d-cameras/0.1`。画面の縦横は偶数で 16 以上。水面（高さ 0）から身長の 5% より上に置く |
+| `place.seed` | 花・雲・星・花びらの散らばり方（1） |
+| `place.moon` | `right_deg`（世界の +Y から右へ、−9）・`up_deg`（高さ、9）・`size_deg`（見かけの半径、5.6）・`color`・`shade`（模様の色）・`glow`（まわりの光の色）・`glow_strength`（1、0〜5） |
+| `place.sky` | `high`・`low`（上と地平線の色）・`clouds`・`ridge`（遠くの山）・`stars`（0.9、0〜3） |
+| `place.water` | `color`・`shine`（真上から見たときの映り込みの強さ、0.40、0〜1。浅い角度ほど強く映る）・`haze`（もや、0.036、0〜1） |
+| `place.flowers` | `density`（1、0〜4。0 で無し）・`clear_m`（人物のまわりに空ける距離、0.75。身長 1.6 m のときの m で、身長に合わせて伸び縮みする）・`kinds`（1 種類ごとに花びらの暗い色・明るい色・しべ・茎の 4 色）・`shares`（種類の割合）。花びらの色は、低い所からの照り返しとして人物にも届く |
+| `place.petals` | `count`（130、0〜5000）・`colors` |
+| `place.sparks` | `count`（110、0〜5000）・`color`・`strength`（2.6、0〜30） |
+| `place.gusts` | 突風の `[秒, 強さ]` の並び（無し、強さ 0〜3）。その時の人物の位置から広がる |
+| `light` | `front`・`around`・`behind` の色と、`front_strength`（1）・`around_strength`（1）・`behind_strength`（2.4）。`follow` は正面の光がカメラの回り込みについて行く割合（0.7、0〜1）、`turn_deg` は光の向きのずれ（0） |
+| `film` | `samples`（1 コマに人物を重ねて描く回数の下限、8、1〜64。速く動くコマは最大 4 倍に増える）・`shutter_deg`（180、0〜360）・`soft`（人物と距離の違う物のぼけ、1、0〜10）・`glow`（光のにじみ、1、0〜10）・`corner`（四隅の減光、0.22、0〜1） |
+| `predict` | `every`（全部を測る間隔のコマ数。0 は 2/15 秒ごと、1 は毎コマ）・`check`（前後を比べる間隔のコマ数。0 は 1/30 秒ごと）・`allowed`（許す差、6/255）・`watch`（粗い影での見張り、`true`） |
+
+`laplace.json` は `aether-laplace-run/0.1` です。入力と実装の SHA-256、Python とライブラリの版、使った値、コマごとに測った点の割合（`asked`）と前後が食い違った点の割合（`differ`）、全出力の SHA-256 を持ちます。
+並列の数を変えても画素は変わりません。他の CPU や OS でのバイト一致は保証しません。
+ほかの重い作業と同時に動かしても待ち合わせで止まらないように、Numba のスレッドのしくみは `workqueue` を使います。環境変数 `NUMBA_THREADING_LAYER` を指定したときは、そちらに従います。
+
 ## カメラと試写
 
 `aether shot SHOT CAMERAS` は `take/model.npz` の静止時の高さと `take/poses.npz` のコマ数・fps を読み、`model3d-cameras/0.1` の新しい JSON を書きます。
 `aether-shot/0.1` の必須項目は `take`、`resolution`、`keys` と `schema_version` です。
 `sensor_width_mm` の既定は 36。キーは `u`（0〜1）で並べ、区間外は端の値を保ちます。`ease` は `smoothstep`（既定）、`linear`、`smootherstep` から選びます。
 各キーの `yaw_deg` は回り込みの角度、`pitch_deg` はカメラの上下の角度（±80 度以内、正で見下ろす）、`lens_mm` は焦点距離です。`target_x_m`・`target_y_m` は注視する鉛直線の位置、`margin_top`・`margin_bottom` は上下の余白（各 0〜0.4、既定 0.08）です。
-出力の `distance_m` はカメラからこの鉛直線上の注視点までの距離で、ぼかしのピントに使います。照明や光粒の基準点 `dancer` は X・Y が 0、Z は静止時の最低点から身長の 86% の高さに固定します。
+`follow` を省くとカメラは人物を追いません。`{"bone": "Hips", "smooth_s": 0.5}` とすると、`take/skeleton.json` の骨の床の上の位置を標準偏差 `smooth_s` 秒でならし、各コマの注視する鉛直線に足します。どちらの項目も省略できます（既定はこの例の値）。
+出力の `distance_m` はカメラからこの鉛直線上の注視点までの距離で、ぼかしのピントに使います。照明や光粒の基準点 `dancer` の X・Y は追う位置（追わないときは 0）、Z は静止時の最低点から身長の 86% の高さです。
 `full` は静止時の足元から頭頂までをこの鉛直線上で合わせます。体の幅や手足の動き、手前に張り出す部分の収まりは別に確認してください。
 
 ```sh
