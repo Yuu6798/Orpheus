@@ -9853,6 +9853,136 @@
       "source": "docs/evaluations.md の「歩行の原画と中間の画素差」"
     },
     {
+      "id": "eval.daedalus.inbetween_gaps.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "原画の要るコマを写っていない面の検算で決め、途中の姿勢を使って描くと、枚数と全コマの3D描画との差はどうなるか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "市松模様を塗った合成人形の歩行65コマ、一回転65コマ、二回転228コマと、描き込んだ見本の人形の一回転61コマ。原画以外のコマを全コマの3D描画と比べる。",
+      "results": [
+        {
+          "metric": "walk_drawings",
+          "label": "歩行で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 3
+        },
+        {
+          "metric": "walk_mean",
+          "label": "歩行の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.065
+        },
+        {
+          "metric": "walk_max",
+          "label": "歩行の差分面積の最大",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.266
+        },
+        {
+          "metric": "previous_mean",
+          "label": "0.1（原画9枚）の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.317
+        },
+        {
+          "metric": "unknown_pose_mean",
+          "label": "途中の姿勢を原画から補間したときの平均（原画9枚）",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.193
+        },
+        {
+          "metric": "turn_drawings",
+          "label": "一回転で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "turn_mean",
+          "label": "一回転の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.097
+        },
+        {
+          "metric": "two_turns_drawings",
+          "label": "二回転228コマで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "two_turns_mean",
+          "label": "二回転の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.107
+        },
+        {
+          "metric": "detailed_drawings",
+          "label": "描き込んだ見本の一回転で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 10
+        },
+        {
+          "metric": "detailed_mean",
+          "label": "描き込んだ見本の一回転の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.011
+        },
+        {
+          "metric": "fixed_turn_drawings",
+          "label": "一回転で同じ検算を通す固定間隔の原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 7
+        },
+        {
+          "metric": "detailed_wrong_layer",
+          "label": "描き込んだ見本で、隠れた面に同じ部品の手前の面の色を使った点",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.78
+        },
+        {
+          "metric": "walk_seconds",
+          "label": "歩行65コマの処理時間",
+          "unit": "s",
+          "stat": "single",
+          "value": 28.3
+        },
+        {
+          "metric": "matching_files",
+          "label": "再生成で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 69
+        }
+      ],
+      "headline": "3枚の原画で歩行の差分面積は平均0.065%（従来の経路は9枚で4.317%）。差の大半は途中の姿勢を使う効果で、姿勢を知らなければ4.193%。一回転は6枚。",
+      "limitations": [
+        "合成人形の正投影だけ。動きの速さがほぼ一定で、固定間隔との枚数の差は小さい。",
+        "軽い人形では全コマを3Dで描く方が速い。減るのは原画の枚数。",
+        "同じ部品が約2画素の隙間で折り重なる所は見分けられず、手前の面の色を拾うことがある。"
+      ],
+      "not_measured": [
+        "人が描いた絵や画像生成の絵を渡したときの出来",
+        "緩急のある振付と実際のキャラクター",
+        "遠近の付いたカメラ"
+      ],
+      "source": "docs/evaluations.md の「原画を頼むコマをエンジンが決めたときの枚数と画素差」"
+    },
+    {
       "id": "eval.daedalus.perform.2026-12-28",
       "date": "2026-12-28",
       "recorded_on": "2026-12-28",
@@ -10232,6 +10362,37 @@
         "別OSでのバイト一致、口角の見え方の主観評価、異なる描画実装との画素一致"
       ],
       "source": "docs/evaluations.md の「接写の原画七枚と髪の遅れ」"
+    },
+    {
+      "id": "eval.daedalus.sway_search.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "髪と衣装の先読みで上位に入れない候補を途中で打ち切っても、全区間の選択結果と出力行列が一致するか。",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "骨499本（揺れ物373本・94鎖）の5秒150コマを30 fpsで処理した。候補を全て最後まで解く版と、順位が確定したら計算を切り上げて各物理ステップ内で衝突バーの座標変換を共有する版を同じPCで各1回実行した。",
+      "results": [
+        {"metric": "event_count", "label": "先読み区間", "unit": "windows", "stat": "single", "value": 13},
+        {"metric": "candidates", "label": "比較した候補", "unit": "candidates", "stat": "single", "value": 490},
+        {"metric": "shortened", "label": "実際に短くなった候補", "unit": "candidates", "stat": "single", "value": 335},
+        {"metric": "trial_steps", "label": "候補を比較した物理ステップ", "unit": "steps", "stat": "single", "with": 91064, "without": 130588, "ratio": 0.697338},
+        {"metric": "all_steps", "label": "助走と再計算を含む物理ステップ", "unit": "steps", "stat": "single", "with": 122372, "without": 161896, "ratio": 0.755868},
+        {"metric": "identical_frames", "label": "姿勢行列の全バイトが一致したコマ", "unit": "frames", "stat": "single", "value": 150},
+        {"metric": "wall_seconds", "label": "実時間", "unit": "s", "stat": "single", "with": 5806.967, "without": 13186.624, "ratio": 0.440368},
+        {"metric": "cpu_seconds", "label": "プロセスのCPU時間", "unit": "s", "stat": "single", "with": 4939.094, "without": 9304.188, "ratio": 0.530846}
+      ],
+      "headline": "13区間で採用した設定と150コマの姿勢行列が一致し、候補評価は130,588から91,064ステップに減った。",
+      "limitations": [
+        "候補を単独で評価しており、最大値と同点時の候補順を使った場合に限る。",
+        "同一のWindows機で別の処理と並行した各1回の測定。実時間とCPU時間には計測処理も含む。"
+      ],
+      "not_measured": [
+        "別のモデル、機種、並列度での速度や一致",
+        "局所補正、描画、動画の合成を含む全工程の短縮率"
+      ],
+      "source": "docs/evaluations.md の「先読みの比較を途中で切り上げたときの一致と計算量」"
     }
   ]
 }
