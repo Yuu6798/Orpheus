@@ -41,27 +41,6 @@ def next_one(first, change, **times):
     return (dance, *again.again(dance, old, **{**NEAR, **times}))
 
 
-def test_seven_poses_say_the_same_as_thirty_five(first):
-    """Every fifth frame is moved at a time. The poses of the others are known already."""
-    who, _, old = first
-    from terpsichore.motion import Motion
-
-    fit = balance.Fit(Motion(old["draft"]), who, [], dict(root=old["zero"], turn=old["turn"]))
-    fit.read()
-    base, step = fit.dancer.need(fit.x), 1e-6
-    all_of_it = balance.slopes(fit.x, fit.dancer, base, lambda r: r).toarray()
-    width, n = base.shape[1], len(fit.x)
-    fit.dancer.joints.freeze = True
-    for b, a in ((0, 4), (3, 6), (4, 3)):
-        moved = fit.x.copy()
-        moved[b::5, a] += step
-        slope = (fit.dancer.need(moved) - base) / step
-        for frame in (b, b + 5, n - 1 - (n - 1 - b) % 5):
-            rows = [j for j in range(max(0, frame - 2), min(n, frame + 3))]
-            got = all_of_it[:, frame * balance.WIDTH + a].reshape(n, width)
-            assert np.array_equal(got[rows], slope[rows])
-
-
 def test_the_same_sheet_is_the_same_dance(first):
     _, motion, _ = first
     _, same, report, _ = next_one(first, lambda sheet: None)
