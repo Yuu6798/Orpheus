@@ -13,7 +13,7 @@ from ..validate import require
 # 画面の見出しごとの命令。前方一致で、下の EXCLUDED を除く。
 GROUPS = (("動画を作る", ("song", "song-clip", "fx draft", "fx draft-copy", "fx quick", "cue-movie", "overlay", "layer")),
           ("時刻と発音", ("lyrics", "mora-draft", "cue-editor", "lipsync", "mouth-track", "lyric-motion", "gate")),
-          ("fx のカットとタイムライン", ("fx",)), ("ダンス", ("dance",)), ("絵コンテ", ("story", "decompile")),
+          ("fx のカットとタイムライン", ("fx",)), ("ダンス", ("dance",)), ("絵コンテ", ("story", "decompile", "decompile-recast")),
           ("点検と工程", ("inspect", "workflow", "handoff check", "handoff unpack", "sheet")),
           ("音源", ("audio",)), ("書き出しと整理", ("deliver", "export", "song-history", "archive plan", "archive list", "archive verify")))
 # 外へ送る・ほかのプログラムやコードを指定して動かすものは、画面に出さない。CLI で明示したときだけ使う

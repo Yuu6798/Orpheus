@@ -151,7 +151,12 @@ def _frame(folder, data, static, track, shots, source, index, layers, scene_moti
         record["rim_strength"] = round(float(images.rim), 4)
     for layer in layers:
         stats = {}
-        _draw_layer(folder, record, getattr(images, layer), camera, layer, stats, options(data))
+        from .recast import film_options
+
+        opts = film_options(data, static, camera) if layer == "film" else options(data)
+        _draw_layer(folder, record, getattr(images, layer), camera, layer, stats, opts)
+        if "iris" in opts:
+            record["recast"] = opts["iris"].report()
         culling[layer] = stats
     record["culling"] = culling.get("film", culling[layers[0]])
     return record

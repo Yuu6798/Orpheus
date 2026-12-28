@@ -2,6 +2,36 @@
  "schema_version": "orpheus-formats/0.1",
  "formats": [
   {
+   "name": "aether-manifest",
+   "role": "record",
+   "summary": "Aether が描画したコマや深度と、入力・出力のハッシュの記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/decompile/recast.py"
+   ]
+  },
+  {
+   "name": "aether-spec",
+   "role": "input",
+   "summary": "Aether のモデル、カメラ、背景、光学と描画の指定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/decompile/scene.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "audio-compare",
    "role": "report",
    "summary": "2 つの音源の違い（長さ・音量・ずれ）の測定",
@@ -306,7 +336,8 @@
    ],
    "readers": [
     "tools/daedalus/src/daedalus/inbetween/bridge.py",
-    "tools/daedalus/src/daedalus/verify.py"
+    "tools/daedalus/src/daedalus/verify.py",
+    "tools/terpsichore/src/terpsichore/recast.py"
    ]
   },
   {
@@ -353,6 +384,23 @@
     "tools/daedalus/src/daedalus/performance/direct.py"
    ],
    "readers": []
+  },
+  {
+   "name": "daedalus-recast-rig",
+   "role": "data",
+   "summary": "衣装と髪の鎖、人体のカプセルと揺れの係数を保存する再演用の数値モデル",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/recast/rig.py"
+   ],
+   "readers": [
+    "tools/daedalus/src/daedalus/recast/rig.py"
+   ]
   },
   {
    "name": "daedalus-spec",
@@ -4629,6 +4677,23 @@
    "readers": []
   },
   {
+   "name": "orpheus-recast",
+   "role": "data",
+   "summary": "別体格の質量、衣装の判定範囲とカットごとの描画を指定する再演用の設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/decompile/recast.py",
+    "tools/daedalus/src/daedalus/recast/direct.py",
+    "tools/terpsichore/src/terpsichore/recast.py"
+   ]
+  },
+  {
    "name": "orpheus-sealed",
    "role": "record",
    "summary": "暗号化した退避の目録（sealed.json）",
@@ -4690,7 +4755,11 @@
    "writers": [
     "src/mv_pipeline/decompile/ledger.py"
    ],
-   "readers": []
+   "readers": [
+    "src/mv_pipeline/decompile/recast.py",
+    "tools/daedalus/src/daedalus/recast/direct.py",
+    "tools/terpsichore/src/terpsichore/recast.py"
+   ]
   },
   {
    "name": "orpheus-workflow",

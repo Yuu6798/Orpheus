@@ -229,9 +229,10 @@ def _tile(x0, y0, ids, uv, inv, opacity, rgb, z, order, guards, bg, peak, thresh
                     return True  # unresolved sub-ulp coverage
                 frame[y, x, 3] = alpha
             else:
-                r += transmission * bg[0]
-                g += transmission * bg[1]
-                b += transmission * bg[2]
+                pixel = 0 if len(bg) == 1 else y * frame.shape[1] + x
+                r += transmission * bg[pixel, 0]
+                g += transmission * bg[pixel, 1]
+                b += transmission * bg[pixel, 2]
             red, green, blue = _byte(r, margin), _byte(g, margin), _byte(b, margin)
             if min(red, green, blue) < 0:
                 return True
@@ -243,11 +244,15 @@ def _tile(x0, y0, ids, uv, inv, opacity, rgb, z, order, guards, bg, peak, thresh
 
 
 @njit(cache=True, fastmath=False, parallel=True)
-def _draw(nx, first, offsets, ids, uv, inv, opacity, rgb, z, order, guards, bg, peak, tau, near, far, frame, depth):
+def _draw(
+    nx, first, offsets, ids, uv, inv, opacity, rgb, z, order, guards, bg, peak, tau, near, far, frame, depth, defer
+):
     retry = np.zeros(len(offsets) - 1, np.bool_)
     for tile in prange(len(retry)):
         i = first + np.int64(tile)
-        if offsets[tile] != offsets[tile + 1]:
+        if len(defer) and defer[i]:
+            retry[tile] = True
+        elif offsets[tile] != offsets[tile + 1]:
             retry[tile] = _tile(
                 i % nx * TILE,
                 i // nx * TILE,
@@ -270,7 +275,7 @@ def _draw(nx, first, offsets, ids, uv, inv, opacity, rgb, z, order, guards, bg, 
     return retry
 
 
-def draw(uv, cov, inverse, alpha, rgb, z, order, guards, background, tau, near, far, frame, depth):
+def draw(uv, cov, inverse, alpha, rgb, z, order, guards, background, tau, near, far, frame, depth, *, defer=None):
     """Compute disjoint tiles. Yield uncertain ones for exact replacement in the reference loop."""
     params = np.array(
         [[g.start, g.stop, *g.center, g.depth, g.radius_px, g.fade_px, g.fade_m, g.strength] for g in guards],
@@ -278,7 +283,8 @@ def draw(uv, cov, inverse, alpha, rgb, z, order, guards, background, tau, near, 
     ).reshape(-1, 9)
     if order is None:
         order = np.empty(0, np.int64)
-    bg = np.asarray(background, dtype=np.float64)
+    bg = np.asarray(background, dtype=np.float64).reshape(-1, 3)
+    skip = np.empty(0, bool) if defer is None else defer.ravel()
     peak = max(1.0, float(np.max(rgb, initial=0)), -float(np.min(rgb, initial=0)))
     for nx, first, offsets, ids in groups(uv, cov, (frame.shape[1], frame.shape[0])):
         retry = _draw(
@@ -300,6 +306,7 @@ def draw(uv, cov, inverse, alpha, rgb, z, order, guards, background, tau, near, 
             float(far),
             frame,
             depth,
+            skip,
         )
         for tile in np.flatnonzero(retry):
             y, x = divmod(first + int(tile), nx)

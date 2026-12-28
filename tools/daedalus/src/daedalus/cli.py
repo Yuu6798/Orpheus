@@ -27,6 +27,7 @@ def parser():
     command("head", "kit target", "レイヤー分解図を読み、頭の設計書と確認用の絵を作る")
     command("inbetween", "take plan target", "少数の原画と関節・鎖・部品の投影から中割りを作る")
     command("perform", "plan target", "正面、側面、8方向の設定画を3D姿勢と拍表で動かす")
+    command("recast", "take ledger motion profile target", "新しい衣装の動きと接写の塗膜を演出台帳に合わせる")
     m = command("measure", "take target", "設定画と重ね、直す位置を出す")
     m.add_argument("--model3d", type=Path, help="紙・色差・横顔の目印を読む model3d 実行ファイル")
     v = command("verify", "take", "設計コードを実行せずに出力または凍結先を検査")
@@ -59,11 +60,26 @@ def main(argv=None):
     from .inbetween import inbetween
     from .measure import measure
     from .performance.direct import perform
+    from .recast.direct import recast
     from .verify import freeze, replay, verify
 
     commands = {
         fn.__name__: fn
-        for fn in (demo, build, crops, head, inbetween, measure, perform, recipe, verify, replay, freeze, blender)
+        for fn in (
+            demo,
+            build,
+            crops,
+            head,
+            inbetween,
+            measure,
+            perform,
+            recast,
+            recipe,
+            verify,
+            replay,
+            freeze,
+            blender,
+        )
     }
     commands["render"] = blender
     command = opts.pop("command")
