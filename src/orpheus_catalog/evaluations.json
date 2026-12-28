@@ -9875,14 +9875,14 @@
           "label": "歩行の差分面積の平均",
           "unit": "%",
           "stat": "single",
-          "value": 0.07
+          "value": 0.065
         },
         {
           "metric": "walk_max",
           "label": "歩行の差分面積の最大",
           "unit": "%",
           "stat": "single",
-          "value": 0.31
+          "value": 0.266
         },
         {
           "metric": "previous_mean",
@@ -9910,7 +9910,7 @@
           "label": "一回転の差分面積の平均",
           "unit": "%",
           "stat": "single",
-          "value": 0.105
+          "value": 0.097
         },
         {
           "metric": "two_turns_drawings",
@@ -9924,7 +9924,7 @@
           "label": "二回転の差分面積の平均",
           "unit": "%",
           "stat": "single",
-          "value": 0.269
+          "value": 0.107
         },
         {
           "metric": "detailed_drawings",
@@ -9938,7 +9938,7 @@
           "label": "描き込んだ見本の一回転の平均",
           "unit": "%",
           "stat": "single",
-          "value": 0.012
+          "value": 0.011
         },
         {
           "metric": "fixed_turn_drawings",
@@ -9952,7 +9952,7 @@
           "label": "歩行65コマの処理時間",
           "unit": "s",
           "stat": "single",
-          "value": 27.1
+          "value": 28.3
         },
         {
           "metric": "matching_files",
@@ -9962,7 +9962,7 @@
           "value": 69
         }
       ],
-      "headline": "3枚の原画で歩行の差分面積は平均0.07%（従来の経路は9枚で4.32%）。差の大半は途中の姿勢を使う効果で、姿勢を知らなければ4.19%。一回転は6枚。",
+      "headline": "3枚の原画で歩行の差分面積は平均0.065%（従来の経路は9枚で4.317%）。差の大半は途中の姿勢を使う効果で、姿勢を知らなければ4.193%。一回転は6枚。",
       "limitations": [
         "合成人形の正投影だけ。動きの速さがほぼ一定で、固定間隔との枚数の差は小さい。",
         "軽い人形では全コマを3Dで描く方が速い。減るのは原画の枚数。"

@@ -7,8 +7,8 @@ from daedalus.coords import Coords
 from daedalus.demo import demo
 from daedalus.inbetween import inbetween
 from daedalus.inbetween.bridge import sealed
-from daedalus.inbetween.gaps import FAR, checks, choose, request
-from daedalus.inbetween.surface import Camera, Line, Points, compose, drawn, pose, sight, visible
+from daedalus.inbetween.gaps import LIMITS, ask, checks, choose, request
+from daedalus.inbetween.surface import FAR, Camera, Line, Points, compose, drawn, pose, sight, visible
 
 PLAN = dict(
     schema_version="daedalus-inbetween/0.2",
@@ -47,9 +47,11 @@ def cards():
         weights=np.tile([4095, 0, 0, 0], (8, 1)),
     )
 
-    def at(across):
+    def at(across, turn=0):
         bones = np.tile(np.eye(4), (2, 1, 1))
         bones[1, 0, 3] = across
+        c, s = np.cos(np.deg2rad(turn)), np.sin(np.deg2rad(turn))
+        bones[0, :2, :2] = [[c, -s], [s, c]]
         return pose(mesh, ink, bones, CAMERA)
 
     return mesh, at
@@ -89,6 +91,32 @@ def test_turned_away_and_enlarged_faces():
     np.testing.assert_allclose(sight(mesh, points, drawing, 1.0), 1)
     assert np.isinf(sight(mesh, Points(points.faces, points.shares, -points.area), drawing, 1.0)).all()
     np.testing.assert_allclose(sight(mesh, Points(points.faces, points.shares, 16 * points.area), drawing, 1.0), 4)
+
+
+def test_a_steep_view_nearby_gives_way_to_a_square_view_far_off():
+    mesh, at = cards()
+    steep = at(500, 85)
+    wrong = np.where(steep.pixels[..., 3:] > 0, [255, 0, 255, 255], 0).astype(np.uint8)
+    views = {4: drawn(mesh, steep, 1.0, pixels=wrong), 6: drawn(mesh, steep, 1.0, pixels=wrong)}
+    now = at(500)
+    alone = compose(mesh, now, views, 5, 1.0)[1]
+    assert np.isfinite(alone).any() and np.all(alone > FAR)
+    pixels, best, _ = compose(mesh, now, views | {90: drawn(mesh, now, 1.0)}, 5, 1.0)
+    np.testing.assert_allclose(best, 1)
+    assert abs(pixels[12:28, 12:28].astype(int) - now.pixels[12:28, 12:28]).max() < 12
+
+
+def test_a_wanted_frame_is_drawn_even_if_nothing_is_visible():
+    mesh, _ = cards()
+    ink = np.full((4, 4, 3), 90, np.uint8)
+    bones = np.tile(np.eye(4), (3, 2, 1, 1))
+    bones[1, :, 0, 3] = 1000
+    assert ask(mesh, ink, bones, range(3), CAMERA, LIMITS) == [0]
+    assert ask(mesh, ink, bones, range(3), CAMERA, LIMITS, keys=[1]) == [0, 1]
+    bones[:, :, 0, 3] = 1000
+    assert ask(mesh, ink, bones, range(3), CAMERA, LIMITS, keys=[1]) == [1]
+    with pytest.raises(ValueError, match="window"):
+        ask(mesh, ink, bones, range(3), CAMERA, LIMITS)
 
 
 def test_an_outline_stays_on_the_contour():

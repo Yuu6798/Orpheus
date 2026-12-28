@@ -16,6 +16,7 @@ from ..render import render
 from ..rig.skinning import LEVELS, blend
 
 SHOWN = 0.25  # of the four neighbouring pixels
+FAR = 3.0  # enlarged more than this counts as stretched
 
 
 @dataclass(frozen=True)
@@ -200,9 +201,9 @@ def fill(mesh, xy, faces, colour, shown):
 
 
 def compose(mesh, now, drawings, frame, pixel, line=None):
-    """Mix the drawings on both sides by time and by how squarely they show a point, then ask the others.
+    """Mix the drawings on both sides by time and by how squarely they show a point.
 
-    Returns the picture, how far each point was enlarged, and the points. What the line covers is left out.
+    The others are asked for what these two do not show, or show at too steep an angle. Returns the picture, how far each point was enlarged, and the points. What the line covers is left out.
     """
     flat, points = visible(mesh, now)
     before = max((k for k in drawings if k <= frame), default=None)
@@ -214,7 +215,7 @@ def compose(mesh, now, drawings, frame, pixel, line=None):
     best, total, colour = np.full(len(flat), np.inf), np.zeros(len(flat)), np.zeros((len(flat), 3))
     for k in [*near, *sorted(drawings.keys() - near, key=lambda k: (abs(k - frame), k))]:
         drawing = drawings[k]
-        part = np.arange(len(flat)) if k in near else np.flatnonzero(np.isinf(best))
+        part = np.arange(len(flat)) if k in near else np.flatnonzero(best > FAR)
         around, shares, enlarged = neighbours(mesh, points[part], drawing, pixel)
         shown = (shares * drawing.cover.reshape(-1)[around]).sum(0) > SHOWN
         weight = near.get(k, 1.0) * shown / np.maximum(enlarged, 1) ** 2

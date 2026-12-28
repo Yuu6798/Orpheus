@@ -9,11 +9,10 @@ from ..contract import destination, digest, hashes, validate_views, write
 from ..coords import Coords
 from ..look.paint import colour
 from .bridge import sealed
-from .surface import Camera, Line, compose, drawn, pose, sight, visible
+from .surface import FAR, Camera, Line, compose, drawn, pose, sight, visible
 
 PLAN = "daedalus-inbetween/0.2"
 LIMITS = {"unseen": 3.0, "stretched": 25.0, "face": 3.0}  # percent of the visible points
-FAR = 3.0  # enlarged more than this counts as stretched
 SAMPLE = 4000
 OPTIONS = {"schema_version", "first", "last", "view", "size", "origin", "scale", "px_to_m", "floor_row"}
 
@@ -75,7 +74,7 @@ def ask(mesh, paint, matrices, frames, camera, limits, keys=(), face=None, line=
         looks = {k: sight(mesh, points, drawing, small.pixel) for k, drawing in asked.items()}
         on_face = face[mesh["faces"][points.faces, 0]]
         best = np.min([*looks.values(), np.full(len(on_face), np.inf)], axis=0)
-        if len(on_face) and (frame in keys or np.any(checks(best, on_face) > limit)):
+        if frame in keys or (len(on_face) and np.any(checks(best, on_face) > limit)):
             asked[frame] = now
             looks[frame] = sight(mesh, points, now, small.pixel)
         rows.append((points, on_face, looks))
