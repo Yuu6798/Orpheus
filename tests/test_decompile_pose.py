@@ -119,11 +119,33 @@ def test_reject_ambiguous_or_incomplete_data(tmp_path):
     )
     matrix = np.eye(4)
     matrix[:3, :3] = pose_pnp._basis(0, 0, np.deg2rad(-179))
-    cameras = [dict(T=1, matrix=matrix)]
+    matrix[:3, 3] = [0, -2, 0]
+    cameras = [dict(T=1, matrix=matrix, dancer=[0, 0, 0])]
     after = dict(key, frame=1)
     assert marks._mode([key, {**after, "camera": {**key["camera"], "roll_deg": 179}}], cameras) == "closeup_25d"
     assert marks._mode([key, {**after, "head_yaw_deg": 16}], cameras) == "full_3d"
     assert marks._mode([key, {**after, "body_yaw_deg": 28}], cameras) == "full_3d"
+
+
+def test_portrait_follows_camera_translation_but_allows_reframing():
+    angles = dict(yaw_deg=0, pitch_deg=0, roll_deg=0)
+    key = dict(
+        frame=0,
+        camera=angles,
+        head_yaw_deg=0,
+        face_height_ratio=0.62,
+        foreshortening={},
+    )
+    m = np.eye(4)
+    m[:3, :3] = pose_pnp._basis(0, 0, 0)
+    camera = dict(T=1, matrix=m, dancer=[0.2, 0, 1.2])
+    for point in ([0.8, -2, 1.2], [0.2, -2, 1.8], [0.2, 0, 1.2], [0.2, 2, 1.2]):
+        m[:3, 3] = point
+        assert marks._mode([key], [camera]) == "full_3d"
+    m[:3, 3] = [0.2, -2, 1.2]
+    angles["yaw_deg"] = 20
+    m[:3, :3] = pose_pnp._basis(np.deg2rad(20), 0, 0)
+    assert marks._mode([key], [camera]) == "closeup_25d"
 
 
 def test_interior_portrait_view_can_exceed_both_ends():
@@ -131,6 +153,7 @@ def test_interior_portrait_view_can_exceed_both_ends():
     for t, yaw in [(0, 0), (10, 14)]:
         m = np.eye(4)
         m[:3, :3] = pose_pnp._basis(np.deg2rad(yaw - 14.5), 0, 0)
+        m[:3, 3] = 2 * m[:3, 2]
         cam = dict(yaw_deg=yaw - 14.5, pitch_deg=0, roll_deg=0, matrix=m.tolist(), focal_px=180, distance_m=2)
         keys.append(dict(frame=t, camera=cam, head_yaw_deg=yaw, face_height_ratio=0.62, foreshortening={}))
     shot = dict(frame_range=[0, 10], key_anchors=keys, shot_id=1)

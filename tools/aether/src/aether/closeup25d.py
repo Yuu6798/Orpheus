@@ -266,16 +266,22 @@ def _poses(config, static, shots, labels, weights):
     sway = number(config.get("hair_sway_px", 0), "hair_sway_px", lower=-256, upper=256)
     yaw, angle = [_keys(config, k, frames) for k in ("yaw_deg", "pitch_deg")]
     poses = np.tile(np.eye(4), (frames, len(layers), 1, 1))
+    centers = np.empty((frames, 3))
+    rotations = []
+    for i in range(frames):
+        t = i / shots[0].fps
+        centers[i] = center + [0.0, 0.0, breath * pitch * math.sin(math.tau * 0.32 * t)]
+        rotations.append(_rotation(yaw[i], angle[i]))
     for camera in shots:
-        forward = camera.basis[:, 2]
         i = camera.T - 1
-        local = forward @ _rotation(yaw[i], angle[i])
+        # Panning can change the framing without changing which surfaces are visible.
+        x, y, z = (centers[i] - camera.position) @ rotations[i]
         if (
-            local[1] <= 0
-            or max(abs(math.atan2(local[0], local[1])), abs(math.asin(np.clip(local[2], -1, 1))))
-            > math.radians(15) + 1e-8
+            not all(map(math.isfinite, (x, y, z)))
+            or y <= 0
+            or max(abs(math.atan2(x, y)), abs(math.atan2(z, math.hypot(x, y)))) > math.radians(15) + 1e-8
         ):
-            raise ValueError("closeup25d view exceeds 15 degrees relative to the artwork")
+            raise ValueError(f"closeup25d view exceeds 15 degrees relative to the artwork at T={camera.T}")
     for index, layer in enumerate(layers):
         a, b = static["part_index"][index : index + 2]
         uv = static["uv_px"][a:b]
@@ -292,12 +298,9 @@ def _poses(config, static, shots, labels, weights):
             t = i / shots[0].fps
             controls = dict(zip(labels, weights[i], strict=True))
             linear, shift = _layer(layer, height, controls, t, sway, index)
-            movement = np.array([0.0, 0.0, breath * pitch * math.sin(math.tau * 0.32 * t)])
-            rotation = _rotation(yaw[i], angle[i])
+            rotation = rotations[i]
             poses[i, index, :3, :3] = rotation @ linear
-            poses[i, index, :3, 3] = (
-                center + movement + rotation @ (origin - linear @ origin + shift * pitch - center)
-            )
+            poses[i, index, :3, 3] = centers[i] + rotation @ (origin - linear @ origin + shift * pitch - center)
     return poses
 
 

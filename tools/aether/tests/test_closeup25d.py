@@ -136,6 +136,47 @@ def test_motion_lens_fields_single_pass_reuse_and_replay(panels, tmp_path):
     assert not (tmp_path / "bad").exists()
 
 
+@pytest.mark.parametrize(
+    ("position", "breath"),
+    [
+        ([0.04, -0.12, 0], 0),  # lateral translation, no pan
+        ([0, -0.12, 0.04], 0),
+        ([0, -0.12, -0.025], 128),  # the center rises out of range at T=2
+        ([0, 0, 0], 0),
+        ([0, 0.12, 0], 0),
+    ],
+)
+def test_artwork_view_rejects_off_axis_or_invalid_rays(panels, position, breath):
+    data = contract.read(panels)
+    data["closeup25d"].update(yaw_deg=0, breath_px=breath)
+    contract.write(panels, data)
+    path = panels.parent / "cam.json"
+    cameras = contract.read(path)
+    for row, value in zip(cameras["frames"][1]["matrix"][:3], position, strict=True):
+        row[3] = value
+    contract.write(path, cameras)
+    with pytest.raises(ValueError, match="15"):
+        inputs(contract.Design.load(panels, "render"))
+
+
+def test_reframing_and_turning_the_artwork_use_its_local_view(panels):
+    data = contract.read(panels)
+    data["closeup25d"].update(yaw_deg=[0, 10, -10], breath_px=0)
+    contract.write(panels, data)
+    path = panels.parent / "cam.json"
+    cameras = contract.read(path)
+    m = np.array(cameras["frames"][0]["matrix"])
+    # A 20 degree pan reframes a subject still seen from straight ahead.
+    c, s = np.cos(np.deg2rad(20)), np.sin(np.deg2rad(20))
+    m[:3, :3] = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ m[:3, :3]
+    cameras["frames"][0]["matrix"] = m.tolist()
+    # Offsets of ±22.62 degrees are inside the limit after the artwork turns.
+    cameras["frames"][1]["matrix"][0][3] = 0.05
+    cameras["frames"][2]["matrix"][0][3] = -0.05
+    contract.write(path, cameras)
+    inputs(contract.Design.load(panels, "render"))
+
+
 def test_eye_guard_includes_outside_defocus_and_preserves_depth(panels):
     design = contract.Design.load(panels, "render")
     static, track, shots = inputs(design)
