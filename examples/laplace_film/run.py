@@ -142,7 +142,7 @@ def film(out, bpm=120.0, sheet=None, song=None, offset=0.0, size=(540, 960), fra
         sound = {"audio": {"path": copy.name, "offset_s": offset}}
     words = dict(schema_version="dance-finish/0.1", frames="film/frames.json", output={"crf": 16}, **sound)
     finish = step.start("finish.json", sound, lambda to: write(to, words))
-    pictures = step("film", scene, lambda to: call("aether", "laplace", place, to, "--proof", proof))
+    pictures = step("film", scene, lambda to: call("aether", "laplace", place, to, "--proof", proof), proof=proof)
     said = call("mv", "dance", "finish", finish, "--out", out / "video", cwd=pictures)
     summary = json.loads((pictures / "laplace.json").read_text("utf-8"))["summary"]
     return dict(film=json.loads(said), light=summary, accepted=False)

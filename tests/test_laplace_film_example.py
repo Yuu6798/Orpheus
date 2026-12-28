@@ -134,6 +134,14 @@ def test_some_frames_are_looked_at_before_the_film(film, tools, tmp_path):
     assert tools.calls == ["laplace", "finish"]
 
 
+def test_another_number_of_proofs_is_measured_anew(film, tools, tmp_path):
+    film(tmp_path)
+    film(tmp_path, proof=24)
+    assert tools.calls == ["laplace", "finish"] and tools.argv[0][3:] == ["--proof", "24"]
+    film(tmp_path, proof=24)
+    assert tools.calls == ["finish"]
+
+
 def test_another_sheet_and_a_song(film, tools, tmp_path):
     out, sheet, song = tmp_path / "out", tmp_path / "sheet.json", tmp_path / "Song.WAV"
     sheet.write_text("{}", encoding="utf-8")
