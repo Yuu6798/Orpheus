@@ -10393,6 +10393,52 @@
         "局所補正、描画、動画の合成を含む全工程の短縮率"
       ],
       "source": "docs/evaluations.md の「先読みの比較を途中で切り上げたときの一致と計算量」"
+    },
+    {
+      "id": "eval.daedalus.local_clearance.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "体と靴底の動きを固定し、姿勢ごとに裾・袖・髪・瞳を別々に検査すると、他部位の違反を悪化させずにどこまで直せるか。",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "5秒150コマの旋回を含む1カットで、通常の先読み後と局所補正後を比較した。撮影条件と原画の位置を固定し、身体126本と揺れ物373本のうち揺れ物だけを動かした。",
+      "results": [
+        {"metric": "frames", "label": "対象コマ", "unit": "frames", "stat": "single", "value": 150},
+        {"metric": "signals", "label": "独立の検査項目", "unit": "checks", "stat": "single", "value": 383},
+        {"metric": "changed_frames", "label": "補正で姿勢の変わったコマ", "unit": "frames", "stat": "single", "value": 145},
+        {"metric": "iris_occlusion", "label": "カメラ側を向き瞳に重なりのあるコマ", "unit": "frames", "stat": "single", "with": 0, "without": 59, "ratio": 0},
+        {"metric": "iris_observable", "label": "カメラ側を向いたコマで測れた瞳の格子点", "unit": "samples", "stat": "single", "value": 571696},
+        {"metric": "iris_samples", "label": "同じコマで瞳に重なる点の延べ数", "unit": "samples", "stat": "single", "with": 0, "without": 9299, "ratio": 0},
+        {"metric": "beat_occlusion", "label": "最後の指定位置で左右の瞳に重なる点", "unit": "samples", "stat": "single", "with": 0, "without": 197, "ratio": 0},
+        {"metric": "hem_points", "label": "旋回中の裾の追加貫入が許容を超えた点", "unit": "samples", "stat": "single", "with": 0, "without": 132, "ratio": 0},
+        {"metric": "hem_leg_depth", "label": "裾と脚の追加貫入の最大", "unit": "mm", "stat": "single", "with": 0, "without": 19.240085, "ratio": 0},
+        {"metric": "longhair_trunk_obi_depth", "label": "長髪と胴・帯の追加貫入の最大", "unit": "mm", "stat": "single", "with": 23.333066, "without": 38.04381, "ratio": 0.613321},
+        {"metric": "sleeve_arm_depth", "label": "袖と腕の追加貫入の最大", "unit": "mm", "stat": "single", "with": 23.658945, "without": 24.171907, "ratio": 0.978779},
+        {"metric": "sleeve_torso_depth", "label": "袖と胴・帯の追加貫入の最大", "unit": "mm", "stat": "single", "with": 42.639488, "without": 42.865283, "ratio": 0.994732},
+        {"metric": "hem_leg_frames", "label": "裾と脚の許容超過コマ", "unit": "frames", "stat": "single", "with": 0, "without": 1, "ratio": 0},
+        {"metric": "longhair_trunk_obi_frames", "label": "長髪と胴・帯の許容超過コマ", "unit": "frames", "stat": "single", "with": 119, "without": 120, "ratio": 0.991667},
+        {"metric": "sleeve_arm_frames", "label": "袖と腕の許容超過コマ", "unit": "frames", "stat": "single", "with": 139, "without": 139, "ratio": 1},
+        {"metric": "sleeve_torso_frames", "label": "袖と胴・帯の許容超過コマ", "unit": "frames", "stat": "single", "with": 150, "without": 150, "ratio": 1},
+        {"metric": "new_seam_errors", "label": "縫い目の新規超過と既存超過の悪化", "unit": "edges", "stat": "single", "value": 0},
+        {"metric": "new_bend_errors", "label": "関節の新規超過と既存超過の悪化", "unit": "joints", "stat": "single", "value": 0},
+        {"metric": "depth_error", "label": "別計算での最大深度差", "unit": "mm", "stat": "single", "value": 3.552713678800501e-15},
+        {"metric": "peak_tip_offset", "label": "補正による最大変位", "unit": "mm", "stat": "single", "value": 82.711968},
+        {"metric": "solver_s", "label": "検査と補正の実時間", "unit": "s", "stat": "single", "value": 881.811}
+      ],
+      "headline": "裾の追加貫入が許容を超えた132点は0点になり、カメラ側を向く148コマで瞳に重なりがあるコマは59から0に減った。袖と長髪には貫入が残った。",
+      "limitations": [
+        "試験カットの形状に合わせて事前に候補を絞り込んだ。同じカットでの調整結果である。",
+        "開いたメッシュには三方向のうち二方向で内外を判定する規則を用いた。頂点と重心の間の交差は見逃し得る。",
+        "カメラ側を向く判定には頭部の向きを使った。瞳の測定に光の透過やレンズ効果は含めていない。"
+      ],
+      "not_measured": [
+        "コマの間の貫通や指定していない部品の組み合わせ",
+        "別のキャラクターに同じ補正を適用した場合の成績",
+        "見た目の自然さや作品としての採否"
+      ],
+      "source": "docs/evaluations.md の「旋回中の衣装と左右の瞳の局所検査」"
     }
   ]
 }
