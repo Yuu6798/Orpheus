@@ -128,9 +128,10 @@ def test_reject_ambiguous_or_incomplete_data(tmp_path):
 
 
 def test_portrait_follows_camera_translation_but_allows_reframing():
+    angles = dict(yaw_deg=0, pitch_deg=0, roll_deg=0)
     key = dict(
         frame=0,
-        camera=dict(yaw_deg=0, pitch_deg=0, roll_deg=0),
+        camera=angles,
         head_yaw_deg=0,
         face_height_ratio=0.62,
         foreshortening={},
@@ -142,7 +143,7 @@ def test_portrait_follows_camera_translation_but_allows_reframing():
         m[:3, 3] = point
         assert marks._mode([key], [camera]) == "full_3d"
     m[:3, 3] = [0.2, -2, 1.2]
-    key["camera"]["yaw_deg"] = 20
+    angles["yaw_deg"] = 20
     m[:3, :3] = pose_pnp._basis(np.deg2rad(20), 0, 0)
     assert marks._mode([key], [camera]) == "closeup_25d"
 
