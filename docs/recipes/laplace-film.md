@@ -17,6 +17,7 @@ uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --fra
 
 `projects/laplace-film/video/<run_id>/dance.mp4` ができます。毛糸の髪の人形が、夜の花畑の水の上で踊り始める 2 秒です。
 `--frames 120` を外してもう一度実行すると、見本の譜面の全部（18.2 拍、約 9 秒）を描きます。
+6 コア 12 スレッドの PC で、ほかの重い作業と同時に動かしたときは、動きと人形ができるまでに約 13 分、全部の 546 コマを描くのに 13〜21 分掛かりました。
 
 | 順番 | 道具 | 作る物 |
 | --- | --- | --- |
@@ -76,6 +77,7 @@ uv run --no-sync python examples/laplace_film/run.py projects/my-film --look 1 2
 ## できないこと
 
 - 目と口は、絵を描き替える表情を読みません。形で動く表情だけです。
+- レースやまつ毛を絵の透明で切り抜いた人物は描けません。始める前に止まります。
 - 景色は夜の水辺の 1 種類です。色・月・花・風は変えられます。
 - 1 本のカットだけを作ります。カットを分けるときは、`shot.json` に別の `shot_id` を付けて別々に描き、[mv deliver join](../deliver.md) でつなぎます。
 - 人物は 1 人です。
