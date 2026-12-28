@@ -19,6 +19,7 @@ from .cli_commands.audio import _audio_parser, audio_command
 from .cli_commands.cue_editor import _cue_editor_parser, cue_editor_command
 from .cli_commands.cue_movie import _cue_movie_parser, cue_movie_command
 from .cli_commands.dance import _dance_parser, dance_command
+from .cli_commands.decompile import _decompile_parser, decompile_command
 from .cli_commands.deliver import _deliver_parser, deliver_command
 from .cli_commands.export import _export_parser, export_command
 from .cli_commands.formats import _formats_parser, formats_command
@@ -125,6 +126,7 @@ def parser(*, response_json=False, expand_story=True):
     _gate_parser(commands)
     _handoff_parser(commands)
     _inspect_parser(commands)
+    _decompile_parser(commands)
     _workflow_parser(commands)
     _formats_parser(commands)
     _export_parser(commands)
@@ -196,6 +198,7 @@ def _run(function, args):
 # まとまりごとの組み立て（_X_parser）と処理（X_command）は mv_pipeline/cli_commands/ にある（上で読み、ここから出し直す）。
 
 GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command, "handoff": handoff_command,
+                  "decompile": decompile_command,
                   "lyric-motion": lyric_motion_command,
                   "lyrics": lyrics_command,
                   "lipsync": lipsync_command,

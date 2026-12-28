@@ -1,0 +1,20 @@
+# 動画を演出台帳にする
+
+`mv decompile` は自作映像や利用許諾のある短い動画から、カットとキメの候補、背景の色と構図を抜き出す実験機能です。入力の映像や音声は台帳に含めません。動画の作者や利用条件を確認してから使ってください。無許諾の第三者作品の転用はできません。
+
+```sh
+uv sync --locked --extra fx
+uv run --no-sync mv decompile own.mp4 --category self_rendered --creator-signature "作成者の署名" --out projects/ledger
+```
+
+- `--category` は自作の映像 `self_rendered`、自作の生成絵コンテ `self_ai_storyboard`、利用許諾を得た資料 `licensed_reference` のいずれかです。署名は作成者の自己申告です。電子署名や許諾の真偽を機械的に証明する機能はありません。
+- `--starts 0 30 72` のように先頭のコマ番号を昇順に渡せます。境界には 0 始まり、両端を含む区間を使います。指定した場合は `segmentation.origin` が `supplied` になります。自動検出した列は別に `detected_starts` へ残ります。
+- `--beats beats.json` に昇順の秒数の配列、または `{"times_s":[0.3,0.8]}` を渡せます。省略した場合は音声の立ち上がりを拍の候補にします。無音でも動きの折り返しを探します。
+
+新しい出力先に `video_ledger.json`（`orpheus-video-ledger/0.1`）と `key_anchors.npz` を作ります。入力の SHA-256、権利区分、署名、fps、コマ数、解像度を `source_provenance` に記録します。NPZ にはショット番号、コマ番号、ポーズ ID、画面幅と高さで正規化した中心部のフローが入ります。`full_3d` の `unmeasured` は未計測の仮置きです。採否は人が決め、`accepted` は常に `false` です。
+
+## 抽出と確認
+
+一定 fps の動画を表示順に復号し、16×16 の色相・彩度ヒストグラムの非相関度と輝度の平均絶対差を 6 対 4 で比較します。前後の構造と色が戻る 1〜2 コマの変化は `impact_flash` に分け、外周の色の入れ替わりから徐々に切り替わる背景も探します。背景の指定は `graphic_split`、`chiaroscuro_rim`、`volumetric_bokeh` のいずれかです。線の角度や網点の周期を測れない場合は `null` にします。
+
+各区間から、両端を 1 コマ内側へ寄せた位置と、拍に近く動きが弱まった位置を優先して 1〜3 枚を選びます。選んだ位置を `mv sheet` や元映像で確認してください。背景にかぶさった人物や大きな動き、明滅をカットと誤認することがあります。検出結果を確認してから始点を指定し直せます。可変 fps の映像は先に一定 fps に変換してください。解析用の縮小画像の合計は 768 MiB までです。

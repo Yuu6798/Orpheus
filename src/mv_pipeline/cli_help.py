@@ -15,6 +15,7 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   song-clip           直した歌詞時刻で、曲の一部だけを短く試写する
   archive             作業データの整理・Google Drive 退避・復元
   story               世界観と素材を管理し、曲から絵コンテを作る
+  decompile           自作・許諾動画のカット、キメと背景を演出台帳にする
 
 画面で作業する
   workbench           編集・試写・ほかの命令をまとめた手元用の画面を開く
@@ -84,6 +85,7 @@ Make a preview
   song-clip           render a short part again with corrected lyric times
   archive             clean up, archive and restore working files
   story               manage a world and its assets, and plan a storyboard
+  decompile           extract cues from original or licensed footage
 
 Work on one page
   workbench           open a local page for editing, previews and other commands

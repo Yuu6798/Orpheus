@@ -4616,6 +4616,21 @@
    "readers": []
   },
   {
+   "name": "orpheus-video-ledger",
+   "role": "data",
+   "summary": "映像のキメ・カット境界・背景と利用区分を記録した演出台帳",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/decompile/ledger.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "orpheus-workflow",
    "role": "input",
    "summary": "制作の用途・材料・省いた工程の計画",

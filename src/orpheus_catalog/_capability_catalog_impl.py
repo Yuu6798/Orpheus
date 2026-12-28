@@ -97,6 +97,8 @@ MV_OVERRIDES = {
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす",
                               "動く顔に口を追従", "口の位置", "mouth track", "口の絵を差し替える", "口のスプライト"]},
+    "decompile": {"domain": "video", "maturity": "experimental", "docs": "docs/decompile.md",
+                  "aliases": ["動画の逆コンパイル", "動画から演出台帳", "キメ抽出", "video ledger", "ラプラス"]},
     "mouth-track": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                     "aliases": ["口の位置を追う", "口の追跡", "動画の口の座標", "口の印を追う", "mouth tracking"]},
     "rebase-storyboard": {"domain": "2d", "maturity": "experimental", "docs": "docs/runbook.md",
@@ -628,6 +630,8 @@ def _walk_parser(parser: argparse.ArgumentParser, path: tuple[str, ...] = (), he
 
 def _mv_extras(path: tuple[str, ...]) -> list[str]:
     top = path[0]
+    if top == "decompile":
+        return ["fx"]
     if path == ("story", "compile"):
         return ["fx"]
     if path == ("story", "prepare"):
