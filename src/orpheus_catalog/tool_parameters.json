@@ -11,6 +11,13 @@
     {"name": "ref", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "REF", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
+  "aether.laplace": [
+    {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "against", "options": ["--against"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "REF", "action": "_StoreAction"},
+    {"name": "proof", "options": ["--proof"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 0, "metavar": null, "action": "_StoreAction"},
+    {"name": "frames", "options": ["--frames"], "required": false, "nargs": "+", "type": "int", "choices": null, "default": null, "metavar": "T", "action": "_StoreAction"}
+  ],
   "aether.preview": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},

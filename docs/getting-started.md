@@ -29,6 +29,7 @@ Windows 制作体験版の初回起動にはインターネット接続と、uv 
 | カット表と歌詞の時刻が決まっている | [下書きの作り方](recipes/lyric-mv-draft.md) → `--sheet-only` で配置を確認 → 音付きで試写 |
 | 場面や演出を自分で組みたい | [歌詞付き MV の通し例](recipes/lyric-mv.md) → [工程の計画と確認](workflow.md) |
 | 歌詞の遅れや顔との重なりを調べたい | [書き出し前の検査](gate.md) → [動画の検品](inspect.md) |
+| 3D の踊りを、素材なしの計算だけで動画にしたい | [譜面から、計算だけで動画を描く](recipes/laplace-film.md) → 譜面・カメラ・景色を書き換えて、もう一度実行 |
 | 3D の操作を探したい | [追加の準備](setup.md) → `uv run --no-sync model3d ops render --brief` → 必要な操作だけ [詳しく読む](capabilities.md) |
 
 ## 編集した JSON の使い道

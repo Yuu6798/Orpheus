@@ -108,8 +108,12 @@ class Sheet:
         m, d = transform(self.pose.head, target.head)
         base = self.xy @ m + d
         proposal = moved + correction / self.denom
-        if self.residual is not None:
-            proposal += fraction * self.residual
+        if self.residual is not None and fraction:
+            # align() compared both pictures on this sheet's source grid. Push its
+            # pixel offsets through the local map, including body and strand motion.
+            dy, dx = np.gradient(proposal.reshape(*self.shape, 2), STEP, axis=(0, 1))
+            flow = self.residual.reshape(*self.shape, 2)
+            proposal += fraction * (flow[..., :1] * dx + flow[..., 1:] * dy).reshape(-1, 2)
         # Constrain late optical and strand corrections relative to the face similarity.
         # The similarity itself may freely rotate, translate and zoom.
         inv = m.T / np.sum(m[0] ** 2)
