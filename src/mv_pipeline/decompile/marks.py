@@ -59,7 +59,37 @@ def _performance(mark):
     return data
 
 
-def _mode(keys):
+def _portrait_view(keys, cameras):
+    """A linear facial turn and a smooth camera slerp can peak *between* two valid poses."""
+    times = [k["frame"] for k in keys]
+    frames = [cam["T"] - 1 for cam in cameras]
+
+    def angle(name):
+        return np.interp(frames, times, [k.get(name, 0) for k in keys])
+
+    # Match the separate renderer's convention. Camera -Z in world space,
+    # transformed into the local coordinates of the yawed and pitched drawing.
+    total = angle("head_yaw_deg") + angle("body_yaw_deg")
+    if np.any(np.abs(total) > 15):
+        return False
+    yaw = np.deg2rad(total)
+    pitch = np.deg2rad(angle("head_pitch_deg"))
+    x, y, z = -np.array([cam["matrix"] for cam in cameras])[:, :3, 2].T
+    right = np.cos(yaw) * x + np.sin(yaw) * y
+    flat = -np.sin(yaw) * x + np.cos(yaw) * y
+    front = np.cos(pitch) * flat + np.sin(pitch) * z
+    up = -np.sin(pitch) * flat + np.cos(pitch) * z
+    limit = np.deg2rad(15) + 1e-8
+    return bool(
+        np.all(
+            (front > 0)
+            & (np.abs(np.arctan2(right, front)) <= limit)
+            & (np.abs(np.arcsin(np.clip(up, -1, 1))) <= limit)
+        )
+    )
+
+
+def _mode(keys, cameras):
     if any(k["foreshortening"] for k in keys):
         return "foreshortened_3d"
     close = all(
@@ -70,7 +100,11 @@ def _mode(keys):
     )
     angles = [[k["camera"][a] for k in keys] for a in ("yaw_deg", "pitch_deg", "roll_deg")]
     angles.append([k.get("body_yaw_deg", 0) for k in keys])
-    if close and all(np.ptp(np.unwrap(row, period=360)) <= 15 + 1e-7 for row in angles):
+    if (
+        close
+        and all(np.ptp(np.unwrap(row, period=360)) <= 15 + 1e-7 for row in angles)
+        and _portrait_view(keys, cameras)
+    ):
         return "closeup_25d"
     return "full_3d"
 
@@ -128,8 +162,9 @@ def fit(root, record, marks):
             poses.append(pose)
             confidence.append(weights)
         shot["mode_basis"] = "reviewed_landmarks"
-        shot["render_mode"] = _mode(shot["key_anchors"])
-        frames.extend(_cameras(shot, poses[-len(group) :], head, res))
+        track = list(_cameras(shot, poses[-len(group) :], head, res))
+        shot["render_mode"] = _mode(shot["key_anchors"], track)
+        frames.extend(track)
     cameras = root / "cameras.json"
     payload = {
         "schema_version": "model3d-cameras/0.1",

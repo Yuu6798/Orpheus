@@ -53,6 +53,7 @@ def test_area_is_not_a_length_or_a_camera_constraint():
 
 
 def test_two_modes_one_portable_camera_track(tmp_path):
+    pytest.importorskip("cv2")
     image, mark = boot()
     movie = tmp_path / "check.mp4"
     encode.write_video(movie, iter([image] * 12), (320, 180), 24, 0.5, 12)
@@ -111,10 +112,83 @@ def test_reject_ambiguous_or_incomplete_data(tmp_path):
             marks.load(path, source, [(0, 3), (4, 7)])
     key: dict = dict(
         foreshortening={},
+        frame=0,
         face_height_ratio=0.46,
         head_yaw_deg=12,
-        camera=dict(yaw_deg=-179, pitch_deg=0, roll_deg=0),
+        camera=dict(yaw_deg=0, pitch_deg=0, roll_deg=-179),
     )
-    assert marks._mode([key, {**key, "camera": {**key["camera"], "yaw_deg": 179}}]) == "closeup_25d"
-    assert marks._mode([key, {**key, "head_yaw_deg": 16}]) == "full_3d"
-    assert marks._mode([key, {**key, "body_yaw_deg": 28}]) == "full_3d"
+    matrix = np.eye(4)
+    matrix[:3, :3] = pose_pnp._basis(0, 0, np.deg2rad(-179))
+    cameras = [dict(T=1, matrix=matrix)]
+    after = dict(key, frame=1)
+    assert marks._mode([key, {**after, "camera": {**key["camera"], "roll_deg": 179}}], cameras) == "closeup_25d"
+    assert marks._mode([key, {**after, "head_yaw_deg": 16}], cameras) == "full_3d"
+    assert marks._mode([key, {**after, "body_yaw_deg": 28}], cameras) == "full_3d"
+
+
+def test_interior_portrait_view_can_exceed_both_ends():
+    keys = []
+    for t, yaw in [(0, 0), (10, 14)]:
+        m = np.eye(4)
+        m[:3, :3] = pose_pnp._basis(np.deg2rad(yaw - 14.5), 0, 0)
+        cam = dict(yaw_deg=yaw - 14.5, pitch_deg=0, roll_deg=0, matrix=m.tolist(), focal_px=180, distance_m=2)
+        keys.append(dict(frame=t, camera=cam, head_yaw_deg=yaw, face_height_ratio=0.62, foreshortening={}))
+    shot = dict(frame_range=[0, 10], key_anchors=keys, shot_id=1)
+    frames = list(marks._cameras(shot, np.zeros((2, 1, 3)), 0, [320, 180]))
+    assert marks._mode(keys, [frames[0], frames[-1]]) == "closeup_25d"
+    assert marks._mode(keys, frames) == "full_3d"
+
+
+def test_body_yaw_is_applied_once_and_the_camera_stays_in_world_space():
+    rest = pose_pnp.template(1.65)
+    yaw = 42.0
+    s, c = np.sin(np.deg2rad(yaw)), np.cos(np.deg2rad(yaw))
+    turn = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    names = ("Head", "Hips", "Chest", "Thigh.R", "Thigh.L", "UpperArm.R", "UpperArm.L", "Shin.R", "Foot.R")
+    pixels = {}
+    for name in names:
+        x, y, z = turn @ rest[name]
+        pixels[name] = [160 + 200 * x / (2 + y), 90 + 200 * (0.85 - z) / (2 + y)]
+    row = dict(joints_px=pixels, focal_px=200, yaw_deg=0, body_yaw_deg=yaw)
+    fit, local, _ = pose_pnp.solve_anchored_pose(row, [320, 180])
+    observed, _ = pose_pnp.project(local @ turn.T, fit["camera"])
+    seen = np.array([observed[list(rest).index(n)] for n in names])
+    np.testing.assert_allclose(seen, list(pixels.values()), atol=1e-5)
+    np.testing.assert_allclose(np.array(fit["camera"]["matrix"])[:3, 3], [0, -2, 0.85], atol=1e-5)
+    assert abs(fit["camera"]["yaw_deg"]) < 1e-5
+    assert np.max(abs(local - np.array(list(rest.values())))) < 1e-5
+
+
+def test_portrait_stays_within_its_view_for_every_exposure(tmp_path):
+    _, mark = boot()
+
+    def mode(theta, body=0, head=0, pitch=0):
+        row = dict(
+            mark,
+            frame=1,
+            area_px2={},
+            face_height_ratio=0.65,
+            body_yaw_deg=body,
+            head_yaw_deg=head,
+            head_pitch_deg=pitch,
+        )
+        # Independently synthesize the relative perspective of a rigid turn.
+        angle = np.deg2rad(body - theta)
+        mark2 = {}
+        for n, p in pose_pnp.template(1.65).items():
+            if n in mark["joints_px"]:
+                x, y, z = p
+                u = x * np.cos(angle) - y * np.sin(angle)
+                v = x * np.sin(angle) + y * np.cos(angle)
+                mark2[n] = [160 + 200 * u / (2 + v), 90 + 200 * (0.85 - z) / (2 + v)]
+        row.update(joints_px=mark2, yaw_deg=theta)
+        shot = dict(frame_range=[0, 4], shot_id=1, key_anchors=[dict(frame=1)])
+        record = dict(source_provenance=dict(resolution=[320, 180], fps=24), shots=[shot])
+        marks.fit(tmp_path, record, ({"height_m": 1.65}, [[row]]))
+        return shot["render_mode"]
+
+    assert mode(0, body=9, head=3) == "closeup_25d"
+    assert mode(0, body=8, head=9) == "full_3d"
+    assert mode(-10, head=8) == "full_3d"
+    assert mode(174) == "full_3d"
+    assert mode(0, pitch=16) == "full_3d"
