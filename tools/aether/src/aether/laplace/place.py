@@ -195,9 +195,9 @@ def around(sky, way, fill, glow, bed):
     return np.array(out)
 
 
-def build(figure, views, frames, given, lamps, *, first, last):
+def build(figure, views, frames, given, lamps, *, starts, last):
     """The place, the light from all sides, and the numbers of a moment (see paint). views and frames: some cameras
-    of the film and their frames. first, last: what is shown, in frames."""
+    of the film and their frames. starts: the first frame of every shot. last: the end of what is shown."""
     body, seed = figure.body, given["seed"]
     plants, petals, sparks = given["flowers"], given["petals"], given["sparks"]
     kinds, shares = plants["kinds"], plants["shares"]
@@ -258,7 +258,7 @@ def build(figure, views, frames, given, lamps, *, first, last):
         falling if petals["count"] else [],
         lights if sparks["count"] else [],
         gusts,
-        film.touches(figure, first - round(3.3 * figure.fps), last + 1),
+        film.touches(figure, starts[0] - round(3.3 * figure.fps), last + 1, starts[1:]),
         front=tuple(front * 0.66),
         through=tuple(behind * 0.2),
         haze=pond["haze"],

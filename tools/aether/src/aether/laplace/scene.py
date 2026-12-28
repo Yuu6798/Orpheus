@@ -108,7 +108,7 @@ class Scene:
     """view: frame (any number) -> View. moment: frame -> Moment, asked again right before a frame is painted, so it
     may also change the pictures of the figure. samples: how often the figure is painted per frame at least, and up to
     four times as often where it moves fast. shutter: how much of the time from one frame to the next the picture is
-    exposed. line: (view, distance, height) -> how wide lines are. soft: how soft things are that are nearer or
+    exposed. line: (view, distance, height) -> how wide lines are, 0 for none. soft: how soft things are that are nearer or
     farther than the figure. The other options are those of Between."""
 
     def __init__(self, sitter, place, size, view, moment, samples=8, shutter=0.5, line=None, soft=1.0, **options):
@@ -234,7 +234,8 @@ class Scene:
             film.draw(s, one, cam, share, light, look.now, 0, width, brows=brows)
             layer = self.layers[min(int(share * len(self.layers)), len(self.layers) - 1)]
             _lay(one.seen, one.Z, one.one, cam, layer.cam, layer.Z, layer.deep, layer.one, self.shown)
-            film.ink(s, one, cam, light, look.now, 0)
+            if width:
+                film.ink(s, one, cam, light, look.now, 0)
             self._flowers(cam, second, blur, one.Z, one.one, i, self._among)
             for g in p.petals:
                 g.paint(cam, second, p.gusts, p.sky.way, *p.fall, blur, one.Z, one.one)

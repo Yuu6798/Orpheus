@@ -319,16 +319,20 @@ def ink(sitter, screen, cam, light_at, now, plain):
     )
 
 
-def touches(figure, first, last, ground=0.0, near=0.012):
+def touches(figure, first, last, cuts=(), ground=0.0, near=0.012):
     """When and where the lowest points come down on the ground: rows of (second, x, y, strength). A foot that slides
-    touches again and again. Read from the shape itself, so it needs no names of bones."""
+    touches again and again. Read from the shape itself, so it needs no names of bones. cuts: frames in which the
+    figure may suddenly be somewhere else, so that nothing comes down there."""
     low = np.nonzero(figure.rest[:, 2] < figure.rest[:, 2].min() + 0.03 * figure.body)[0]
     low = low[:: max(len(low) // 1500, 1)]
     p = np.concatenate([figure.rest[low], np.ones((len(low), 1))], 1)
-    middle = np.median(p[:, 0])
-    feet = [foot for foot in (p[:, 0] < middle, p[:, 0] >= middle) if foot.any()]
+    across = np.sort(p[:, 0])
+    left = p[:, 0] <= across[np.diff(across, append=across[-1]).argmax()]  # the widest gap lies between the feet
+    feet = [foot for foot in (left, ~left) if foot.any()]
     rows, was = [], {}
     for k in range(max(first, 0), min(last, len(figure.bones))):
+        if k in cuts:
+            was.clear()
         m = np.asarray(figure.bones[k])[figure.joints[low]]
         at = np.einsum("nk,nkij,nj->ni", figure.weights[low], m, p)
         for i, foot in enumerate(feet):
@@ -352,16 +356,16 @@ def touches(figure, first, last, ground=0.0, near=0.012):
 
 
 @njit(parallel=True, cache=True)
-def _develop(c, halo, seed, corner, warm, out):
+def _develop(c, halo, n, seed, corner, warm, out):
     H, W = c.shape[:2]
     h, w = halo.shape[:2]
     for y in prange(H):
-        gy = min(max((y + 0.5) * h / H - 0.5, 0.0), h - 1.001)
+        gy = min(max((y + 0.5) / n - 0.5, 0.0), h - 1.001)
         j = int(gy)
         fy = gy - j
         vy = ((y + 0.5) / H * 2 - 1) ** 2 * 0.75
         for x in range(W):
-            gx = min(max((x + 0.5) * w / W - 0.5, 0.0), w - 1.001)
+            gx = min(max((x + 0.5) / n - 0.5, 0.0), w - 1.001)
             i = int(gx)
             fx = gx - i
             dim = 1 - corner * min(vy + ((x + 0.5) / W * 2 - 1) ** 2 * 0.35, 1.0) ** 1.5
@@ -381,7 +385,8 @@ def develop(light_sum, seed=0, glow=(0.10, 0.08, 0.06), above=0.75, corner=0.22,
     c = np.ascontiguousarray(light_sum, np.float32)
     H, W = c.shape[:2]
     n = 4 if min(H, W) >= 64 else 1
-    small = np.maximum(c[: H // n * n, : W // n * n].reshape(H // n, n, W // n, n, 3).mean((1, 3)), 0)
+    full = np.pad(c, ((0, -H % n), (0, -W % n), (0, 0)), "edge") if H % n or W % n else c
+    small = np.maximum(full.reshape(-(-H // n), n, -(-W // n), n, 3).mean((1, 3)), 0)
     peak = small.max(-1, keepdims=True)
     small = small * np.clip((peak - above * 0.5) / (above * 0.5), 0, 1)
     halo = np.zeros_like(small)
@@ -389,5 +394,5 @@ def develop(light_sum, seed=0, glow=(0.10, 0.08, 0.06), above=0.75, corner=0.22,
         s = wide * H / 1920 * 4 / n
         halo += np.float32(share) * ndimage.gaussian_filter(small, (s, s, 0), mode="nearest")
     out = np.empty((H, W, 3), np.uint8)
-    _develop(c, halo, seed, corner, np.array(warm, float), out)
+    _develop(c, halo, n, seed, corner, np.array(warm, float), out)
     return out

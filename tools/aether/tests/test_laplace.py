@@ -640,6 +640,17 @@ def test_a_frame_does_not_depend_on_what_else_is_asked_for(sitter):
     assert halves(0, 4) == [2, 1, 3] and halves(0, 1) == []
 
 
+def test_a_light_glows_up_to_the_edge_of_the_picture():
+    """Whatever its size is: the glow is worked out for blocks of four pixels."""
+    for W, H in ((96, 64), (98, 66), (99, 67)):
+        for y, x in ((30, W - 1), (H - 1, 30), (30, 0), (0, 30)):
+            c = np.zeros((H, W, 3), np.float32)
+            c[y, x] = 400
+            glow = film.develop(c, corner=0).astype(int).max(2)
+            across, along = glow[:, x], glow[y]
+            assert across[min(max(y, 4), H - 5)] > 20 and along[min(max(x, 4), W - 5)] > 20
+
+
 def test_the_very_brightest_is_held_back_softly():
     v = np.linspace(0, 3, 3001)
     shown = np.array([paint.tone(x) for x in v])
@@ -808,15 +819,39 @@ def test_a_sky_without_a_moon():
     assert np.isfinite(there).all() and there.max() < 0.3
 
 
+def walker(points, bone, heights, fps=24.0):
+    """Points on some bones, and how high each bone is in every frame."""
+    bones = np.tile(np.eye(3, 4), (*np.shape(heights), 1, 1))
+    bones[..., 2, 3] = heights
+    joints = np.zeros((len(points), 4), int)
+    joints[:, 0] = bone
+    weights = np.tile([1.0, 0, 0, 0], (len(points), 1))
+    names = dict(rest=np.array(points, float), body=1.0, bones=bones, joints=joints, weights=weights, fps=fps)
+    return type("Figure", (), names)
+
+
 def test_a_figure_that_touches_with_one_point_only():
     """All of its lowest points lie at one side."""
-    points = np.array([[0.1, 0, 0], [0.1, 0.1, 0], [0.1, 0, 1.6]])
-    bones = np.tile(np.eye(3, 4), (9, 1, 1, 1))
-    bones[:, 0, 2, 3] = np.linspace(0.16, 0, 9)
-    one = np.zeros((3, 4), int), np.tile([1.0, 0, 0, 0], (3, 1))
-    f = type("Figure", (), dict(rest=points, body=1.0, bones=bones, joints=one[0], weights=one[1], fps=24.0))
+    f = walker([[0.1, 0, 0], [0.1, 0.1, 0], [0.1, 0, 1.6]], 0, np.linspace(0.16, 0, 9)[:, None])
     (row,) = film.touches(f, 0, 9)
     assert row[0] == 8 / 24 and abs(row[1] - 0.1) < 1e-9
+
+
+def test_one_foot_comes_down_while_the_other_one_stands():
+    """However many points each of them has."""
+    down = np.stack([np.zeros(9), np.linspace(0.16, 0, 9), np.zeros(9)], 1)
+    for many in (1, 2, 4):
+        left = [[-0.1, 0.01 * i, 0] for i in range(many)]
+        points = [*left, [0.1, 0, 0], [0.1, 0.1, 0], [0, 0, 1.6]]
+        (row,) = film.touches(walker(points, [0] * many + [1, 1, 2], down), 0, 9)
+        assert row[0] == 8 / 24 and abs(row[1] - 0.1) < 1e-9
+
+
+def test_nothing_comes_down_at_a_cut():
+    heights = np.array([0.1] * 5 + [0.0] * 4)[:, None]  # somewhere else from the sixth frame on
+    f = walker([[0.1, 0, 0], [0.1, 0.1, 0], [0.1, 0, 1.6]], 0, heights)
+    assert len(film.touches(f, 0, 9)) == 1
+    assert len(film.touches(f, 0, 9, [5])) == 0
 
 
 def test_nothing_stands_in_the_way(film_spec):

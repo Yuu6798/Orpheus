@@ -130,7 +130,7 @@ class Film:
             frames,
             values["place"],
             lamps,
-            first=rows[0].T - 1,
+            starts=[track.first for track in self.runs],
             last=rows[-1].T,
         )
         self.lamps, self.shown = lamps, shown
