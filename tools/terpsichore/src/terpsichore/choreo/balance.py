@@ -21,10 +21,10 @@ from scipy.sparse.linalg import spsolve
 from scipy.spatial import ConvexHull, QhullError
 from scipy.special import expit
 
-from ..biomechanics import balance
+from ..biomechanics import external, masses, neighbors, segments, spins
 from ..kinematics import X, Z, ease, hinged, mv, norm, swing, turn, two_link, unit
 from ..motion import SIDES, Motion
-from ..skeleton import assemble
+from ..skeleton import assemble, heavy, weighty
 from .character import BALL, MASS
 from .pelvis import LIGHTEST, Joints, allowed, carried, lean, yielding
 
@@ -87,16 +87,18 @@ class Dancer:
         self.facing = np.arctan2(h[:, 1, 0], h[:, 0, 0])
         self.parts = {k: [k] for k in ("Spine", "Chest", "Neck")}
         self.parts["Top"] = ["UpperChest"] + [n for n in m.names if n[-2:] in (".R", ".L") and not n.startswith(LEGS)]
+        self.heavy, self.masses = heavy(self.body), masses(MASS)
 
-    def build(self, x):
-        """The motion for the numbers in ``x``, and how far each leg has to reach."""
+    def posed(self, x, names):
+        """The bones ``names`` for the numbers in ``x``: place of the hips, rotations, and how far each leg has to reach."""
         m, body = self.m, self.body
         z = turn(Z, np.rad2deg(x[:, 3]))
-        rots = {n: z @ m.rotations[:, i] for i, n in enumerate(m.names)}
+        rots = {n: z @ m.rotation(n) for n in names}
         for part, tilt, twist in GIVE:
             r = _give(x[:, 4:] * [tilt, tilt, twist], self.facing)
             for n in self.parts[part]:
-                rots[n] = r @ rots[n]
+                if n in rots:
+                    rots[n] = r @ rots[n]
         base = self.root + x[:, :3]
         reach = []
         hip = rots["Hips"]
@@ -110,16 +112,34 @@ class Dancer:
             thigh = hinged(swing(-hip[:, :, 2], v) @ hip, joint, knee, end, pole)
             rots["Thigh" + s], rots["Shin" + s] = thigh, swing(v, unit(end - knee)) @ thigh
             rots["Foot" + s], rots["Toe" + s] = m.rotation("Foot" + s), m.rotation("Toe" + s)
-        moved = assemble(body, m.fps, base, rots, **{k: m.data[k] for k in ("support", "height", "fist")})
-        return moved, np.stack(reach, axis=1)
+        return base, rots, np.stack(reach, axis=1)
+
+    def build(self, x):
+        """The motion for the numbers in ``x``, and how far each leg has to reach."""
+        m = self.m
+        base, rots, reach = self.posed(x, m.names)
+        return assemble(self.body, m.fps, base, rots, **{k: m.data[k] for k in ("support", "height", "fist")}), reach
+
+    def measure(self, x):
+        """What the floor and the joints want to know of every pose: segments (3 arrays), reach and joints.
+
+        No frame knows of another here, as long as the joints are frozen (``Joints``).
+        """
+        base, rots, reach = self.posed(x, [n for n, *_ in self.heavy])
+        moved = weighty(self.heavy, self.m.fps, base, rots)
+        return (*segments(moved.points, moved.rotations, moved.names), reach, self.joints.estimate(moved))
+
+    def asked(self, x, omega, inertia, reach, joints):
+        """What poses that follow one another need: see ``need``."""
+        force, moment = (v.sum(1) for v in external(x, inertia, omega, self.masses, float(self.m.fps)))
+        r = np.c_[moment - np.cross(self.spot, force), force, reach, joints]
+        r[:, :6] += self.beyond
+        return r
 
     def need(self, x):
         """Per frame: moment about the contact point (3), force (3), reach of both legs (2), and the joints (6)."""
-        moved, reach = self.build(x)
-        d = balance(moved.points, moved.rotations, moved.names, float(self.m.fps), MASS)
-        r = np.c_[d.moment - np.cross(self.spot, d.force), d.force, reach, self.joints.estimate(moved)]
-        r[:, :6] += self.beyond
-        return r
+        place, q, *rest = self.measure(x)
+        return self.asked(place, spins(*neighbors(q, False), float(self.m.fps)), *rest)
 
     def cap(self, spare):
         """The highest pelvis from which both legs still reach their feet with ``spare`` metres in hand."""
@@ -258,23 +278,44 @@ def workers():
 
 
 def slopes(x, dancer, base, terms):
-    """The Jacobian of ``terms(need)``: every frame only depends on the two before and after it, so 35 evaluations do."""
+    """The Jacobian of ``terms(need)``: every frame only depends on the two before and after it, so 35 evaluations do.
+
+    A pose does not depend on other frames at all. So all frames take the 7 small steps at once, and every fifth of
+    these poses is put among the old ones.
+    """
     n, width = x.shape
     e = terms(base)
     K = e.shape[1]
+    fps, i = float(dancer.m.fps), np.arange(n)
+    after, before = np.minimum(i + 1, n - 1), np.maximum(i - 1, 0)
 
-    def shifted(pair):
-        a, b = pair
+    def pose(y):
+        place, q, *rest = dancer.measure(y)
+        return q, (place, *rest)
+
+    def shifted(a):
         step = 3e-7 if a < 3 else 1e-6
         y = x.copy()
-        y[b::5, a] += step
-        return (terms(dancer.need(y)) - e) / step
+        y[:, a] += step
+        q, moved = pose(y)
+        later, earlier = spins(q[after], still[before], fps), spins(still[after], q[before], fps)
+        columns = []
+        for b in range(5):
+            omega = omegas.copy()
+            omega[after % 5 == b], omega[before % 5 == b] = later[after % 5 == b], earlier[before % 5 == b]
+            parts = [v.copy() for v in old]
+            for v, w in zip(parts, moved, strict=True):
+                v[b::5] = w[b::5]
+            columns.append((terms(dancer.asked(parts[0], omega, *parts[1:])) - e) / step)
+        return columns
 
     pairs = [(a, b) for a in range(width) for b in range(5)]
     dancer.joints.freeze = True
     try:
+        still, old = pose(x)
+        omegas = spins(still[after], still[before], fps)
         with ThreadPoolExecutor(workers()) as pool:
-            columns = list(pool.map(shifted, pairs))
+            columns = [g for some in pool.map(shifted, range(width)) for g in some]
     finally:
         dancer.joints.freeze = False
     row, col, val = [], [], []
@@ -500,10 +541,10 @@ class Fit:
                 if found is None or not found[2]:
                     break
 
-    def exactly(self, inside=0.0):
+    def exactly(self, inside=0.0, stages=None):
         """Then with every facet of the real contact patches. ``inside``: from a solution that is nearly there."""
         cones = Cones(self.m, self.who, inside)
-        for stages in STAGES[-2:] if inside and self.free is None else STAGES:
+        for stages in stages or (STAGES[-2:] if inside and self.free is None else STAGES):
             self.read()
             r = self.dancer.need(self.x)
             for softness, count in stages:
@@ -619,20 +660,22 @@ def mend(m, who, accents, zero, path, frames, inside=INSIDE, anew=None):
     return planted(m, dancer, np.c_[np.zeros((n, 3)), turned]), dict(root=root, turn=turned)
 
 
-def supported(m, who, d, friction=FRICTION):
+def supported(m, who, d, friction=FRICTION, frames=None):
     """Can the character's soles carry every frame? A test of its own: all six components, positive forces at the corners.
 
     ``d``: what the character needs (``biomechanics.balance``). The friction cone is an octagon inside the real one.
+    ``frames``: only these, when the answer for the others is known.
     """
+    frames = range(m.count) if frames is None else frames
     theta = np.arange(8) * np.pi / 4
     cone = np.column_stack((np.cos(theta), np.sin(theta), np.full(8, -friction * np.cos(np.pi / 8))))
     corners = soles(m, who)
     failed, worst = [], 0.0
-    for i, support in enumerate(m.support):
-        points = corners[i, support > 0].reshape(-1, 3)
+    for i in frames:
+        points = corners[i, m.support[i] > 0].reshape(-1, 3)
         demand = np.r_[d.force[i], d.moment[i]]
         if not len(points) or np.max(abs(points[:, 2])) > 1.0e-6:
-            failed.append(i + 1)
+            failed.append(int(i) + 1)
             continue
         n = len(points)
         matrix = np.vstack((np.tile(np.eye(3), (1, n)), np.cross(points[:, None, :], np.eye(3)).reshape(-1, 3).T))
@@ -642,7 +685,7 @@ def supported(m, who, d, friction=FRICTION):
         )  # fmt: skip
         error = float(abs(matrix @ found.x - demand).max()) if found.success else np.inf
         if error > 1.0e-5:
-            failed.append(i + 1)
+            failed.append(int(i) + 1)
         else:
             worst = max(worst, error)
-    return dict(friction=friction, checked=m.count, failed_frames=failed, max_equation_error=worst)
+    return dict(friction=friction, checked=len(frames), failed_frames=failed, max_equation_error=worst)

@@ -73,6 +73,7 @@ class Dance:
         self.still = [tuple(round(float(self.seconds(b)) * self.rate) for b in stop) for stop in score["stops"]]
         self.arms = [Arm(score, s, self.t, self.seconds, self.body, who) for s in SIDES]
         self.mouth = any(r["options"].get("mouth") for s in SIDES for r in score["arms"][s])
+        self.laid = None
 
     def accents(self):
         """Seconds of everything that is struck."""
@@ -80,7 +81,9 @@ class Dance:
         return sorted({float(self.seconds(r["beat"])) for r in rows if r["how"] in ACCENTS})
 
     def feet(self, relax=None):
-        return footwork.paths(self.body, self.t, self.score, self.seconds, self.who.press, relax)
+        if self.laid is None:
+            self.laid = footwork.laid(self.body, self.t, self.score, self.seconds, self.who.press)
+        return footwork.placed(self.body, self.laid, relax)
 
     def reach(self, R, breath, path):
         """Both arms on the trunk in ``R``. Returns the curl of the fingers."""
@@ -206,8 +209,9 @@ class Dance:
                 break
         if report["support"]["failed_frames"]:
             ways = (None, start, None) if touch else (start, None)  # without hands that touch small steps were tried above
-            motion, report = self.stubborn(d.motion, accents, start["root"], ways, motion, path, report)
+            motion, path, report = self.stubborn(d.motion, accents, start["root"], ways, motion, path, report)
         self.who.fitted(motion)
+        self.kept = dict(draft=d, curls=curls, start=start, path=path)  # what another version can go on from
         return motion, report
 
     def stubborn(self, m, accents, zero, ways, motion, path, report):
@@ -230,10 +234,13 @@ class Dance:
                     motion, path, report, moved = other, after, better, True
                 elif anew is not None and not moved:
                     break
-        return motion, report
+        return motion, path, report
 
-    def report(self, before, m):
-        """What was solved, in numbers. It says whether the dance is possible, not whether it is good."""
+    def report(self, before, m, frames=None):
+        """What was solved, in numbers. It says whether the dance is possible, not whether it is good.
+
+        ``frames``: only in these the soles are asked whether they can carry it (``supported``).
+        """
         contacts = footwork.contacts(m, self.body)
         if any(max(k["max_pad_drift_mm"], k["max_floor_mm"]) > 1e-3 for k in contacts):
             raise ValueError("a planted foot has moved")
@@ -248,7 +255,7 @@ class Dance:
             legs_m=[self.body.thigh, self.body.shank],
             accents_s=self.accents(),
             contacts=contacts,
-            support=supported(m, self.who, d),
+            support=supported(m, self.who, d, frames=frames),
             vertical_force_body_weights=[float(weight.min()), float(weight.max())],
             pelvis_moved_by_balance_mm=float(norm(m.points[:, 0] - before.points[:, 0]).max() * 1000),
         )

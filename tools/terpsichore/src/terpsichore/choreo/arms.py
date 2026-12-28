@@ -38,6 +38,7 @@ SWAY = dict(damping=0.62, length=0.120, most=38.0)  # length: inertia over first
 WRIST_END = dict(bend=66.0, side=31.0, ease=0.75)  # degrees to the palm or the back, and to the thumb or little finger
 WRIST_MOST = 55.0  # degrees between hand and forearm that no pose may pass
 ROLL_SMOOTH_MS = 1000 / 30
+UNEVEN = (101, 0.006), (211, 0.017)  # seed and width (seconds) of the small unevenness: of the arrival, and of the joints
 
 
 def _terms(x, y, z):
@@ -152,6 +153,11 @@ def within(hand, v, axis):
     return hand @ Rotation.from_rotvec(-r * (1 - kept / np.maximum(far, 1e-6))[:, None], degrees=True).as_matrix()
 
 
+def unevenness(side, n):
+    """For every row of an arm, seconds: when its stroke arrives, and how late its joints are."""
+    return np.stack([strokes.jitter(seed + (side == "L"), n, width) for seed, width in UNEVEN], 1)
+
+
 class Arm:
     """One arm of the sheet. What does not depend on the moving trunk is worked out once, here."""
 
@@ -240,12 +246,14 @@ class Arm:
         self.same = [False] + [
             bool(norm(U[k] - U[k - 1]) + norm(V[k] - V[k - 1]) < 1e-6 and how[k] == "hold") for k in range(1, n)
         ]
+        # A row that has kept its unevenness from an earlier version of the dance does not change when others come or go.
+        uneven = np.array([r.get("uneven", v) for r, v in zip(rows, unevenness(side, n), strict=True)]).T
         # Which arm goes first where both move to the same beat.
         other = score["arms"]["L" if side == "R" else "R"]
         twins = np.array([min((abs(r["beat"] - q["beat"]) for q in other), default=9.0) < 0.09 for r in rows])
         first = np.array([[s for b, s in score["lead"] if b <= r["beat"] + 1e-6][-1] == side for r in rows])
         apart = np.array([m["apart"] for m in M]) * twins * np.where(first, -0.5, 0.5)
-        apart += strokes.jitter(101 + (side == "L"), n, 0.006) * (np.array([m["apart"] for m in M]) > 0)
+        apart += uneven[0] * (np.array([m["apart"] for m in M]) > 0)
         self.times = times + apart
         S = strokes.lay_out(self.t, self.times, how, size, [r["options"] for r in rows], self.same)
         # Elbow after the shoulder when the arm opens, before it when the arm folds; then the wrist, then the fingers.
@@ -254,7 +262,7 @@ class Arm:
         part = np.array([m["part"] for m in M])
         self.hit = hit = np.array([m["hit"] for m in M])
         late = np.where(change < 0, 0.048, -0.024) * np.minimum(1, abs(change) / 38)
-        late = np.clip((late + strokes.jitter(211 + (side == "L"), n, 0.017)) * part, -0.110, 0.150)
+        late = np.clip((late + uneven[1]) * part, -0.110, 0.150)
         wrist = late + np.where(hit, 0.010, 0.022) * part
         finger = wrist + np.where(hit, 0.012, 0.030) * part
         ends = np.where(hit, 0.55, 1.0)
@@ -303,7 +311,7 @@ class Arm:
             first = k
             while self.same[first]:  # a pose that is kept still holds what it took hold of
                 first -= 1
-            i = int(np.clip(round(self.times[first] * self.rate), 0, len(self.t) - 1))
+            i = int(np.clip(round((self.times[first] - self.t[0]) * self.rate), 0, len(self.t) - 1))
             base = chest[i]
             if self.M[first].get("plumb", 0.0) >= 0.5:
                 base = turn(Z, np.degrees(np.arctan2(chest[i, 1, 0], chest[i, 0, 0])))

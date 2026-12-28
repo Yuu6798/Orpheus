@@ -12,7 +12,7 @@ from ..biomechanics import balance
 from ..kinematics import X, Z, blend, blur, dot, hinged, leg, mv, norm, swing, turn, two_link, unit
 from ..motion import SIDES
 from ..retarget import pelvis_correction, sole_depth
-from ..skeleton import assemble
+from ..skeleton import assemble, heavy, weighty
 from .character import LEG_ROOM, MASS
 from .footwork import KNEE_FOLLOWS, pad, smoother, under
 from .trunk import FOLD_HIPS
@@ -183,10 +183,11 @@ def hanging(shin, foot, toe, held, point, rate):
     return blend(foot, kept, held), blend(toe, kept, held)
 
 
-def _stand(body, fps, rot, level, feet, fist, root, side, poles, rough=False):
+def _stand(body, fps, rot, level, feet, fist, root, side, poles, rough=False, bones=None):
     """The whole body with its pelvis over ``root`` and both feet where the steps have them.
 
     ``rough``: the pelvis is still on its way, and a leg that is too short for it only points at its foot.
+    ``bones``: only these (``skeleton.heavy``).
     """
     rate, hip, length = float(fps), rot["Hips"], body.thigh + body.shank
     held = feet.get("held", np.zeros((len(root), 2)))
@@ -224,22 +225,31 @@ def _stand(body, fps, rot, level, feet, fist, root, side, poles, rough=False):
         if held[:, i].any():
             height = np.where(np.arange(2) == i, np.where(held[:, i] > 0, low, height[:, i])[:, None], height)
         rot.update({"Thigh" + s: thigh, "Shin" + s: shin, "Foot" + s: foot, "Toe" + s: toe})
+    if bones:
+        return weighty(bones, fps, root - 0.03 * hip[:, :, 2], rot)
     more = {**{k: feet[k] for k in FEET}, "height": height, **({"free": free} if "held" in feet else {})}
     if "fold" in feet:
         more["fold"] = feet["fold"]
     return assemble(body, fps, root - 0.03 * hip[:, :, 2], rot, fist=fist, **more)
 
 
+def stand(body, fps, rot, level, feet, fist, root):
+    """The body on its legs with its pelvis where it is known to belong (``root``: one place per frame)."""
+    hip = rot["Hips"]
+    side = [mv(hip, s * body.hip_radius * X) for s in (-1, 1)]
+    return _stand(body, fps, rot, level, feet, fist, root.copy(), side, _poles(hip, feet))
+
+
 def lower(body, fps, rot, level, feet, fist):
     """The body on its legs: move the pelvis until the body presses on the declared contact point."""
-    rate = float(fps)
+    rate, bones = float(fps), heavy(body)
     hip = rot["Hips"]
     side = [mv(hip, s * body.hip_radius * X) for s in (-1, 1)]
     root = np.c_[blur(feet["ground"], rate / 6), level]
     root[:, 1] += 0.09
     poles = _poles(hip, feet)
     for _ in range(9):
-        m = _stand(body, fps, rot, level, feet, fist, root, side, poles, rough="held" in feet)
+        m = _stand(body, fps, rot, level, feet, fist, root, side, poles, "held" in feet, bones)
         d = balance(m.points, m.rotations, m.names, rate, MASS)
         fz = np.maximum(d.force[:, 2], MASS * LIGHTEST)
         error = feet["ground"] - np.c_[-d.moment[:, 1], d.moment[:, 0]] / fz[:, None]

@@ -367,11 +367,10 @@ class _Track:
         return result
 
 
-def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
-    """Everything the legs need, one value per frame.
+def laid(body, t, score, seconds, press=(0.054, 0.116)):
+    """The feet as far as only the sheet decides about them: one value per frame, for ``placed``.
 
     ``press``: how far in front of the ankle a flat sole presses, and one that stands on its ball (metres).
-    ``relax``: extra pointing of a foot that leaves or hangs (degrees; see ``pelvis.hang``).
     """
     k = _Track(body, t, score, seconds)
     beat, n = k.beat, len(t)
@@ -397,33 +396,10 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
     bend = (np.maximum(k.bend, 0) ** 4 + heel**4) ** 0.25 + np.minimum(k.bend, 0)
     k.perched = np.maximum(k.perched, free)
     knees = k.knees - 7.0 * free - KNEE_IN
-    plantar = k.plantar
-    if relax is not None:
-        # About the toe pad while the foot touches, about the ankle in the middle of the swing.
-        bend = bend + relax * (1 - k.hanging)
-        plantar = plantar + relax * k.hanging
-    ankle, foot, toe, pressed, height = [], [], [], [], []
+    pressed = []
     flat, raised = press
     for i in (0, 1):
         yaw = turn(Z, k.at[i][:, 2])
-        point = plantar[:, i]
-        turned = yaw @ turn(X, bend[:, i] + point)
-        back = np.where(k.heeled[:, i] > 0, np.minimum(bend[:, i], 0), 0)
-        tip = yaw @ turn(X, point + back)
-        neutral = np.c_[k.at[i][:, :2], body.ankle_height + k.lift[:, i]]
-        ball = neutral + mv(yaw, BALL)
-        pitch = np.deg2rad(point)
-        ball[:, 2] += (body.ankle_height - 0.072) * (np.cos(pitch) - 1) + np.where(point >= 0, 0.085, 0) * np.sin(pitch)
-        place = ball - mv(turned, BALL)
-        if back.any():  # toes up: the foot rolls on the edge of its heel
-            edge = np.array([0.0, HEEL_EDGE, -body.ankle_height])
-            place = np.where((back < 0)[:, None], neutral + mv(yaw, edge) - mv(yaw @ turn(X, back), edge), place)
-        place += (neutral - place) * k.free_ankle[:, i, None]
-        # Retargeting expects the neutral floor offset of this pose. With the lift in it, another rig would never swing.
-        height.append(under(turned, tip, body))
-        ankle.append(place)
-        foot.append(turned)
-        toe.append(tip)
         ahead = -flat - (raised - flat) * k.rocker(i)
         ahead = ahead + (HEEL_PRESS - ahead) * np.maximum(k.heeled[:, i], k.on_heel[:, i])
         pressed.append(k.at[i][:, :2] + mv(yaw, np.c_[np.zeros(n), ahead, np.zeros(n)])[:, :2])
@@ -434,23 +410,59 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
     if k.fold.any():
         air["fold"] = k.fold
     return dict(
-        ankle=ankle,
-        foot=foot,
-        toe=toe,
-        height=np.stack(height, 1),
+        at=k.at,
+        lift=k.lift,
+        bend=bend,
+        plantar=k.plantar,
+        hanging=k.hanging,
+        free_ankle=k.free_ankle,
+        heeled=k.heeled,
         support=support,
         ground=right[:, None] * pressed[0] + (1 - right[:, None]) * pressed[1],
-        roll=bend,
-        plantar=plantar,
         right=right,
         weight=written,
         pivot=k.pivot,
         knees=knees,
         slide=k.declared,
-        heeled=k.heeled,
         level=k.level,
         **air,
     )
+
+
+def placed(body, k, relax=None):
+    """Everything the legs need, one value per frame. ``k``: what ``laid`` says, for the dance or for a stretch of it.
+
+    ``relax``: extra pointing of a foot that leaves or hangs (degrees; see ``pelvis.hang``).
+    """
+    bend, plantar = k["bend"], k["plantar"]
+    if relax is not None:
+        # About the toe pad while the foot touches, about the ankle in the middle of the swing.
+        bend = bend + relax * (1 - k["hanging"])
+        plantar = plantar + relax * k["hanging"]
+    ankle, foot, toe, height = [], [], [], []
+    for i in (0, 1):
+        yaw = turn(Z, k["at"][i][:, 2])
+        point = plantar[:, i]
+        turned = yaw @ turn(X, bend[:, i] + point)
+        back = np.where(k["heeled"][:, i] > 0, np.minimum(bend[:, i], 0), 0)
+        tip = yaw @ turn(X, point + back)
+        neutral = np.c_[k["at"][i][:, :2], body.ankle_height + k["lift"][:, i]]
+        ball = neutral + mv(yaw, BALL)
+        pitch = np.deg2rad(point)
+        ball[:, 2] += (body.ankle_height - 0.072) * (np.cos(pitch) - 1) + np.where(point >= 0, 0.085, 0) * np.sin(pitch)
+        place = ball - mv(turned, BALL)
+        if back.any():  # toes up: the foot rolls on the edge of its heel
+            edge = np.array([0.0, HEEL_EDGE, -body.ankle_height])
+            place = np.where((back < 0)[:, None], neutral + mv(yaw, edge) - mv(yaw @ turn(X, back), edge), place)
+        place += (neutral - place) * k["free_ankle"][:, i, None]
+        # Retargeting expects the neutral floor offset of this pose. With the lift in it, another rig would never swing.
+        height.append(under(turned, tip, body))
+        ankle.append(place)
+        foot.append(turned)
+        toe.append(tip)
+    same = "support", "ground", "right", "weight", "pivot", "knees", "slide", "heeled", "level", "held", "point", "fold"
+    return dict(ankle=ankle, foot=foot, toe=toe, height=np.stack(height, 1), roll=bend, plantar=plantar,
+                **{name: k[name] for name in same if name in k})  # fmt: skip
 
 
 def contacts(m, body):

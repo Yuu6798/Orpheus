@@ -63,12 +63,10 @@ def derivative(x, fps, loop):
     return speed
 
 
-def balance(points, rotations, names, fps, mass_kg, *, loop=False):
-    """Net external support required by the motion. Includes all contacts, not just feet."""
-    number(mass_kg, "mass_kg", 1, 1000)
-    number(fps, "fps", 1, 240)
-    pos, orient, inertia, weights = [], [], [], []
-    for start, end, weight, fraction, radius in SEGMENTS:
+def segments(points, rotations, names):
+    """Centre, orientation and inertia of every segment. No frame knows of another."""
+    pos, orient, inertia = [], [], []
+    for start, end, _, fraction, radius in SEGMENTS:
         i = names.index(start)
         p, q = points[:, i], rotations[:, i]
         if end:
@@ -90,27 +88,44 @@ def balance(points, rotations, names, fps, mass_kg, *, loop=False):
         )
         pos.append(center)
         orient.append(q)
-        weights.append(weight)
-    w = np.array(weights)
-    w = mass_kg * w / w.sum()
-    x = np.stack(pos, 1)
-    q = np.stack(orient, 1)
-    nxt, prev = neighbors(q, loop)
-    omega = (
-        Rotation.from_matrix((nxt @ prev.swapaxes(-1, -2)).reshape(-1, 3, 3)).as_rotvec().reshape(x.shape) * fps / 2
-    )
+    return np.stack(pos, 1), np.stack(orient, 1), np.stack(inertia, 1)
+
+
+def spins(nxt, prev, fps, loop=False):
+    """How fast every segment turns, from its orientation a frame later and a frame earlier (``neighbors``)."""
+    turned = Rotation.from_matrix((nxt @ prev.swapaxes(-1, -2)).reshape(-1, 3, 3))
+    omega = turned.as_rotvec().reshape(nxt.shape[:-1]) * fps / 2
     if not loop:
         omega[[0, -1]] *= 2
+    return omega
+
+
+def masses(mass_kg):
+    w = np.array([weight for _, _, weight, _, _ in SEGMENTS])
+    return mass_kg * w / w.sum()
+
+
+def balance(points, rotations, names, fps, mass_kg, *, loop=False):
+    """Net external support required by the motion. Includes all contacts, not just feet."""
+    number(mass_kg, "mass_kg", 1, 1000)
+    number(fps, "fps", 1, 240)
+    x, q, inertia = segments(points, rotations, names)
+    w, omega = masses(mass_kg), spins(*neighbors(q, loop), fps, loop)
+    force, moment = external(x, inertia, omega, w, fps, loop)
+    return Balance(
+        (x * w[None, :, None]).sum(1) / mass_kg, force.sum(1), moment.sum(1), force, moment, omega, fps, loop
+    )
+
+
+def external(x, inertia, omega, w, fps, loop=False):
+    """Force on every segment, and moment about the origin of the room."""
     nxt, prev = neighbors(x, loop)
     accel = (nxt + prev - 2 * x) * fps**2
     if not loop:
         accel[0], accel[-1] = accel[1].copy(), accel[-2].copy()
     force = (accel + np.array([0.0, 0.0, G])) * w[None, :, None]
-    spin = mv(np.stack(inertia, 1), omega)
-    moment = np.cross(x, force) + derivative(spin, fps, loop) * w[None, :, None]
-    return Balance(
-        (x * w[None, :, None]).sum(1) / mass_kg, force.sum(1), moment.sum(1), force, moment, omega, fps, loop
-    )
+    spin = mv(inertia, omega)
+    return force, np.cross(x, force) + derivative(spin, fps, loop) * w[None, :, None]
 
 
 # Joints distal to each torque channel. A contact on one of these segments reaches the joint.
