@@ -1833,7 +1833,7 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv decompile
-usage: mv decompile [-h] --category {self_rendered,self_ai_storyboard,licensed_reference} --creator-signature CREATOR_SIGNATURE [--starts FRAME [FRAME ...]] [--beats BEATS] --out OUT source
+usage: mv decompile [-h] --category {self_rendered,self_ai_storyboard,licensed_reference} --creator-signature CREATOR_SIGNATURE [--starts FRAME [FRAME ...]] [--beats BEATS] [--marks MARKS] --out OUT source
 
 自作・許諾動画から再演用のカットとキメ、背景の演出台帳を作る
 
@@ -1849,6 +1849,7 @@ options:
   --starts FRAME [FRAME ...]
                         0 から始まるショット始点の列。省略時は自動検出
   --beats BEATS         拍の秒数の配列 JSON。省略時は音声の強い立ち上がりを使う
+  --marks MARKS         確認済みのキメの関節と手足の面積を指定する JSON
   --out OUT             台帳を保存する新しいフォルダー
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -1857,6 +1858,7 @@ options:
 {"options": ["--creator-signature"], "dest": "creator_signature", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": ["--starts"], "dest": "starts", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": "FRAME"}
 {"options": ["--beats"], "dest": "beats", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--marks"], "dest": "marks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv workflow
 usage: mv workflow [-h] {plan,prepare,check,omit,restore} ...

@@ -1883,6 +1883,7 @@
     "0.1": "tools/model3d/src/model3d/schemas/cameras.schema.json"
    },
    "writers": [
+    "src/mv_pipeline/decompile/marks.py",
     "tools/model3d/src/model3d/blender_adapter/pass_render.py",
     "tools/model3d/src/model3d/orbit_plan.py",
     "tools/model3d/src/model3d/scout_plan.py",

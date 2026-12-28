@@ -18,3 +18,36 @@ uv run --no-sync mv decompile own.mp4 --category self_rendered --creator-signatu
 一定 fps の動画を表示順に復号し、16×16 の色相・彩度ヒストグラムの非相関度と輝度の平均絶対差を 6 対 4 で比較します。前後の構造と色が戻る 1〜2 コマの変化は `impact_flash` に分け、外周の色の入れ替わりから徐々に切り替わる背景も探します。背景の指定は `graphic_split`、`chiaroscuro_rim`、`volumetric_bokeh` のいずれかです。線の角度や網点の周期を測れない場合は `null` にします。
 
 各区間から、両端を 1 コマ内側へ寄せた位置と、拍に近く動きが弱まった位置を優先して 1〜3 枚を選びます。選んだ位置を `mv sheet` や元映像で確認してください。背景にかぶさった人物や大きな動き、明滅をカットと誤認することがあります。検出結果を確認してから始点を指定し直せます。可変 fps の映像は先に一定 fps に変換してください。解析用の縮小画像の合計は 768 MiB までです。
+
+## 関節を確認してからカメラを推定する
+
+`uv sync --locked --extra fx --extra analysis` で SciPy を含め、上と同じコマンドに `--marks landmarks.json` を追加します。別の出力先を使います。人が印を付けたキメや独立した検出器の結果を読みます。全ショットに各 1〜3 枚、動画全体で昇順に指定します。コマは 0 始まりです。下は 1 ショットの場合の形です。
+
+```json
+{
+  "source_sha256": "実際の動画のSHA-256に置き換える",
+  "height_m": 1.65,
+  "anchors": [{
+    "frame": 4,
+    "focal_px": 1000,
+    "joints_px": {
+      "Head": [640, 110], "Hips": [640, 345],
+      "UpperArm.R": [565, 170], "UpperArm.L": [715, 170],
+      "Thigh.R": [600, 335], "Thigh.L": [680, 335],
+      "Shin.R": [594, 503, 0.8], "Foot.R": [590, 670]
+    },
+    "area_px2": {"Foot.R": 39000},
+    "reference_area_m2": {"Foot.R": 0.018},
+    "contacts": ["L"]
+  }]
+}
+```
+
+- `joints_px` は元解像度の左上を原点に、右と下を正とした画素座標です。3 番目の値は任意の信頼度（0〜1、既定 1）です。見えない点は省略するか 0 を指定します。人物自身から見た左右を R・L とします。
+- `Hips Spine Chest UpperChest Neck Head` と両側の `Clavicle UpperArm Thigh` から一直線上にない 4 点以上が必要です。追加の `Forearm Hand Shin Foot` で肘・手首・膝・足首を解きます。隠れた側の奥行きは一意に決まりません。キメごとの `core_rms_px`、`max_mark_error_px`、`behind_camera` と NPZ の `confidence` を確認してください。
+- 既知の `focal_px` は固定し、省略時は画面幅を事前値に推定します。`yaw_deg pitch_deg roll_deg` はカメラの初期角です。身長（既定 1.65 m）から標準骨長を固定し、コアでカメラを求めてから四肢を最小二乗で合わせます。手足の投影面積はカメラの推定に含めません。
+- `body_yaw_deg` は世界座標での身体の向きです。骨格をその向きに回してからカメラを求めます。台帳のカメラは世界座標、`joints_m` は身体と共に回る局所座標です。身体の向きを省略した場合、正面を基準に相対回転をカメラで表します。
+- 頭と身体の左右角の和や、原画に対するカメラの上下・左右角が 15 度を超えたら全身の 3D 描画に切り替えます。カメラと表情は補間の仕方が違うため、原画の間も全コマ確認します。
+- 手・足の見かけ面積 `area_px2` を、正面換算面積 `reference_area_m2 × (focal_px / 奥行き)^2` で割ります。標準身長での既定面積は手 0.009、足 0.018 m² です。向きや靴の形に応じて実測値を指定できます。比が 1.5 以上なら平方根を描画倍率とし、12 倍を超える入力はエラーにします。Daedalus の `rig.foreshorten.envelope` はショット内だけで前後 0.4 秒の余弦窓を作り、近いキメ間は滑らかにつなぎます。`apply` でカメラ面内だけを拡大した行列を `rig.jacobian.deform` に渡します。接地・物理には元の行列を使います。
+- 誇張のあるショットは `foreshortened_3d` です。それ以外で全キメの顔・胸像の画面高比 `face_height_ratio` が 0.45 以上、`head_yaw_deg` と `head_pitch_deg` が ±15 度以内、カメラ各軸と身体 `body_yaw_deg` の振れ幅が各 15 度以内なら `closeup_25d` です。顔比や頭の左右角が不明な時は `full_3d` にします。`expression`、`blink`、`mouth_open` と接地足 `contacts` も記録できます。
+- 出力は台帳のほかに `model3d-cameras/0.1` 形式の `cameras.json`（T は 1 始まり、`x_shot_id`、カット内のみ球面補間）と `key_anchors.npz` の `joint_names rest_m joints_m confidence` です。座標は m、+Z が上で −Y が正面です。関節表のハッシュも台帳に残します。

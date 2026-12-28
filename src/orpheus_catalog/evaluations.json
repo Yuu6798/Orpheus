@@ -9613,6 +9613,57 @@
         "別OSでの一致"
       ],
       "source": "docs/evaluations.md の「動画を自動で分けた場合と編集票で分けた場合を照合する」"
+    },
+    {
+      "id": "eval.decompile.pose.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "端の靴を拡大しても骨長とカメラを保ったままキメを再現できるか",
+      "targets": [
+        "mv.decompile",
+        "workflow.daedalus"
+      ],
+      "design": "同じ合成投影で靴の面積だけを変え、2回の処理とヤコビアン法線を照合した。別に、実映像の手指定12区間でレイアウトを付けた35枚を2回解析し、カメラを別環境で読んだ。",
+      "results": [
+        {
+          "metric": "boot_scale",
+          "label": "標準の靴に対する長さ倍率",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 2.9
+        },
+        {
+          "metric": "verified_camera_rows",
+          "label": "別環境で読んだカメラ",
+          "unit": "count",
+          "stat": "single",
+          "value": 360
+        },
+        {
+          "metric": "anchor_count",
+          "label": "レイアウト指定数",
+          "unit": "count",
+          "stat": "single",
+          "value": 35
+        },
+        {
+          "metric": "matching_files",
+          "label": "バイトが一致したファイル",
+          "unit": "count",
+          "stat": "single",
+          "value": 3
+        }
+      ],
+      "headline": "合成の靴は2.9倍を復元し、カメラ・骨格は不変。手指定した35枚から作った360コマのカメラを読み、台帳を含む3ファイルが一致した。",
+      "limitations": [
+        "合成投影の既知値と手指定レイアウトの再現だけを検証した。実映像の画面外には低信頼度の体幹推定を含み、最も遠い印は約171画素ずれた。"
+      ],
+      "not_measured": [
+        "未知のレンズの絶対精度",
+        "衣装変更後の転写精度"
+      ],
+      "source": "docs/evaluations.md の「遠近の誇張をカメラから切り分ける」"
     }
   ]
 }

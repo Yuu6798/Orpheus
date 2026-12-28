@@ -23,6 +23,7 @@ def _decompile_parser(commands):
         "--starts", type=int, nargs="+", metavar="FRAME", help="0 から始まるショット始点の列。省略時は自動検出"
     )
     p.add_argument("--beats", type=Path, help="拍の秒数の配列 JSON。省略時は音声の強い立ち上がりを使う")
+    p.add_argument("--marks", type=Path, help="確認済みのキメの関節と手足の面積を指定する JSON")
     p.add_argument("--out", type=Path, required=True, help="台帳を保存する新しいフォルダー")
 
 
@@ -37,4 +38,5 @@ def decompile_command(args):
         signature=args.creator_signature,
         starts=args.starts,
         beats=args.beats,
+        landmarks=args.marks,
     )
