@@ -116,6 +116,47 @@ def test_strand_at_lip_does_not_move_face_or_invert_either_triangle(tmp_path):
     assert np.min(np.linalg.det(np.stack((b - a, c - a), axis=1))) > 0
 
 
+@pytest.mark.parametrize("linear", [[[0, 1], [-1, 0]], [[1.5, 0], [0, 1.5]], [[0, -0.5], [0.5, 0]]])
+def test_source_grid_residual_follows_rotation_and_zoom(tmp_path, linear):
+    data = scene(tmp_path)
+    row = data["keys"][0]
+    row.pop("outline")
+    src = pose(row, data)
+    dst = copy.deepcopy(src)
+    dst.head = src.head @ linear + [75, 11]
+    dst.body = src.body @ linear + [75, 11]
+    dst.strands = [points @ linear + [75, 11] for points in src.strands]
+    sheet = Sheet(Assets(tmp_path).image(row["image"]), row, src, data["strands"])
+    before = sheet.project(dst)
+    sheet.residual = np.full_like(sheet.xy, [0.6, -0.2])
+    after = sheet.project(dst, 0.5)
+    expected = 0.5 * (sheet.residual @ linear)
+    free = sheet.guard == 0
+    assert free.any()
+    np.testing.assert_allclose((after - before)[free], expected[free], atol=1e-11)
+    np.testing.assert_array_equal(after[sheet.guard == 1], before[sheet.guard == 1])
+
+
+def test_registration_local_scale_for_separate_head_and_body(tmp_path):
+    data = scene(tmp_path)
+    row = data["keys"][0]
+    row.pop("outline")
+    # Isolate the two similarities from the additional strand displacement.
+    row["strands"] = []
+    data["strands"] = []
+    src = pose(row, data)
+    dst = copy.deepcopy(src)
+    dst.body = (src.body - [75, 80]) * 1.05 + [75, 80]
+    sheet = Sheet(Assets(tmp_path).image(row["image"]), row, src, data["strands"])
+    sheet.residual = np.full_like(sheet.xy, [0.3, 0.0])
+    before = sheet.project(dst)
+    delta = sheet.project(dst, 1) - before
+    for y, scale in [(4.5, 1), (116.5, 1.05)]:
+        corners = (sheet.xy[:, 1] == y) & (sheet.xy[:, 0] < 12)
+        assert corners.any()
+        np.testing.assert_allclose(delta[corners, 0], 0.3 * scale, atol=1e-10)
+
+
 def test_short_intervals_and_uniform_camera_motion(tmp_path):
     data = scene(tmp_path)
     for row in data["keys"]:
