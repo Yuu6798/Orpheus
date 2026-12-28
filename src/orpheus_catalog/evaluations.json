@@ -9973,6 +9973,70 @@
         "遠近の付いたカメラ"
       ],
       "source": "docs/evaluations.md の「原画を頼むコマをエンジンが決めたときの枚数と画素差」"
+    },
+    {
+      "id": "eval.daedalus.perform.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "5カットの演技を、同じ設定画と拍表から2回作ると画素と物理の記録は一致するか。",
+      "targets": [
+        "daedalus.perform"
+      ],
+      "design": "設定画の正面、横と8方向を登録し、キメ31個、30 fps、1280×720の15秒を独立に2回生成した。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "出力コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 450
+        },
+        {
+          "metric": "matched_files",
+          "label": "一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 452
+        },
+        {
+          "metric": "posed_keys",
+          "label": "姿勢のキー",
+          "unit": "count",
+          "stat": "single",
+          "value": 31
+        },
+        {
+          "metric": "iris_filtered_frames",
+          "label": "前景の効果を抑制したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 54
+        },
+        {
+          "metric": "iris_filtered_pixels",
+          "label": "前景の効果を抑制した画素",
+          "unit": "pixels",
+          "stat": "single",
+          "value": 7923
+        },
+        {
+          "metric": "max_inside_mm",
+          "label": "標準人体と鎖の最大めり込み",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0.0015
+        }
+      ],
+      "headline": "5カット450コマを独立に2回作り、全452ファイルが一致した。",
+      "limitations": [
+        "一組の私有素材での記録。輪郭の復元や衣装の形状自体を数値で保証しない。"
+      ],
+      "not_measured": [
+        "他環境でのビット一致",
+        "別の衣装を使った演技の採用率"
+      ],
+      "source": "docs/evaluations.md の「多方向の設定画による五カットの検査」"
     }
   ]
 }

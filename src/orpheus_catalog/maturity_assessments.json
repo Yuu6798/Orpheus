@@ -1212,6 +1212,24 @@
       "promotion_criteria": ["複数の実制作で遮蔽と動きの採否を記録する。描いた絵を渡した制作を 1 本含める。"]
     },
     {
+      "ids": ["daedalus.perform"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "一組の実素材と合成した設定画で再生成を確認した。",
+      "scope": "正面の腕の分離、横顔、8方向の回転と拍に合わせた演技の合成。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 多方向の設定画で演技する",
+          "summary": "正面の腕の分離、横顔、8方向の回転と拍に合わせた演技の合成。"
+        }
+      ],
+      "limitations": ["正面の登録点と袖の輪郭は素材ごとに必要。視点の切り替えで隠れた指や髪形は推定になる。"],
+      "promotion_criteria": ["別衣装の制作で接地と腕の重なりを検収する。"]
+    },
+    {
       "ids": ["daedalus.demo"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-25",
