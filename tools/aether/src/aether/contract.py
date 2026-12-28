@@ -17,6 +17,7 @@ import PIL
 import scipy
 
 from . import __version__
+from .waiting import publish
 
 SPEC = "aether-spec/0.1"
 MANIFEST = "aether-manifest/0.1"
@@ -417,7 +418,7 @@ def destination(target):
         yield work
         if target.is_dir():
             target.rmdir()
-        work.rename(target)
+        publish(work, target)
     finally:
         if work.is_dir():
             shutil.rmtree(work)

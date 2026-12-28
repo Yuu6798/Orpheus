@@ -10,6 +10,8 @@
 !/src/aether/
 /src/aether/**
 !/src/aether/*.py
+!/src/aether/laplace/
+!/src/aether/laplace/*.py
 !/src/aether/viewer/
 !/src/aether/viewer/*.py
 !/src/aether/viewer/splat.html

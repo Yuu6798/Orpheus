@@ -39,6 +39,7 @@ uv run --no-sync --project tools/daedalus daedalus replay projects/doll/spec.jso
 ## 造形、振付、撮影の分担
 
 Daedalus は形・塗り・リグ・揺れと、立つ・歩く・走る、確認用ポーズを担当します。[Terpsichore](terpsichore.md) に `bind.npz` を渡し、生成された `target.npz` を元の設計書の `motion` に戻すと、その骨格で再生できます。`motion.npz` と `motion.bvh` も読めます。ダンスの生成とリグ移植は Terpsichore で行います。
+踊る人物を景色の中で動画にするまでの順番は[譜面から、計算だけで動画を描く](recipes/laplace-film.md)にあります。
 
 [model3d](model3d.md) の環境は別に用意します。すでに他の extra も使っている環境では、その指定を残してください。
 

@@ -154,7 +154,8 @@ def test_independence_and_commands():
             elif isinstance(node, ast.ImportFrom):
                 names = [node.module or ""]
             for name in names:
-                assert name.split(".")[0] not in {"mv_pipeline", "daedalus", "terpsichore", "random", "time"}
+                assert name.split(".")[0] not in {"mv_pipeline", "daedalus", "terpsichore", "random"}
+                assert name != "time" or path.name == "waiting.py"
     help_text = cli.parser().format_help()
     for cmd in ("demo", "bake", "stage", "render", "verify", "replay", "freeze"):
         assert cmd in help_text

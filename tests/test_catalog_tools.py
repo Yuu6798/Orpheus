@@ -195,7 +195,7 @@ def test_aether_is_discoverable_without_loading_its_python_environment(monkeypat
     monkeypatch.setitem(sys.modules, "aether", None)
     monkeypatch.setitem(sys.modules, "aether.cli", None)
     index = capability_catalog.build_catalog(runtime=False)
-    commands = ("demo", "bake", "stage", "render", "shot", "preview", "verify", "replay", "freeze")
+    commands = ("demo", "bake", "stage", "render", "shot", "laplace", "preview", "verify", "replay", "freeze")
     assert index["components"]["aether"]["commands"] == len(commands)
     for command in commands:
         item = capability_catalog.get_item(index, f"aether.{command}")
@@ -214,6 +214,9 @@ def test_aether_is_discoverable_without_loading_its_python_environment(monkeypat
     stage = capability_catalog.search_catalog(index, "深度オクルージョン", limit=1)["results"][0]["item"]
     assert stage["id"] == "aether.stage" and "room_depth" in stage["outputs"]
     assert capability_catalog.search_catalog(index, "mv dance passes", limit=1)["results"][0]["item"]["id"] == "mv.dance.passes"
+    for query, wanted in {"ラプラス予測描写": "aether.laplace", "順逆の検算で中割り": "aether.laplace",
+                          "譜面から動画までを計算だけで": "workflow.laplace_film", "数式だけでダンス動画": "workflow.laplace_film"}.items():
+        assert capability_catalog.search_catalog(index, query, limit=1)["results"][0]["item"]["id"] == wanted, query
 
 
 def test_source_only_entries_are_not_offered_by_a_wheel(monkeypatch):
