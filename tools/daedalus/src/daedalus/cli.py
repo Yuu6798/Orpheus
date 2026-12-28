@@ -27,6 +27,7 @@ def parser():
     command("head", "kit target", "レイヤー分解図を読み、頭の設計書と確認用の絵を作る")
     between = command("inbetween", "take plan target", "少数の原画と関節・鎖・部品の投影から中割りを作る")
     between.add_argument("--drawings", type=Path, help="頼まれたコマの絵（000030.png など）を入れたフォルダー")
+    command("drawings", "plan target", "顔の原画から、まぶた・髪・手・文字を分けて中割りを作る")
     command("perform", "plan target", "正面、側面、8方向の設定画を3D姿勢と拍表で動かす")
     command("recast", "take ledger motion profile target", "新しい衣装の動きと接写の塗膜を演出台帳に合わせる")
     m = command("measure", "take target", "設定画と重ね、直す位置を出す")
@@ -54,6 +55,7 @@ def main(argv=None):
     from .build import build
     from .contract import canonical
     from .demo import demo
+    from .drawings.direct import drawings
     from .drawn.kit import crops
     from .drawn.recipe import head
     from .exporters.blender import blender
@@ -69,6 +71,7 @@ def main(argv=None):
         for fn in (
             demo,
             build,
+            drawings,
             crops,
             head,
             inbetween,

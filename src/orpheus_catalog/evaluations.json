@@ -10376,6 +10376,98 @@
         "袖や裾の内側と、絵を描き替える目と口"
       ],
       "source": "docs/evaluations.md の「光を前後から言い当てた絵と全部を測った絵」"
+    },
+    {
+      "id": "eval.daedalus.drawings.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "接写の7枚から髪の遅れを口角へ伝えず、途中の原画を使わずに動きを補えるか。",
+      "targets": [
+        "daedalus.drawings"
+      ],
+      "design": "許諾済みの接写2種（1280×720と416×312）から24 fpsの原画7枚と対応点を用意した。それぞれ別の出力先に70コマを2回生成した。原画7枚と最後の静止・明転18コマを除き、同じ素材の中間45コマと比較した。RGBを標準偏差2 pxでぼかし、いずれかのチャンネルで絶対差が32を超えた面積率をコマごとに求めた。大きな傾きの前後5コマで、ばねの有無による両側の原画の口角周囲7 pxの頂点座標差も測った。",
+      "results": [
+        {
+          "metric": "total_files",
+          "label": "2組で一致したファイル数",
+          "unit": "files",
+          "stat": "single",
+          "value": 144
+        },
+        {
+          "metric": "each_generated",
+          "label": "各素材の中間コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 45
+        },
+        {
+          "metric": "full_mean",
+          "label": "正面の平均差分面積",
+          "unit": "%",
+          "stat": "single",
+          "value": 11.30285
+        },
+        {
+          "metric": "full_hold",
+          "label": "正面の近い原画を固定した平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 19.11565
+        },
+        {
+          "metric": "full_cross",
+          "label": "正面の単純混合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 19.39833
+        },
+        {
+          "metric": "angled_mean",
+          "label": "傾きの大きい接写の平均差分面積",
+          "unit": "%",
+          "stat": "single",
+          "value": 18.13055
+        },
+        {
+          "metric": "angled_hold",
+          "label": "傾きの大きい接写の原画固定の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 27.8892
+        },
+        {
+          "metric": "angled_cross",
+          "label": "傾きの大きい接写の単純混合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 29.86378
+        },
+        {
+          "metric": "angled_worst",
+          "label": "傾きの大きい接写の最大差分面積",
+          "unit": "%",
+          "stat": "single",
+          "value": 47.60540
+        },
+        {
+          "metric": "mouth_drift",
+          "label": "髪のばねによる口角付近の頂点移動量の最大値",
+          "unit": "pixels",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "接写2種で全144ファイルが再現した。中間45コマの平均差分面積は正面11.30%、傾いた顔18.13%。",
+      "limitations": [
+        "2種の映像に別々の原画と手作業の対応点を使った。近い原画の固定より差が小さかったのは正面で41コマ、傾いた顔で37コマ。",
+        "文字は消去と再配置を含む。画面外や隠れた手、衣装、背景は推定を含み、原画だけで元映像を完全復元できるわけではない。"
+      ],
+      "not_measured": [
+        "別OSでのバイト一致、口角の見え方の主観評価、異なる描画実装との画素一致"
+      ],
+      "source": "docs/evaluations.md の「接写の原画七枚と髪の遅れ」"
     }
   ]
 }
