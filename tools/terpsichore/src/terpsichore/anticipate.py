@@ -69,6 +69,19 @@ def lengths(rest, index):
     return norm(np.diff(rest[index : index + 3], axis=0))
 
 
+def anticipate_arms(goals, poses, lo, backward):
+    """Extrapolate the directions of the two arm segments, keeping their starting lengths."""
+    if not backward.any():
+        return
+    for side in SIDES:
+        a = NAMES.index("UpperArm." + side)
+        arm = goals[backward, a : a + 3]
+        start = poses[lo[backward], a : a + 3]
+        lengths_m = norm(np.diff(start, axis=1))
+        segments = unit(np.diff(arm, axis=1)) * lengths_m[..., None]
+        goals[backward, a + 1 : a + 3] = arm[:, :1] + np.cumsum(segments, axis=1)
+
+
 def aim(rotations, start, index, target, pole, rest):
     upper, lower = lengths(rest, index)
     mid, end = two_link(start, target, upper, lower, pole, margin=1e-5)
@@ -106,6 +119,7 @@ class Retarget:
         frames = np.arange(start, stop + 1)
         lo, hi, u, counter = phase(times, frames, self.fps, self.profile)
         goals = poses[lo] + (poses[hi] - poses[lo]) * u[:, None, None]
+        anticipate_arms(goals, poses, lo, u < 0)
 
         def degrees(name):
             angles = np.unwrap([number(k.get(name, 0), name, -180, 180) for k in keys], period=360)
@@ -149,6 +163,9 @@ class Retarget:
             i = NAMES.index("Thigh." + side)
             delta = (goals[:, i + 2] - self.source[i + 2]) * self.leg_scale(side)
             ankle = self.rest[i + 2] + delta
+            # Rotate actor-local feet about the moving pelvis before pinning world contacts.
+            pivot = root[:, :2]
+            ankle[:, :2] = pivot + mv(yaw[:, :2, :2], ankle[:, :2] - pivot)
             ankle[:, 2] += self.soles[side] - self.rest[i + 2, 2]
             support[:, j] = contacts(keys, frames, side, ankle, self.soles[side])
             hip = mv(yaw, self.rest[i] - self.rest[0])
