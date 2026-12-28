@@ -425,16 +425,17 @@ def test_docs_table_repeats_each_id_and_headline():
         assert rows[identifier][columns.index("結果の要点")] == record["headline"], identifier
 
 
-def test_aether_measurements_target_only_registered_commands():
+@pytest.mark.parametrize("tool,command", [("aether", "stage"), ("daedalus", "inbetween")])
+def test_render_measurements_target_only_registered_commands(tool, command):
     document = _document()
-    document["evaluations"][0]["targets"] = ["aether.stage", "aether.render"]
+    document["evaluations"][0]["targets"] = [f"{tool}.{command}", f"{tool}.render"]
     assert validation_errors("evaluations", document) == []
     assert evaluations.evaluation_errors(document) == []
     catalog = build_catalog()
     assert evaluations.evaluation_reference_errors(catalog, document) == []
-    document["evaluations"][0]["targets"] = ["aether.no-such-command"]
+    document["evaluations"][0]["targets"] = [f"{tool}.no-such-command"]
     assert evaluations.evaluation_reference_errors(catalog, document) == [
-        {"code": "UNKNOWN_EVALUATION_TARGET", "id": ONE_IMAGE, "target": "aether.no-such-command"}
+        {"code": "UNKNOWN_EVALUATION_TARGET", "id": ONE_IMAGE, "target": f"{tool}.no-such-command"}
     ]
 
 
