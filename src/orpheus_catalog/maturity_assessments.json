@@ -1189,6 +1189,24 @@
       "promotion_criteria": ["実際のキャラクターの制作 1 本で、対応表から描画と衣装の検査まで通して記録する。"]
     },
     {
+      "ids": ["daedalus.inbetween"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成人形の歩行で確かめた。",
+      "scope": "固定した正投影での関節・鎖の自動投影、部品ごとの変形と原画への着地。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 原画から歩行を中割りする",
+          "summary": "固定した正投影での関節・鎖の自動投影、部品ごとの変形と原画への着地。"
+        }
+      ],
+      "limitations": ["キメの間で隠れていた動作や速い回転は復元できない。"],
+      "promotion_criteria": ["複数の実制作で遮蔽と動きの採否を記録する。"]
+    },
+    {
       "ids": ["daedalus.demo"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-25",

@@ -77,6 +77,11 @@
     {"name": "kit", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "KIT", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
+  "daedalus.inbetween": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "plan", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PLAN", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+  ],
   "daedalus.measure": [
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},

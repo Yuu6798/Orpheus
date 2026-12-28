@@ -9780,6 +9780,77 @@
         "15度を超える回り込み"
       ],
       "source": "docs/evaluations.md の「原画の接写に起伏を付けて粒子と重ねる」"
+    },
+    {
+      "id": "eval.daedalus.inbetween.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "固定した斜めの投影で原画だけから歩行の中間を描くと、原画を固定したときや混ぜたときとどれだけ違うか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "合成人形を30 fpsで20〜84コマまで描画し、8コマごとの9枚以外は照合時だけ使用。解析の対象は56コマ。",
+      "results": [
+        {
+          "metric": "key_drawings",
+          "label": "原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 9
+        },
+        {
+          "metric": "generated_frames",
+          "label": "中割り",
+          "unit": "frames",
+          "stat": "single",
+          "value": 56
+        },
+        {
+          "metric": "warped_mean",
+          "label": "中割りの差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 2.809
+        },
+        {
+          "metric": "warped_median",
+          "label": "中割りの差分面積の中央値",
+          "unit": "%",
+          "stat": "single",
+          "value": 2.519
+        },
+        {
+          "metric": "hold_mean",
+          "label": "最近傍固定の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.179
+        },
+        {
+          "metric": "cross_mean",
+          "label": "単純な混合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.648
+        },
+        {
+          "metric": "matching_files",
+          "label": "再生成で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 76
+        }
+      ],
+      "headline": "歩行の中間56コマで差分面積は平均2.81%。最近傍固定は4.18%、単純混合は4.65%。",
+      "limitations": [
+        "合成人形の固定カメラ1件。足の運びや新たに見える部位の誤差が残る。"
+      ],
+      "not_measured": [
+        "実制作での採用率",
+        "高密度の立体描画との速度比"
+      ],
+      "source": "docs/evaluations.md の「歩行の原画と中間の画素差」"
     }
   ]
 }
