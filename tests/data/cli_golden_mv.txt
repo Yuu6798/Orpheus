@@ -17,6 +17,7 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   archive             作業データの整理・Google Drive 退避・復元
   story               世界観と素材を管理し、曲から絵コンテを作る
   decompile           自作・許諾動画のカット、キメと背景を演出台帳にする
+  decompile-recast    演出台帳を別体格・別衣装で再演する
 
 画面で作業する
   workbench           編集・試写・ほかの命令をまとめた手元用の画面を開く
@@ -83,7 +84,7 @@ options:
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--lock-wait"], "dest": "lock_wait", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "SECONDS"}
 {"options": ["--detailed-exit-codes"], "dest": "detailed_exit_codes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "decompile", "workflow", "formats", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-clip", "song-history", "workbench", "features", "story"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "decompile", "decompile-recast", "workflow", "formats", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-clip", "song-history", "workbench", "features", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -1860,6 +1861,33 @@ options:
 {"options": ["--beats"], "dest": "beats", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--marks"], "dest": "marks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv decompile-recast
+usage: mv decompile-recast [-h] --out OUT [--backend {numpy,numba}] [--terpsichore TERPSICHORE] [--daedalus DAEDALUS] [--aether AETHER] ledger take profile
+
+positional arguments:
+  ledger                確認済みのキメとカメラを含む演出台帳のフォルダー
+  take                  差し替え用の鎖を保存した Daedalus モデル
+  profile               体格、衣装、接写と前景の設定 JSON
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             映像、深度と検査記録を保存する新しいフォルダー
+  --backend {numpy,numba}
+                        描画に使う実装
+  --terpsichore TERPSICHORE
+                        terpsichore のコマンド名または実行ファイルの絶対パス
+  --daedalus DAEDALUS   daedalus のコマンド名または実行ファイルの絶対パス
+  --aether AETHER       aether のコマンド名または実行ファイルの絶対パス
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "take", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--backend"], "dest": "backend", "action": "_StoreAction", "nargs": null, "const": null, "default": "numpy", "type": null, "choices": ["numpy", "numba"], "required": false, "metavar": null}
+{"options": ["--terpsichore"], "dest": "terpsichore", "action": "_StoreAction", "nargs": null, "const": null, "default": "terpsichore", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--daedalus"], "dest": "daedalus", "action": "_StoreAction", "nargs": null, "const": null, "default": "daedalus", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--aether"], "dest": "aether", "action": "_StoreAction", "nargs": null, "const": null, "default": "aether", "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv workflow
 usage: mv workflow [-h] {plan,prepare,check,omit,restore} ...
 

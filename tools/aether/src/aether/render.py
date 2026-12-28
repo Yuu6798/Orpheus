@@ -9,7 +9,8 @@ from .deform import deform, illuminate, motion
 from .fields import Petals, field
 from .lighting import probe
 from .materials import base_rgb
-from .raster import Gaussians, cameras, options, rasterize
+from .raster import Gaussians, cameras, rasterize
+from .recast import film_options, rim
 from .reuse import FrameInputs
 from .shutter import CharacterShutter, exposure, stage_cloud
 from .stage import save_frame
@@ -61,6 +62,8 @@ def _scene(
         return Layers(scene=room, materials=materials, collapsed=surface.collapsed)
     light = probe(stage, camera, data.get("light_probe_radius_m", 3))
     char = illuminate(static, surface, camera, light, data.get("character_light"), look=data.get("look"))
+    if "recast" in data:
+        char = rim(data["recast"], static, char, surface.normal, camera, track.at(camera.T)[1])
     if shutter is not None:
         char = shutter.character(char, static, track)
     elif (curve := scene_motion.curves.at(camera.T)) is not None:
@@ -70,7 +73,7 @@ def _scene(
         wind, petals = scene_motion.wind, scene_motion.petals.get(i)
         fx = field(config, camera, shots, static=static, positions=surface.mu, wind=wind, petals=petals)
         effects.append(shutter.effect(fx, config, shots, wind=wind, petals=petals) if shutter is not None else fx)
-    if "closeup25d" in data and effects:
+    if "closeup25d" in data and effects and "recast" not in data:
         from .closeup25d import eye_guards
 
         group = Gaussians.join(*effects)
@@ -128,11 +131,14 @@ def render(design, folder, *, previous=None, backend="numpy"):
             data, static, track, camera, shots, stage, shutter, backend=backend, scene_motion=scene_motion
         )
         del stage, shutter
-        rgb, depth = rasterize(scene.film, camera, backend=backend, **options(data))
+        opts = film_options(data, static, camera)
+        rgb, depth = rasterize(scene.film, camera, backend=backend, **opts)
         row = save_frame(folder, "frames_beauty", camera, rgb)
         beauty.append(row)
         z = save_frame(folder, "frames_depth", camera, depth)
         rows.append(dict(row, depth=z["file"], count=len(scene.film.mu), input_sha256=key))
+        if "iris" in opts:
+            rows[-1]["recast"] = opts["iris"].report()
         if scene.collapsed:
             rows[-1]["collapsed_tangents"] = scene.collapsed
         del scene

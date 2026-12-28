@@ -66,6 +66,17 @@ def test_independent_tools_share_the_pins_and_cooldown_and_are_watched_by_depend
     assert dependabot.count("default-days: 7\n") == 2
 
 
+@pytest.mark.parametrize("package", ["daedalus", "aether"])
+def test_independent_tool_module_list_matches_runtime_sources(package):
+    """Editable installs can mask a missing module in both the sdist and wheel."""
+    root = Path(__file__).resolve().parents[1] / "tools" / package
+    with (root / "pyproject.toml").open("rb") as stream:
+        included = tomllib.load(stream)["tool"]["hatch"]["build"]["only-include"]
+    sources = {path.relative_to(root).as_posix() for path in (root / "src" / package).rglob("*.py")}
+    assert sources
+    assert {item for item in included if item.startswith("src/") and item.endswith(".py")} == sources
+
+
 def test_every_page_is_in_each_list_of_the_distribution(monkeypatch):
     """画面のファイルを足したら、sdist・試用キット・wheel の検査の 3 つの一覧にも足す。"""
     root = Path(__file__).resolve().parents[1]

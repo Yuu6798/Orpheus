@@ -129,6 +129,7 @@ def validate(data):
             "closeup25d",
             "bake",
             "splats_static",
+            "recast",
             "morph_weights",
             "fields",
             "wind",
@@ -162,6 +163,10 @@ def validate(data):
         number(value, f"look.{key}", lower=0, upper=1, positive=key == "ink_threshold")
     light = data.get("character_light", {})
     keys(light, ("rim_gain", "forward_gain", "highlight_knee"), "character_light")
+    if "recast" in data:
+        from .recast import validate as validate_recast
+
+        validate_recast(data["recast"])
     for key, value in light.items():
         level = number(value, f"character_light.{key}", lower=0)
         if key == "highlight_knee" and level >= 1:

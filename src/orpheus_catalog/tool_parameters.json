@@ -91,6 +91,13 @@
     {"name": "plan", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PLAN", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
+  "daedalus.recast": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "ledger", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "LEDGER", "action": "_StoreAction"},
+    {"name": "motion", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "MOTION", "action": "_StoreAction"},
+    {"name": "profile", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PROFILE", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+  ],
   "daedalus.recipe": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "out", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "OUT", "action": "_StoreAction"}
@@ -423,6 +430,12 @@
     {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "keep_cache", "options": ["--keep-cache"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "terpsichore.recast": [
+    {"name": "ledger", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "LEDGER", "action": "_StoreAction"},
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "profile", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PROFILE", "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIRECTORY", "action": "_StoreAction"}
   ],
   "terpsichore.recipe": [
     {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},

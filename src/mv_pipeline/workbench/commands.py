@@ -13,14 +13,14 @@ from ..validate import require
 # 画面の見出しごとの命令。前方一致で、下の EXCLUDED を除く。
 GROUPS = (("動画を作る", ("song", "song-clip", "fx draft", "fx draft-copy", "fx quick", "cue-movie", "overlay", "layer")),
           ("時刻と発音", ("lyrics", "mora-draft", "cue-editor", "lipsync", "mouth-track", "lyric-motion", "gate")),
-          ("fx のカットとタイムライン", ("fx",)), ("ダンス", ("dance",)), ("絵コンテ", ("story", "decompile")),
+          ("fx のカットとタイムライン", ("fx",)), ("ダンス", ("dance",)), ("絵コンテ", ("story", "decompile", "decompile-recast")),
           ("点検と工程", ("inspect", "workflow", "handoff check", "handoff unpack", "sheet")),
           ("音源", ("audio",)), ("書き出しと整理", ("deliver", "export", "song-history", "archive plan", "archive list", "archive verify")))
 # 外へ送る・ほかのプログラムやコードを指定して動かすものは、画面に出さない。CLI で明示したときだけ使う
 EXCLUDED = {"fx legacy", "gate detect", "archive upload", "archive fetch", "archive send", "archive check-drive", "archive release",
             "archive bind", "archive seal", "archive unseal", "handoff run", "handoff request", "run-adapter"}
 HIDDEN = {"--hooks", "--vlm", "--allow-send", "--vlm-packet", "--vlm-response", "--vlm-legacy-response", "--renderer", "--python",
-          "--python-flags", "--adapter", "--crypt", "--json", "--quiet", "--brief"}
+          "--python-flags", "--adapter", "--crypt", "--json", "--quiet", "--brief", "--terpsichore", "--daedalus", "--aether"}
 
 
 def _leaves(parser, path=()):
@@ -151,16 +151,20 @@ def verify(argv, folders):
     offered = {row["command"] for group in catalog() for row in group["commands"]}
     if " ".join(used) not in offered:
         raise RecoveryError("画面から動かせない命令です。", code="INVALID_INPUT")
+    # 検査用のパーサーだけで既定値を省く。既定の名前と同じ値を明示した場合も見落とさない。
+    hidden = [a for a in leaf._actions if HIDDEN & set(a.option_strings)]
+    for action in hidden:
+        action.default = argparse.SUPPRESS
     try:
         given = vars(parser.parse_args(argv))
     except SystemExit:                             # --help など。命令としては何もしない
         _error(" ".join(argv))
     for action in leaf._actions:
+        if action in hidden and action.dest in given:
+            raise RecoveryError(f"画面からは使えない指定です: {action.option_strings[-1]}", code="PERMISSION_DENIED")
         value = given.get(action.dest, action.default)
         if value is action.default or value == action.default:
             continue                               # 命令が決めた値で、画面からの値ではない
-        if HIDDEN & set(action.option_strings):
-            raise RecoveryError(f"画面からは使えない指定です: {action.option_strings[-1]}", code="PERMISSION_DENIED")
         for part in _values(value):
             if isinstance(part, Path):
                 folders.hold(part)

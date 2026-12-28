@@ -218,6 +218,12 @@ def construct(design, folder):
     skeleton = assembly.skeleton
     bind(mesh, parts, coords, skeleton, config)
     soles = export_bind(folder, skeleton, mesh)
+    if "recast" in spec:
+        if spec["recast"] is not True:
+            raise ValueError("set recast to true to save the numerical rig")
+        from .recast.rig import snapshot
+
+        snapshot(folder, skeleton, assembly.chains)
     film = films.main(design, skeleton, mesh)
     others = list(films.others(design, skeleton, mesh))
     if film.report:

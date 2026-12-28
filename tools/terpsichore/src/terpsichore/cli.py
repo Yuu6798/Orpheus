@@ -28,6 +28,9 @@ def parser():
     p = argparse.ArgumentParser(prog="terpsichore", description="ローカルの振付生成、動作復元、移植と再現照合")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
+    recast = sub.add_parser("recast", help="演出台帳のキメを別の体格と衣装に合わせて動かす")
+    for name in ("ledger", "take", "profile", "directory"):
+        recast.add_argument(name, type=Path, metavar=name.upper())
     demo = sub.add_parser("demo", help="素材不要の振付と model3d レシピを作る")
     demo.add_argument("directory", type=Path)
     demo.add_argument("--bpm", type=float, help="一定のテンポ（既定 120）")
@@ -251,6 +254,10 @@ def _execute_verify(a, directory):
 
 
 def execute(a):
+    if a.cmd == "recast":
+        from .recast import recast
+
+        return recast(a.ledger, a.take, a.profile, a.directory)
     if a.cmd == "dance" and a.step == "words":
         return words()
     if a.cmd == "dance" and a.step == "new":

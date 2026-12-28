@@ -26,6 +26,39 @@ def _decompile_parser(commands):
     p.add_argument("--marks", type=Path, help="確認済みのキメの関節と手足の面積を指定する JSON")
     p.add_argument("--out", type=Path, required=True, help="台帳を保存する新しいフォルダー")
 
+    r = commands.add_parser("decompile-recast", help="演出台帳を別体格・別衣装で再演する")
+    r.add_argument("ledger", type=Path, help="確認済みのキメとカメラを含む演出台帳のフォルダー")
+    r.add_argument("take", type=Path, help="差し替え用の鎖を保存した Daedalus モデル")
+    r.add_argument("profile", type=Path, help="体格、衣装、接写と前景の設定 JSON")
+    r.add_argument("--out", type=Path, required=True, help="映像、深度と検査記録を保存する新しいフォルダー")
+    r.add_argument("--backend", choices=["numpy", "numba"], default="numpy", help="描画に使う実装")
+    for name, description in (
+        ("terpsichore", "terpsichore のコマンド名または実行ファイルの絶対パス"),
+        ("daedalus", "daedalus のコマンド名または実行ファイルの絶対パス"),
+        ("aether", "aether のコマンド名または実行ファイルの絶対パス"),
+    ):
+        r.add_argument("--" + name, default=name, help=description)
+
+
+def recast_command(args):
+    _require_fx()
+    from ..decompile.recast import recast
+    from ..io import PipelineError
+
+    try:
+        return recast(
+            args.ledger,
+            args.take,
+            args.profile,
+            args.out,
+            backend=args.backend,
+            terpsichore=args.terpsichore,
+            daedalus=args.daedalus,
+            aether=args.aether,
+        )
+    except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        raise PipelineError(f"再演用の入力または出力が不正です。{exc}") from exc
+
 
 def decompile_command(args):
     _require_fx()

@@ -384,7 +384,7 @@ def _protect(alpha, batch, order, z, active, masks):
             alpha[rows] *= 1 - (t * t * (3 - 2 * t))[:, None] * mask[active]
 
 
-def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None, order=None, masks=()):
+def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None, order=None, masks=(), eye=None):
     """Front-to-back transmittance, including threshold crossings at a batch boundary."""
     color = np.zeros((len(xy), 3))
     depth = np.zeros(len(xy))
@@ -395,6 +395,9 @@ def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau, peak=None, order=None
         alpha = _alpha(xy[active], uv[batch], inverse[batch], opacity[batch])
         if masks:
             _protect(alpha, batch, order, z, active, masks)
+        if eye is not None:
+            eye[0].protect(eye[1], alpha, batch, z, active)
+            eye[0].audit(eye[1], alpha, batch, z, active)
         trans = np.empty((len(batch) + 1, alpha.shape[1]))
         trans[0] = transmission[active]
         np.subtract(1, alpha, out=trans[1:])
@@ -434,15 +437,21 @@ def rasterize(
     transparent=False,
     backend="numpy",
     stats=None,
+    iris=None,
 ):
     """RGB8 and near-white Z16. Uncovered pixels have the far code (zero)."""
     width, height = camera.size
     near, far = depth_range_m
     uv, z, cov, rgb, alpha, order = project(cloud, camera, lens or {}, return_order=True, stats=stats)
-    if not cloud.guards:
-        order = None
     xx, xy, yy = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 1]
     inverse = np.column_stack((yy, -2 * xy, xx)) / (xx * yy - xy**2)[:, None]
+    if iris is not None:
+        iris.project(camera.size, order, uv, cov, inverse, alpha, z)
+    if not cloud.guards:
+        order = None
+    background = np.asarray(background_rgb)
+    if background.shape not in ((3,), (height, width, 3)):
+        raise ValueError("expected one RGB colour or a camera-sized plate")
     frame = np.zeros((height, width, 4 if transparent else 3), dtype=np.uint8)
     # The byte bound applies only to nonnegative, opaque output. Straight RGBA needs full coverage.
     peak = None
@@ -457,19 +466,35 @@ def rasterize(
         from .fast import draw
 
         tiles = draw(
-            uv, cov, inverse, alpha, rgb, z, order, cloud.guards, background_rgb, tau_occ, near, far, frame, depth
+            uv,
+            cov,
+            inverse,
+            alpha,
+            rgb,
+            z,
+            order,
+            cloud.guards,
+            background_rgb,
+            tau_occ,
+            near,
+            far,
+            frame,
+            depth,
+            defer=None if iris is None else iris.defer,
         )
     for x, y, ids in tiles:
         h, w = min(TILE, height - y), min(TILE, width - x)
         pixels = tile[:h, :w].reshape(-1, 2) + [x, y]
         masks = [(g, m) for g in cloud.guards if (m := g.mask(pixels)) is not None]
-        color, hit, trans = _composite(ids, pixels, uv, inverse, alpha, rgb, z, tau_occ, peak, order, masks)
+        eye = (iris, iris.tiles[x, y]) if iris is not None and (x, y) in iris.tiles else None
+        color, hit, trans = _composite(ids, pixels, uv, inverse, alpha, rgb, z, tau_occ, peak, order, masks, eye)
         if transparent:
             coverage = 1 - trans
             straight = np.divide(color, coverage[:, None], out=np.zeros_like(color), where=coverage[:, None] > 0)
             color = np.column_stack((straight, coverage))
         else:
-            color += trans[:, None] * background_rgb
+            plate = background if background.ndim == 1 else background[y : y + h, x : x + w].reshape(-1, 3)
+            color += trans[:, None] * plate
         normalized = np.where(hit > 0, np.clip((far - hit) / (far - near), 0, 1), 0)
         # Preserve values above display white through CoC attenuation and all depth layers.
         frame[y : y + h, x : x + w] = np.rint(np.clip(color, 0, 1) * 255).reshape(h, w, frame.shape[2])
