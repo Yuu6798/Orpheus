@@ -166,6 +166,8 @@ def write_viewer(folder, design, mesh, sk, views, films, breath):
         maps=[encoded((folder / path).read_bytes()) for path in maps],
         draws=draws,
     )
+    if "chiaroscuro_rim" in look:
+        data["chiaroscuro_rim"] = look["chiaroscuro_rim"]
     if finished is not None:
         low, high = mesh["vertices"][:, 2].min(), mesh["vertices"][:, 2].max()
         margin = design.data.get("atlas", {}).get("margin", 4)

@@ -12,6 +12,7 @@ from itertools import groupby, product
 import numpy as np
 
 from ..craft.sway import WORST, Solver, worst
+from .hair import HairWave, spread
 
 FADE_S = 0.2
 GRID = tuple(product((0.0, -0.2, 0.25), (1.0, 0.85, 1.2), (1.0, 0.8, 1.2)))
@@ -24,13 +25,16 @@ class Options:
     limit_mm: float = 0.5
     lead_s: float = 1.0
     warmup_s: float = 3.0
+    hair_wave: HairWave | None = None
 
     @classmethod
     def parse(cls, values, laps):
         if laps != 1:
             raise ValueError("lookahead requires a non-looping clip (laps=1)")
-        if not isinstance(values, dict) or set(values) - {"lead_s", "warmup_s", "limit_mm"}:
-            raise ValueError("lookahead expects limit_mm, lead_s and warmup_s")
+        if not isinstance(values, dict) or set(values) - {"lead_s", "warmup_s", "limit_mm", "hair_wave"}:
+            raise ValueError("lookahead expects limit_mm, lead_s, warmup_s or hair_wave")
+        values = dict(values)
+        wave = HairWave.parse(values.pop("hair_wave")) if "hair_wave" in values else None
         for name, value in values.items():
             if (
                 type(value) not in (float, int)
@@ -39,7 +43,7 @@ class Options:
                 or (name == "lead_s" and not value)
             ):
                 raise ValueError(f"invalid lookahead {name}")
-        return cls(**values)
+        return cls(**values, hair_wave=wave)
 
 
 def chunks(n, fps, warmup_s):
@@ -88,6 +92,7 @@ class Correction:
     start: int
     stop: int
     target: tuple
+    hair_only: bool = False
 
     def weight(self, time, fps):
         # The ramp runs on physics ticks. Even overlapping corrections join smoothly.
@@ -105,6 +110,8 @@ class Rollout:
         config = copy(sway)
         config.rate = hz
         self.solver = solver = Solver(config, skeleton, fps)
+        if sway.lookahead and sway.lookahead.hair_wave is not None:
+            solver.wind_phase, self.lock_mask = sway.lookahead.hair_wave.bind(sway, len(turn))
         self.fps, self.turn, self.place, self.air = fps, turn, place, air
         self.way = way
         self.settle = round(sway.settle * fps[0] / fps[1])
@@ -123,6 +130,8 @@ class Rollout:
             stiff, damp, hz = REST
             for c in active:
                 w = c.weight(index + tick / s.ticks, self.fps)
+                if c.hair_only:
+                    w = w * self.lock_mask
                 stiff += w * (c.target[0] - stiff)
                 damp += w * (c.target[1] - damp)
                 hz += w * (c.target[2] - hz)
@@ -262,6 +271,8 @@ def solve(sway, skeleton, fps, turn, place, air, options, *, way=None):
                 recomputed_from_frames=changed,
             )
         )
+    wave = options.hair_wave
+    turns = spread(wave, fine, spans, plan, matrices, notes, FIRST[1:], Correction, shared_starts) if wave else []
     after = depths(notes)
     for event in events:
         event["after_mm"] = after[event["frame"] - 1]
@@ -280,6 +291,10 @@ def solve(sway, skeleton, fps, turn, place, air, options, *, way=None):
         events=events,
         remaining=[dict(frame=i + 1, inside_mm=after[i]) for i in peaks(after, limit)],
     )
+    if wave:
+        audit["hair_wave"] = dict(
+            chains=list(wave.chains), travel_rad=wave.travel_rad, w_spread=wave.w_spread, turns=turns
+        )
     return matrices, dict(
         bones=len(sway.bones), ticks=fine.solver.ticks, lookahead=audit, **{k: worst(k, notes) for k in WORST}
     )
