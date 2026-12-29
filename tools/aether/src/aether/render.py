@@ -4,10 +4,10 @@ import math
 from dataclasses import dataclass, replace
 from tempfile import TemporaryDirectory
 
-from . import workers
+from . import keypasses, workers
 from .bake import sample
 from .cloth import Cloth
-from .contract import load_npz, read, write
+from .contract import digest, load_npz, read, write
 from .deform import Motion, deform, illuminate, motion
 from .fields import Petals, field
 from .lighting import probe
@@ -119,6 +119,7 @@ class _Session:
         self.track = track
         self.shots = shots
         self.backend = backend
+        self.layers = keypasses.membership(self.data["key_layers"], static) if "key_layers" in self.data else None
         self.source = StageSource(design)
         self.scene_motion = SceneMotion(design, static, track, shots)
 
@@ -140,10 +141,17 @@ class _Session:
             scene_motion=self.scene_motion,
         )
         opts = film_options(self.data, self.static, camera)
-        rgb, depth = rasterize(scene.film, camera, backend=self.backend, **opts)
+        extra = {}
+        if self.layers is not None:
+            (rgb, depth), extra = keypasses.draw_layers(
+                self.folder, scene.film, camera, self.backend, opts, self.layers
+            )
+        else:
+            rgb, depth = rasterize(scene.film, camera, backend=self.backend, **opts)
         row = save_frame(self.folder, "frames_beauty", camera, rgb)
         z = save_frame(self.folder, "frames_depth", camera, depth)
         row.update(depth=z["file"], depth_sha256=z["sha256"], count=len(scene.film.mu), input_sha256=key)
+        row.update(extra)
         if "iris" in opts:
             row["recast"] = opts["iris"].report()
         if scene.collapsed:
@@ -170,7 +178,7 @@ def _batch(tasks):
     return [session.draw(i, key, *session.environment(i)) for i, key in tasks]
 
 
-def _render_frames(design, session, previous, jobs):
+def _render_frames(design, session, previous, jobs, selected=None):
     track, static, shots = session.track, session.static, session.shots
     motion = session.scene_motion
     frame_inputs = FrameInputs(
@@ -180,10 +188,14 @@ def _render_frames(design, session, previous, jobs):
     # sorting, lighting, rasterization and in-flight buffers, including large closeups.
     w, h = shots[0].size
     reserve = 384 * 1024**2 + 1280 * len(static["mu"]) + 144 * w * h
+    if session.layers is not None:
+        reserve += 192 * len(static["mu"]) + 16 * w * h
     count = workers.worker_count(jobs, (len(shots) + BATCH - 1) // BATCH, reserve)
     rows = []
     batches = {}
     for index, camera in enumerate(shots):
+        if selected is not None and camera.T not in selected:
+            continue
         stage, shutter = session.environment(index)
         key = frame_inputs.at(camera, track, stage, shutter, curve_open=camera.T in motion.curves.frames)
         if previous is not None and (hit := previous.copy(camera.T, key, session.folder)) is not None:
@@ -211,7 +223,7 @@ def _render_frames(design, session, previous, jobs):
         for batch in batches.values():
             rows.extend(session.draw(i, key, *session.environment(i)) for i, key in batch)
     rows.sort(key=lambda row: row["T"])
-    if [row["T"] for row in rows] != [c.T for c in shots]:
+    if [row["T"] for row in rows] != [c.T for c in shots if selected is None or c.T in selected]:
         raise RuntimeError("missing or repeated camera frame")
     return rows, count
 
@@ -228,7 +240,8 @@ def render(design, folder, *, previous=None, backend="numpy", jobs=1):
         raise ValueError("render needs contiguous camera frames for dance finish")
     session = _Session(design, folder, static, track, shots, backend)
     scene_motion = session.scene_motion
-    rows, count = _render_frames(design, session, previous, jobs)
+    selected = keypasses.selection(design, shots)
+    rows, count = _render_frames(design, session, previous, jobs, selected)
     beauty = [{k: row[k] for k in ("T", "f", "file", "sha256", "bytes")} for row in rows]
     write(
         folder / "frames.json",
@@ -239,12 +252,13 @@ def render(design, folder, *, previous=None, backend="numpy", jobs=1):
             resolution=first.size,
             fps=first.fps,
             frames=beauty,
-            missing=[],
+            missing=[] if selected is None else [c.T for c in shots if c.T not in selected],
         ),
     )
-    write(folder / "finish.json", dict(schema_version="dance-finish/0.1", frames="frames.json"))
+    if len(rows) == len(shots):
+        write(folder / "finish.json", dict(schema_version="dance-finish/0.1", frames="frames.json"))
     summary = dict(
-        frames=len(shots),
+        frames=len(rows),
         resolution=first.size,
         fps=first.fps,
         character_splats=len(static["mu"]),
@@ -270,6 +284,12 @@ def render(design, folder, *, previous=None, backend="numpy", jobs=1):
         tau_occ=data.get("tau_occ", 0.5),
         samples=rows,
     )
+    if session.layers is not None:
+        report["key_layers"] = keypasses.groups(session.layers, static)
+        report["background_rgb"] = [round(v * 255) for v in data.get("background_rgb", [0, 0, 0])]
+    if selected is not None:
+        report["key_plan_sha256"] = digest(design.files[data["key_plan"]])
+        report["timeline_frames"] = len(shots)
     if scene_motion.petals:
         report["petal_targets"] = scene_motion.targets()
     write(folder / "render.json", report)

@@ -107,7 +107,7 @@ def load_poses(path):
 
 def motion(design, static):
     take = design.data["take"]
-    poses, fps = load_poses(design.files[f"{take}/poses.npz"])
+    poses, fps = load_poses(design.files[design.data.get("poses", f"{take}/poses.npz")])
     validate_static(static, poses.shape[1])
     names = static["move_names"]
     if (acting := f"{take}/acting.npz") in design.files:
