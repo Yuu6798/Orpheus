@@ -139,6 +139,9 @@ uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --clo
 `--surface-backend numba` を指定できる。三方向への面の投影を格子で索引化し、
 同じ標本の内外と最近接面を単一スレッドで調べる。初回はコンパイルの時間がかかる。
 指定した高速版がない場合は中止する。使用した方式は `surface_contacts.metrics.backend` に記録する。
+高速版で使う NumPy と Numba は本体や Aether と同じ版に固定した。
+旧版の凍結データを再現する場合は同梱のロックを使う。
+版を更新する試験では新しい格子の保存先を用意し、補正結果と検査値を再確認する。
 
 このモードでは無支持が 1 コマでもある場合と、死に時間も失敗とする。
 関節の局所角速度（`--max-deg-s`、既定 2160 度/秒）と、関節位置の速度の二乗平均の半分
