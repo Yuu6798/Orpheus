@@ -12,6 +12,7 @@ SOURCE = "daedalus-preflight/0.1"
 SCHEMA = "gate-preflight-report/0.1"
 REPORT_NAME = "preflight_report.json"
 CHECKS = ("collision_bars", "iris_occlusion", "grounding_and_motion", "interpolation_risk")
+SURFACE = ("surface_contacts", "motion_limits", *CHECKS[1:])
 UNFINISHED = {"not_run", "not_recorded", "partial", "skip"}
 STATES = {"pass", "warn", "fail", "info"} | UNFINISHED
 
@@ -45,11 +46,14 @@ def _read(path):
 
 def _checks(data):
     rows = data.get("checks")
-    if not isinstance(rows, list) or len(rows) != len(CHECKS):
-        raise PipelineError("描画前の検査には 4 行の結果が必要です")
+    if data.get("profile", "bars") not in ("bars", "surface"):
+        raise PipelineError("未対応の描画前検査です")
+    expected = SURFACE if data.get("profile") == "surface" else CHECKS
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        raise PipelineError(f"描画前の検査には {len(expected)} 行の結果が必要です")
     seen = set()
     for row in rows:
-        if (not isinstance(row, dict) or row.get("check") not in CHECKS or row["check"] in seen
+        if (not isinstance(row, dict) or row.get("check") not in expected or row["check"] in seen
                 or not isinstance(row.get("status"), str) or row["status"] not in STATES
                 or not isinstance(row.get("summary"), str) or not isinstance(row.get("metrics"), dict)
                 or not isinstance(row.get("problems"), list)):
@@ -104,7 +108,7 @@ def _status(rows, fail_on_warn=False):
     return "pass_with_warnings" if "warn" in states else "pass"
 
 
-def measure(report, poses=None, keys=None, *, fail_on_warn=False):
+def measure(report, poses=None, keys=None, *, cloth=None, surface_plan=None, fail_on_warn=False):
     source = Path(report)
     data, digest = _read(source)
     rows, plan = _checks(data), _plan(data)
@@ -115,7 +119,7 @@ def measure(report, poses=None, keys=None, *, fail_on_warn=False):
         rows.append({"check": "key_plan", "status": "fail", "summary": "直接描画の漏れが中割りの検査結果に反映されていません"})
     if data["status"] != state or data["technical_pass"] != (state != "fail"):
         rows.append({"check": "report_status", "status": "fail", "summary": "検査行の結果と報告の集計が一致しません"})
-    for key, path in (("poses", poses), ("keys", keys)):
+    for key, path in (("poses", poses), ("keys", keys), ("cloth", cloth), ("surface_plan", surface_plan)):
         if path is not None:
             rows.append(_freshness(data["inputs"], key, Path(path)))
     status = _status(rows, fail_on_warn)
@@ -124,13 +128,13 @@ def measure(report, poses=None, keys=None, *, fail_on_warn=False):
             "fail_on_warn": fail_on_warn}
 
 
-def run(report, out=None, poses=None, keys=None, *, fail_on_warn=False):
+def run(report, out=None, poses=None, keys=None, *, cloth=None, surface_plan=None, fail_on_warn=False):
     source = Path(report)
     out = Path(out) if out else source.with_name(source.stem + "_gate_report")
     target = out / REPORT_NAME
-    if any(target.resolve() == Path(p).resolve() for p in (source, poses, keys) if p is not None):
+    if any(target.resolve() == Path(p).resolve() for p in (source, poses, keys, cloth, surface_plan) if p is not None):
         raise PipelineError("preflight_report.json を入力と別の場所に書いてください")
-    result = measure(source, poses, keys, fail_on_warn=fail_on_warn)
+    result = measure(source, poses, keys, cloth=cloth, surface_plan=surface_plan, fail_on_warn=fail_on_warn)
     out.mkdir(parents=True, exist_ok=True)
     atomic_json(target, result)
     return result, out
@@ -145,11 +149,11 @@ def configured(value, base, out):
     """gate.json の preflight 内だけでパスを解決する。外側の poses はつなぎ目の別形式。"""
     if isinstance(value, str):
         value = {"report": value}
-    if (not isinstance(value, dict) or "report" not in value or set(value) - {"report", "keys", "poses"}
+    if (not isinstance(value, dict) or "report" not in value or set(value) - {"report", "keys", "poses", "cloth", "surface_plan"}
             or any(not isinstance(v, str) or not v.strip() for v in value.values())):
-        raise PipelineError("preflight は報告のパスか、report と任意の poses・keys のパスを持つ辞書にしてください")
+        raise PipelineError("preflight は報告のパスか、report と任意の poses・keys・cloth・surface_plan のパスを持つ辞書にしてください")
     paths = {k: base / v for k, v in value.items()}
-    report, _ = run(paths["report"], out, paths.get("poses"), paths.get("keys"))
+    report, _ = run(out=out, **paths)
     status = {"fail": "fail", "incomplete": "skip", "pass_with_warnings": "warn", "pass": "pass"}[report["status"]]
     problems = [{"text": r["check"], "detail": r["summary"]} for r in report["checks"]
                 if r["status"] not in ("pass", "info")]

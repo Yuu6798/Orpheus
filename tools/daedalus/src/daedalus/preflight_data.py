@@ -162,9 +162,34 @@ class Track:
     def carried(self, bone, rest):
         return transform(self.matrices[:, self.index[bone]], vector(rest))
 
+    def apply_cloth(self, path):
+        data = _npz(path, ("ids", "offsets"))
+        ids, offsets = data["ids"], data["offsets"]
+        size = len(self.mesh["vertices"])
+        if (
+            ids.ndim != 1
+            or ids.dtype.kind not in "iu"
+            or not len(ids)
+            or ids.max() >= size
+            or ids.min() < 0
+            or len(np.unique(ids)) != len(ids)
+            or offsets.shape != (self.frames, len(ids), 3)
+            or offsets.dtype.kind != "f"
+            or not np.isfinite(offsets).all()
+        ):
+            raise ValueError("expected unique vertex ids and finite cloth offsets [frames, ids, 3]")
+        self.lookup = np.full(size, -1, np.int64)
+        self.lookup[ids] = np.arange(len(ids))
+        self.offsets = offsets
+
     def vertices(self, frame, ids=slice(None)):
         v, j, w = (self.mesh[k][ids] for k in ("vertices", "joints", "weights"))
-        return blend(v, j, w, self.matrices[frame])
+        points = blend(v, j, w, self.matrices[frame])
+        if hasattr(self, "lookup"):
+            selected = self.lookup[ids]
+            used = selected >= 0
+            points[used] += self.offsets[frame, selected[used]]
+        return points
 
 
 class Inputs:

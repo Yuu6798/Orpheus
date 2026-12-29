@@ -25,6 +25,8 @@ def _gate_parser(commands):
     pre.add_argument("report", type=Path, help="daedalus-preflight JSON")
     pre.add_argument("--poses", type=Path, metavar="FILE", help="compare this pose file with the recorded SHA-256")
     pre.add_argument("--keys", type=Path, metavar="FILE", help="compare this key plan with the recorded SHA-256")
+    pre.add_argument("--cloth", type=Path, metavar="FILE", help="compare the vertex corrections with the recorded SHA-256")
+    pre.add_argument("--surface-plan", type=Path, metavar="FILE", help="compare the contact plan with the recorded SHA-256")
     pre.add_argument("--strict", action="store_true", help="exit code 1 also for an incomplete report")
     pre.add_argument("--fail-on-warn", action="store_true", help="treat warnings as failures")
     pre.add_argument("--out", type=Path, metavar="DIR", help="default: <report stem>_gate_report next to the report")
@@ -162,7 +164,8 @@ def gate_command(args):
     """gate サブコマンドを実行して結果の辞書を返す。検査の不合格は args.failed=1。"""
     if args.gate_command == "preflight":
         from ..gate import preflight
-        report, out = preflight.run(args.report, args.out, args.poses, args.keys, fail_on_warn=args.fail_on_warn)
+        report, out = preflight.run(args.report, args.out, args.poses, args.keys, cloth=args.cloth,
+                                    surface_plan=args.surface_plan, fail_on_warn=args.fail_on_warn)
         args.failed = int(report["status"] == "fail" or (args.strict and report["status"] == "incomplete"))
         return preflight.summary(report, out)
     if args.gate_command == "lines":

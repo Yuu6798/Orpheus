@@ -209,7 +209,7 @@ def _motion(track):
     )
 
 
-def grounding_and_motion(track, hits, limit, scrub_limit):
+def grounding_and_motion(track, hits, limit, scrub_limit, *, continuous=False):
     key = "grounding_and_motion"
     if not hits:
         return row(key, "not_run", "no beat frames")
@@ -219,7 +219,7 @@ def grounding_and_motion(track, hits, limit, scrub_limit):
     heights = {s: v[0] for s, v in soles.items()}
     scrub = {s: round(v[1], 9) for s, v in soles.items()}
     free = np.minimum(abs(heights["L"]), abs(heights["R"])) > limit
-    spans = _spans(free, 3)
+    spans = _spans(free, 1 if continuous else 3)
     motion = _motion(track)
     rows, problems = [], []
     for i, requested in hits:
@@ -236,6 +236,8 @@ def grounding_and_motion(track, hits, limit, scrub_limit):
         problems.append(dict(kind="scrub", mm=total))
     if motion:
         problems.extend(dict(kind="dead_time", intervals=span) for span in motion["dead_intervals"])
+    if continuous and motion and motion["dead_intervals"]:
+        failed = True
     metrics = dict(
         ground_limit_mm=limit,
         hits=rows,

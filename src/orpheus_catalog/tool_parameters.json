@@ -72,6 +72,14 @@
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
+  "daedalus.contact": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "plan", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PLAN", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "poses", "options": ["--poses"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "cache", "options": ["--cache"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "jobs", "options": ["--jobs"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 1, "metavar": null, "action": "_StoreAction"}
+  ],
   "daedalus.crops": [
     {"name": "kit", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "KIT", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
@@ -112,6 +120,11 @@
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
     {"name": "out", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "OUT", "action": "_StoreAction"},
     {"name": "poses", "options": ["--poses"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "surface_plan", "options": ["--surface-plan"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "cloth", "options": ["--cloth"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "sample_mm", "options": ["--sample-mm"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 0, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_deg_s", "options": ["--max-deg-s"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 2160, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_energy", "options": ["--max-energy"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 50, "metavar": null, "action": "_StoreAction"},
     {"name": "camera", "options": ["--camera"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "beats", "options": ["--beats"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "keys", "options": ["--keys"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},

@@ -79,6 +79,58 @@ Blender は指定した実行ファイルを別プロセスで起動します。
 
 同じ入力と実行環境でのバイト一致は take が対象です。GPU、ブラウザー、Blender による試写と外部の実行記録は別に比較します。重ね着は指定した対応点での順序、接地は足と床の距離を検査します。任意の面同士の交差や衣装の自然さは目視で確認します。数値は崩れを探す手掛かりです。すべての検査を通っても `accepted` は常に `false` で、作品の採否は人が決めます。
 
+## ボーンごとの距離場で接触を補正する
+
+`daedalus contact` は姿勢を確定した後、独立した鎖と衣装を身体の外に押し出す。
+受け側の閉じた三角形メッシュをボーンに固定し、最初に符号付き距離と法線を格子に記録する。
+実験段階の機能で、絵の採否は判定しない。
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus contact take contact.json corrected --cache fields --jobs 2
+uv run --no-sync --project tools/daedalus daedalus preflight take report --surface-plan contact.json --poses corrected/poses.npz --cloth corrected/cloth.npz --camera camera.json --beats beats.json
+uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --cloth corrected/cloth.npz --surface-plan contact.json --strict
+```
+
+合成リグに合わせた接触計画 `contact.json` の例
+
+```json
+{
+  "schema_version":"daedalus-contact/0.1",
+  "grid_mm":2, "clearance_mm":1.5, "join_mm":2,
+  "receivers":{"body":{"parts":["body"],"bone":"Chest"},"arm":{"parts":["upper"],"bone":"UpperArm.L"}},
+  "groups":{"sleeve":{"parts":["fabric","lining"],"receivers":["body","arm"],"chains":["cuff"]}}
+}
+```
+
+- `parts` は `model.npz` の部品名。受け側には法線の向きが外向きの閉じた立体を使う。
+  開口部がある場合に限り、受け側に `"enclosure":"two_axes"` を明記すると、直交する 3 軸のうち
+  2 軸以上で外向きの三角形に挟まれた格子点を内部とみなす。平板だけでは距離場を作れない。
+  重なった複数の皮膜を 1 つの外殻として扱う場合には `"enclosure":"outer_shell"` を選べる。
+  有限な 2 軸の最外面を使うので、離れた部品をまとめると空隙まで埋める場合がある。受け側は関節ごとに分ける。
+- 受け側が複数の骨に追従する場合は、例えば `"skin_step_mm":4` で静止時の代表頂点の間隔を指定する。
+  変形後に最も近い代表点から局所変換を近似して格子を引く。剛体の場合に比べて最近傍の検索が増える。
+  衣装の群に `"panel":true` を記すと接触帯で各辺の中点と面の重心も調べ、圧力を頂点へ戻す。
+  細い物が面を通り抜ける場合には独立の実表面検査で間隔を狭めて確かめる。
+- 鎖は `skeleton.json` の `chains` または `sway` から選ぶ。鎖を省くと頂点のみを補正する。
+  鎖・頂点が重複する群や、別の群を動かす鎖はエラーになる。
+- 格子間隔は 1〜2 mm。三線形補間で距離と押し出し方向を求め、隣接する受け側は `join_mm` の範囲だけ滑らかにつなぐ。
+  有界な格子の外側を延長しない。`--cache` は任意で、剛体の形状と格子間隔に応じた NPZ を検証して使う。
+- `--poses` は補正前の姿勢。既定はテイクの姿勢。`--jobs` の既定は 1 で、骨数の多い群から割り当て、
+  空き物理メモリの 6 割と論理 CPU 数で制限する。出力順は群名で固定する。
+  `poses.npz` は補正後の骨行列、`cloth.npz` は頂点番号 `ids` とスキニング後に加える `offsets`（コマ数×頂点数×3、m）。
+  `contact.json` の距離は格子での近似値。布同士の接触、織り目の伸縮と時間方向の滑らかさは別に確認する。
+
+### 実表面で補正結果を検査する
+
+`preflight --surface-plan` はバー検査を変形後の三角形との距離検査に切り替える。
+`--cloth` を渡すと頂点補正を虹彩検査にも反映する。距離場のキャッシュは使わず、
+点が有限な面に囲まれるかを調べて最近接三角形までの距離を測る。5 mm 超の貫入は失敗とする。
+既定では頂点と面中心を調べ、`--sample-mm` で三角形の最長辺に応じて標本を追加できる。
+標本の間は未検査で、密にすると所要時間が増える。
+このモードでは無支持が 1 コマでもある場合と、死に時間も失敗とする。
+関節の局所角速度（`--max-deg-s`、既定 2160 度/秒）と、関節位置の速度の二乗平均の半分
+（`--max-energy`、既定 50 J/kg）を調べる。各関節を等質量とした指標なので筋力や実際の体重は推定しない。
+
 ## 描画前の骨格と揺れの検査（`daedalus preflight`）
 
 重い再計算や本描画の前に、衝突、キメの虹彩、接地、中割りの危険なコマを数値で調べます。実験段階です。

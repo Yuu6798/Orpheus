@@ -245,6 +245,36 @@
    "readers": []
   },
   {
+   "name": "daedalus-contact",
+   "role": "input",
+   "summary": "有限な受け側と独立して補正する骨・衣装の組み合わせ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/daedalus/src/daedalus/physics/contact.py"
+   ]
+  },
+  {
+   "name": "daedalus-contact-report",
+   "role": "report",
+   "summary": "部位ごとの距離場と補正前後の貫入、入力の照合値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/physics/contact.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "daedalus-drawings",
    "role": "input",
    "summary": "顔と衣装の目印、揺らす部品、焼き付いた文字と撮影の指定",

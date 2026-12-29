@@ -404,13 +404,13 @@ Daedalus・Terpsichore・Aether はいずれも実験的なツールです。以
 
 ### カタログ全体の成熟度
 
-2026-12-29 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **440 操作・18 ワークフロー** があります。下の[開発用の環境](#開発)で `uv run --no-sync orpheus validate` を実行すると、その環境で参照できる件数と定義の整合性を確認できます。
+2026-12-29 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **441 操作・18 ワークフロー** があります。下の[開発用の環境](#開発)で `uv run --no-sync orpheus validate` を実行すると、その環境で参照できる件数と定義の整合性を確認できます。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 21 | 1 |
 | 実制作検証済み | 220 | 10 |
-| 実験的 | 199 | 6 |
+| 実験的 | 200 | 6 |
 | 外部実装 | 0 | 1 |
 
 例えば `mv story compile` は、[記載した変換と移植](docs/production-checks.md#絵コンテと拍の変換)で実制作検証済みです。単眼復元を含む `workflow.terpsichore` と、[低色差や明滅に課題が残るカット抽出](docs/production-checks.md#カット候補の限界)は実験的です。`uv run --no-sync orpheus show mv.story.compile` で対象範囲と限界を確認できます。

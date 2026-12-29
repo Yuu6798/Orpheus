@@ -81,6 +81,11 @@ def preflight(
     *,
     poses=None,
     camera=None,
+    surface_plan=None,
+    cloth=None,
+    sample_mm=0,
+    max_deg_s=2160,
+    max_energy=50,
     beats=None,
     keys=None,
     fps=None,
@@ -96,18 +101,30 @@ def preflight(
     scrub = number(scrub_limit_mm, "scrub_limit_mm")
     inputs = Inputs(take)
     track = inputs.track(poses, fps)
+    if cloth is not None:
+        track.apply_cloth(inputs.record("cloth", cloth))
+    if surface_plan is None and (sample_mm != 0 or max_deg_s != 2160 or max_energy != 50):
+        raise ValueError("surface limits require --surface-plan")
     view = inputs.optional("camera", camera)
     lens = Camera(view, track.coords) if camera is not None else None
     hits, accents = _beats(inputs.optional("beats", beats), track)
     scheduled = inputs.optional("keys", keys)
     direct = _keys(scheduled, track.frames) if keys is not None else None
     risk, plan = interpolation_risk(track, lens, direct, strict_keys)
-    checks = [
-        collision_bars(track, limit, fail),
-        iris_occlusion(track, lens, accents),
-        grounding_and_motion(track, hits, ground, scrub),
-        risk,
-    ]
+    if surface_plan is None:
+        checks = [collision_bars(track, limit, fail)]
+    else:
+        from .preflight_surface import motion_limits, surface_contacts
+
+        config = inputs.optional("surface_plan", surface_plan)
+        checks = [surface_contacts(track, config, sample_mm), motion_limits(track, max_deg_s, max_energy)]
+    checks.extend(
+        [
+            iris_occlusion(track, lens, accents),
+            grounding_and_motion(track, hits, ground, scrub, continuous=surface_plan is not None),
+            risk,
+        ]
+    )
     states = {check["status"] for check in checks}
     status = "pass_with_warnings" if "warn" in states else "pass"
     if states & {"not_run", "partial", "not_recorded"}:
@@ -127,5 +144,7 @@ def preflight(
         checks=checks,
         key_plan=plan,
     )
+    if surface_plan is not None:
+        report["profile"] = "surface"
     _write(inputs, out, report)
     return report

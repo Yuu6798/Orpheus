@@ -209,3 +209,27 @@ def test_output_is_identical_and_paths_are_not_followed_from_source(tmp_path):
     assert (a / preflight.REPORT_NAME).read_bytes() == (b / preflight.REPORT_NAME).read_bytes()
     with pytest.raises(PipelineError):
         checks.run(config(tmp_path, {"report": source.name, "pose": "typo"}))
+
+
+def test_surface_profile_requires_motion_limits_and_fresh_corrections(tmp_path):
+    report, poses, keys = report_file(tmp_path)
+    data = get(report)
+    data["profile"] = "surface"
+    data["checks"][0]["check"] = "surface_contacts"
+    atomic_json(report, data)
+    with pytest.raises(PipelineError):
+        preflight.measure(report)
+    data["checks"].append(dict(data["checks"][0], check="motion_limits"))
+    cloth, plan = tmp_path / "cloth.npz", tmp_path / "contact.json"
+    for key, path in (("cloth", cloth), ("surface_plan", plan)):
+        path.write_bytes(b"one")
+        data["inputs"][key] = {"name": path.name, "sha256": sha256(path)}
+    atomic_json(report, data)
+    result = preflight.measure(report, poses, keys, cloth=cloth, surface_plan=plan)
+    assert result["status"] == "pass" and result["accepted"] is False
+    cfg = dict(report=report.name, poses=poses.name, keys=keys.name, cloth=cloth.name, surface_plan=plan.name)
+    assert preflight.configured(cfg, tmp_path, tmp_path / "out")[0]["status"] == "pass"
+    for path in (cloth, plan):
+        path.write_bytes(b"two")
+        assert preflight.configured(cfg, tmp_path, tmp_path / "out")[0]["status"] == "fail"
+        path.write_bytes(b"one")

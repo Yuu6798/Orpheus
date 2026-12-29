@@ -1130,23 +1130,27 @@ options:
 {"options": ["--require"], "dest": "require", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
 {"options": ["--fail-on-warn"], "dest": "fail_on_warn", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
 ==== mv gate preflight
-usage: mv gate preflight [-h] [--poses FILE] [--keys FILE] [--strict] [--fail-on-warn] [--out DIR] report
+usage: mv gate preflight [-h] [--poses FILE] [--keys FILE] [--cloth FILE] [--surface-plan FILE] [--strict] [--fail-on-warn] [--out DIR] report
 
 positional arguments:
-  report          daedalus-preflight JSON
+  report               daedalus-preflight JSON
 
 options:
-  -h, --help      show this help message and exit
-  --poses FILE    compare this pose file with the recorded SHA-256
-  --keys FILE     compare this key plan with the recorded SHA-256
-  --strict        exit code 1 also for an incomplete report
-  --fail-on-warn  treat warnings as failures
-  --out DIR       default: <report stem>_gate_report next to the report
+  -h, --help           show this help message and exit
+  --poses FILE         compare this pose file with the recorded SHA-256
+  --keys FILE          compare this key plan with the recorded SHA-256
+  --cloth FILE         compare the vertex corrections with the recorded SHA-256
+  --surface-plan FILE  compare the contact plan with the recorded SHA-256
+  --strict             exit code 1 also for an incomplete report
+  --fail-on-warn       treat warnings as failures
+  --out DIR            default: <report stem>_gate_report next to the report
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--poses"], "dest": "poses", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
 {"options": ["--keys"], "dest": "keys", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
+{"options": ["--cloth"], "dest": "cloth", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
+{"options": ["--surface-plan"], "dest": "surface_plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
 {"options": ["--strict"], "dest": "strict", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--fail-on-warn"], "dest": "fail_on_warn", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}

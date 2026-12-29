@@ -23,8 +23,23 @@ def parser():
         "--detailed", action="store_true", help="高精細塗膜・顔の局所造形・自由毛束を含む実演"
     )
     command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
+    contact = command("contact", "take plan target", "ボーンに追従する距離場で揺れ鎖と衣装の接触を補正する")
+    contact.add_argument("--poses", type=Path, help="補正前の骨行列（既定は TAKE/poses.npz）")
+    contact.add_argument("--cache", type=Path, help="ボーンごとの距離場を再利用するディレクトリ")
+    contact.add_argument("--jobs", type=int, default=1, help="独立した物理群を処理する並列数（既定 1）")
     pre = command("preflight", "take out", "描画前に衝突・虹彩・接地・中割りのリスクを調べる")
     pre.add_argument("--poses", type=Path, help="全コマの骨行列（NPZ または JSON。既定は TAKE/poses.npz）")
+    pre.add_argument(
+        "--surface-plan", type=Path, help="接触計画を指定して、バーの代わりに変形後の実表面と急な動きを検査"
+    )
+    pre.add_argument("--cloth", type=Path, help="変形後の頂点補正（NPZ）")
+    pre.add_argument(
+        "--sample-mm", type=float, default=0, help="面の追加検査の最大辺長（既定 0 は頂点と面中心のみ）"
+    )
+    pre.add_argument("--max-deg-s", type=float, default=2160, help="関節の角速度上限（度/秒）")
+    pre.add_argument(
+        "--max-energy", type=float, default=50, help="関節の単位質量あたり平均運動エネルギー上限（J/kg）"
+    )
     pre.add_argument("--camera", type=Path, help="固定カメラの JSON")
     pre.add_argument("--beats", type=Path, help="打点とキメの JSON")
     pre.add_argument("--keys", type=Path, help="直接描画する予定のコマの JSON")
@@ -100,11 +115,24 @@ def _commands():
 
 def main(argv=None):
     opts = vars(parser().parse_args(argv))
+    if opts["command"] in ("contact", "preflight"):
+        from .workers import single_thread
+
+        with single_thread():
+            return _invoke(opts)
+    return _invoke(opts)
+
+
+def _invoke(opts):
     from .contract import canonical
 
     command = opts.pop("command")
     try:
-        if command == "preflight":
+        if command == "contact":
+            from .physics.contact import contact
+
+            result = contact(**opts)
+        elif command == "preflight":
             # Keep renderers, recipes and candidate solvers off the static path.
             from .preflight import preflight
 

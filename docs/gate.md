@@ -229,6 +229,11 @@ uv run mv gate tail final.mp4 [--out DIR] [--max-tail-s 1.0] [--window 0.1] [--f
 
 ## 描画前の報告を照合する（`mv gate preflight`）
 
+実表面の検査では `--cloth` と `--surface-plan` も指定できる。
+`gate.json` では `preflight` 内の `cloth` と `surface_plan` で指定する。
+補正と計画も SHA-256 で照合し、古い報告を失敗とする。
+`profile` が `surface` の場合、バーに代わって実表面と急な運動の検査行を要求する。
+
 [合成デモで数値報告を作る手順](daedalus.md)の後、描画を始める前に使います。実験段階です。
 受け渡すのは `daedalus-preflight/0.1` の JSON です。画像や動画、設計コードは開きません。
 

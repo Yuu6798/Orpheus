@@ -84,7 +84,8 @@
   {"prefix": "terpsichore", "formats": ["terpsichore-job", "terpsichore-run"]},
   {"prefix": "terpsichore.dance", "formats": ["terpsichore-character", "terpsichore-dance", "terpsichore-dance-state", "terpsichore-job"]},
   {"prefix": "daedalus", "formats": ["daedalus-kit", "daedalus-spec", "daedalus-manifest", "daedalus-faces", "daedalus-notes", "daedalus-freeze"]},
-  {"prefix": "daedalus.preflight", "formats": ["daedalus-manifest", "daedalus-recast-rig", "daedalus-preflight"]}
+  {"prefix": "daedalus.contact", "formats": ["daedalus-manifest", "daedalus-contact", "daedalus-contact-report"]},
+  {"prefix": "daedalus.preflight", "formats": ["daedalus-manifest", "daedalus-recast-rig", "daedalus-contact", "daedalus-preflight"]}
  ],
  "dossiers": [
   {"id": "mv.dance.plan", "compatibility": {"path": "docs/formats.md", "section": "## 互換の約束"}, "criteria": [], "approval": null},
