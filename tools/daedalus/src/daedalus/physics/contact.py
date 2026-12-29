@@ -53,6 +53,7 @@ class Group:
     receivers: list[str]
     dependencies: np.ndarray
     panel: bool
+    panel_axis: np.ndarray | None = None
     frames: tuple[int, ...] = ()
 
 
@@ -82,8 +83,9 @@ def layout(track, plan):
     seen = set()
     moving = np.zeros_like(fixed)
     chains = {**track.skeleton.get("chains", {}), **track.skeleton.get("sway", {})}
+    group_fields = {"parts", "receivers", "chains", "panel", "panel_axis"}
     for name, item in sorted(object_field(plan["groups"], "groups").items()):
-        if not name or not isinstance(item, dict) or set(item) - {"parts", "receivers", "chains", "panel"}:
+        if not name or not isinstance(item, dict) or set(item) - group_fields:
             raise ValueError("invalid contact group")
         ids, faces = _parts(track, item["parts"])
         if (moving[ids] | fixed[ids]).any():
@@ -104,7 +106,23 @@ def layout(track, plan):
         panel = item.get("panel", False)
         if type(panel) is not bool:
             raise ValueError("panel must be a boolean")
-        groups.append(Group(name, ids, faces, np.asarray(bones, np.int64), bodies, deps, panel))
+        axis = None
+        if "panel_axis" in item:
+            raw = item["panel_axis"]
+            if (
+                not panel
+                or not isinstance(raw, list)
+                or len(raw) != 3
+                or any(type(x) not in (int, float) for x in raw)
+            ):
+                raise ValueError("panel_axis requires panel and a numeric three-vector")
+            direction = np.asarray(raw, float)
+            scale = np.abs(direction).max()
+            if not np.isfinite(scale) or scale == 0:
+                raise ValueError("panel_axis must be finite and nonzero")
+            direction /= scale
+            axis = direction / np.linalg.norm(direction)
+        groups.append(Group(name, ids, faces, np.asarray(bones, np.int64), bodies, deps, panel, axis))
     if not groups:
         raise ValueError("no moving groups")
     for group in groups:
@@ -176,6 +194,38 @@ def _distances(world, carriers, clearance, join):
     if result is None:
         raise ValueError("missing receiver")
     return result
+
+
+def _guide(world, carriers, clearance, join, axis):
+    """Keep opposite corners of a deeply embedded panel on the same side.
+
+    March along a rest-space direction rotated by the first receiver. Only
+    move vertices inside the finite contact band. The usual normal and
+    barycentric passes still resolve any remaining intersections.
+    """
+    p = world.copy()
+    ids = np.arange(len(p))
+    pitch = carriers[0].grid.pitch
+    before = 0.0
+    for iteration in range(16):
+        distance, normal = _distances(p[ids], carriers, clearance, join)
+        if iteration == 0:
+            before = float(-distance.min(initial=0))
+        active = distance < clearance - 1e-5
+        if not active.any():
+            break
+        ids = ids[active]
+        slope = normal[active] @ axis
+        pressure = clearance - distance[active]
+        # Near a tangency or on the far side of the medial axis, the
+        # linearized distance is unreliable. Walk at least one cell.
+        step = np.where(
+            slope > 0.25,
+            np.minimum(pressure / np.maximum(slope, 0.25), pressure + pitch),
+            np.maximum(pitch, pressure),
+        )
+        p[ids] += axis * (step * 0.001)[:, None]
+    return p, before
 
 
 def _push(world, carriers, clearance, join, faces=None):
@@ -271,7 +321,13 @@ def solve_group(group, *, arrays, settings, maps):
             pose[group.bones, :3, 3] += _push(world, fields, clearance, join)[0]
             translations[slot] = pose[group.bones, :3, 3]
         world = blend(vertices, joints, weights, pose)
-        offsets[slot], before, after = _push(world, fields, clearance, join, faces)
+        if group.panel_axis is None:
+            offsets[slot], before, after = _push(world, fields, clearance, join, faces)
+        else:
+            axis = pose[carriers[0][0], :3, :3] @ group.panel_axis
+            guided, before = _guide(world, fields, clearance, join, axis)
+            shift, _, after = _push(guided, fields, clearance, join, faces)
+            offsets[slot] = guided - world + shift
         stats.append(dict(frame=f, before_mm=before, after_mm=after))
     return group.name, offsets, translations, stats
 
