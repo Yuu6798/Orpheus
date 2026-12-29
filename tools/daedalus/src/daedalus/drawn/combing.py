@@ -45,7 +45,7 @@ class Hair:
             np.asarray(Image.fromarray(big[..., i], "F").resize(size, Image.Resampling.BICUBIC, box=at))
             for i in range(5)
         ]
-        self.rgb, self.cover = np.clip(np.stack(ch[:3], -1), 0, 1), np.clip(ch[3], 0, 1)
+        self.rgb, self.cover = np.clip(np.stack(ch[:3], -1, dtype=F), 0, 1), np.clip(ch[3], 0, 1)
         self.hidden = gaussian_filter(np.clip(ch[4], 0, 1), 2.5) > 0.05  # what covers it throws a shadow too
         self.inside = self.cover > 0.5
         self.frame = np.concatenate(

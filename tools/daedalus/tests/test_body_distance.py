@@ -514,3 +514,83 @@ def test_panel_axis_requires_a_direction_and_surface_correction(scene, tmp_path,
     write(plan, raw)
     with pytest.raises(ValueError, match="panel_axis"):
         contact(root, plan, tmp_path / "rejected")
+
+
+@pytest.mark.parametrize("step", [0, 1.5])
+def test_compiled_surface_report_includes_every_sample_and_cloth_offset(scene, tmp_path, step):
+    root, plan = scene
+    corrected = tmp_path / "corrected"
+    contact(root, plan, corrected)
+    for index, options in enumerate(({}, dict(poses=corrected / "poses.npz", cloth=corrected / "cloth.npz"))):
+        opts = dict(surface_plan=plan, sample_mm=step, **options)
+        serial = preflight(root, tmp_path / f"reference-{index}", **opts)
+        fast = preflight(root, tmp_path / f"fast-{index}", **opts, surface_backend="numba")
+        preflight(root, tmp_path / f"replay-{index}", **opts, surface_backend="numba")
+        assert hashes(tmp_path / f"fast-{index}") == hashes(tmp_path / f"replay-{index}")
+        assert fast["accepted"] is False and serial["status"] == fast["status"]
+        assert (fast["status"] == "fail") == (index == 0)
+        expected, actual = (report["checks"][0]["metrics"] for report in (serial, fast))
+        assert expected["backend"] == "numpy" and actual["backend"] == "numba"
+        assert actual["max_mm"] == pytest.approx(expected["max_mm"], abs=1e-9)
+        for a, b in zip(expected["pairs"], actual["pairs"], strict=True):
+            assert a.pop("max_mm") == pytest.approx(b.pop("max_mm"), abs=1e-9)
+            assert a == b
+
+
+def test_compiled_surface_strictly_selects_the_requested_method(scene, tmp_path, capsys):
+    root, plan = scene
+    with pytest.raises(ValueError, match="surface-plan"):
+        preflight(root, tmp_path / "missing", surface_backend="numba")
+    with pytest.raises(ValueError, match="backend"):
+        preflight(root, tmp_path / "invalid", surface_plan=plan, surface_backend="guess")
+    args = [
+        "preflight",
+        str(root),
+        str(tmp_path / "via-cli"),
+        "--surface-plan",
+        str(plan),
+        "--surface-backend",
+        "numba",
+    ]
+    assert cli.main(args) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert not report["technical_pass"] and not report["accepted"]
+    assert report["checks"][0]["metrics"]["backend"] == "numba"
+
+
+def test_indexed_surface_handles_open_reversed_degenerate_and_overlapping_faces():
+    from daedalus.preflight_kernel import Surface
+    from daedalus.recast.samples import inside_mm
+
+    x = np.arange(-4, 5) * 0.006
+    points = np.array(np.meshgrid(x, x + 0.0003, x - 0.0002)).reshape(3, -1).T.copy()
+    # Include vertex, edge, centre and points outside the last bin.
+    points = np.vstack((points, BOX, BOX[FACES].mean(1), [0, 0, 0], [1.0, -1.0, 0]))
+    box = BOX[FACES]
+    c, s = np.cos(0.18), np.sin(0.18)
+    rotation = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    meshes = [
+        box,
+        box @ rotation,
+        box[:-2],
+        box[:, ::-1],
+        np.vstack((box, box[:, ::-1])),
+        np.vstack((box, box * 0.3 + 0.002)),
+        np.vstack((box, np.zeros((1, 3, 3)))),
+        np.zeros((5, 3, 3)),
+    ]
+    for mesh in meshes:
+        surface = Surface(np.ascontiguousarray(mesh))
+        depths = inside_mm(points, mesh)
+        np.testing.assert_allclose(surface.inside_mm(points), depths, rtol=0, atol=1e-9)
+        np.testing.assert_allclose(surface.inside_mm(points[::2].copy()), depths[::2], rtol=0, atol=1e-9)
+
+
+def test_projected_index_caps_the_working_set_when_many_triangles_span_the_grid():
+    from daedalus.preflight_kernel import Surface
+
+    mesh = np.tile(BOX[FACES], (128, 1, 1))
+    surface = Surface(mesh)
+    n, _, _, _, indices = surface.grid(0)
+    assert n < int(np.sqrt(len(mesh))) and len(indices) <= max(32768, 16 * len(mesh))
+    assert surface.inside_mm(np.array([[0.002, 0.0, 0.0]]))[0] == pytest.approx(18.0)

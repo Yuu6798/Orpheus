@@ -82,6 +82,7 @@ def preflight(
     poses=None,
     camera=None,
     surface_plan=None,
+    surface_backend="numpy",
     cloth=None,
     sample_mm=0,
     max_deg_s=2160,
@@ -103,7 +104,9 @@ def preflight(
     track = inputs.track(poses, fps)
     if cloth is not None:
         track.apply_cloth(inputs.record("cloth", cloth))
-    if surface_plan is None and (sample_mm != 0 or max_deg_s != 2160 or max_energy != 50):
+    if surface_plan is None and (
+        surface_backend != "numpy" or sample_mm != 0 or max_deg_s != 2160 or max_energy != 50
+    ):
         raise ValueError("surface limits require --surface-plan")
     view = inputs.optional("camera", camera)
     if isinstance(view, dict) and view.get("schema_version") == "model3d-cameras/0.1":
@@ -129,7 +132,10 @@ def preflight(
         from .preflight_surface import motion_limits, surface_contacts
 
         config = inputs.optional("surface_plan", surface_plan)
-        checks = [surface_contacts(track, config, sample_mm), motion_limits(track, max_deg_s, max_energy)]
+        checks = [
+            surface_contacts(track, config, sample_mm, surface_backend),
+            motion_limits(track, max_deg_s, max_energy),
+        ]
     checks.extend(
         [
             iris_occlusion(track, lens, accents),

@@ -37,6 +37,12 @@ def parser():
     pre.add_argument(
         "--surface-plan", type=Path, help="接触計画を指定して、バーの代わりに変形後の実表面と急な動きを検査"
     )
+    pre.add_argument(
+        "--surface-backend",
+        choices=("numpy", "numba"),
+        default="numpy",
+        help="実表面の検査方法（numba は fast が必要）",
+    )
     pre.add_argument("--cloth", type=Path, help="変形後の頂点補正（NPZ）")
     pre.add_argument(
         "--sample-mm", type=float, default=0, help="面の追加検査の最大辺長（既定 0 は頂点と面中心のみ）"

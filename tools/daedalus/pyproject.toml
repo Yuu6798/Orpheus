@@ -10,13 +10,16 @@ readme = "README.md"
 license = "LicenseRef-PolyForm-Strict-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
-dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
+dependencies = ["numpy==2.3.5", "scipy==1.18.1", "Pillow==13.0.0"]
+
+[project.optional-dependencies]
+fast = ["numba==0.63.1"]
 
 [project.scripts]
 daedalus = "daedalus.cli:main"
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.7"]
+dev = ["pytest==9.2.0", "ruff==0.17.7", "numba==0.63.1"]
 
 [tool.uv]
 required-version = ">=0.13.5"
@@ -150,6 +153,7 @@ only-include = [
     "src/daedalus/preflight.py",
     "src/daedalus/preflight_body.py",
     "src/daedalus/preflight_data.py",
+    "src/daedalus/preflight_kernel.py",
     "src/daedalus/preflight_risk.py",
     "src/daedalus/preflight_surface.py",
     "src/daedalus/preflight_view.py",
