@@ -438,14 +438,18 @@ def rasterize(
     backend="numpy",
     stats=None,
     iris=None,
+    projection=None,
+    iris_ready=False,
 ):
     """RGB8 and near-white Z16. Uncovered pixels have the far code (zero)."""
     width, height = camera.size
     near, far = depth_range_m
-    uv, z, cov, rgb, alpha, order = project(cloud, camera, lens or {}, return_order=True, stats=stats)
+    if projection is None:
+        projection = project(cloud, camera, lens or {}, return_order=True, stats=stats)
+    uv, z, cov, rgb, alpha, order = projection
     xx, xy, yy = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 1]
     inverse = np.column_stack((yy, -2 * xy, xx)) / (xx * yy - xy**2)[:, None]
-    if iris is not None:
+    if iris is not None and not iris_ready:
         iris.project(camera.size, order, uv, cov, inverse, alpha, z)
     if not cloud.guards:
         order = None

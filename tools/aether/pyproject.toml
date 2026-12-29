@@ -43,6 +43,8 @@ only-include = [
     "src/aether/fast.py",
     "src/aether/fields.py",
     "src/aether/keyframes.py",
+    "src/aether/keypasses.py",
+    "src/aether/laplace/outlines.py",
     "src/aether/laplace/__init__.py",
     "src/aether/laplace/between.py",
     "src/aether/laplace/field.py",

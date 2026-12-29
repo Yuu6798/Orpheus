@@ -9,6 +9,7 @@ import numpy as np
 
 from .contract import backend_info, canonical, digest, engine, environment, number, read, verify
 from .fields import trail_history
+from .keypasses import saved_paths
 
 
 def _key(value):
@@ -40,7 +41,18 @@ class FrameInputs:
 
     def __init__(self, data, static, shots, backend, *, wind=None, cloth=None):
         # These are consumed by the loaders. Hash their resolved values below.
-        resolved = {"take", "bake", "splats_static", "morph_weights", "stage", "transform", "cameras", "cloth"}
+        resolved = {
+            "take",
+            "bake",
+            "splats_static",
+            "morph_weights",
+            "stage",
+            "transform",
+            "cameras",
+            "cloth",
+            "poses",
+            "key_plan",
+        }
         settings = {k: v for k, v in data.items() if k not in resolved}
         if wind is not None:
             settings["wind"] = wind
@@ -128,5 +140,11 @@ class Previous:
             shutil.copyfile(self.folder / name, path)
             if digest(path) != self.files[name]:
                 raise ValueError(f"previous frame changed during reuse: {name}")
+        for name in saved_paths(row, t):
+            path = folder / name
+            path.parent.mkdir(exist_ok=True)
+            shutil.copyfile(self.folder / name, path)
+            if digest(path) != self.files[name]:
+                raise ValueError(f"prior layer changed during reuse: {name}")
         self.copied += 1
         return row

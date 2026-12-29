@@ -1107,12 +1107,13 @@
       "review_basis": "合成した色と深度の原画を曲線に沿って動かし、直列と並列で全ファイルを照合する。",
       "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
       "reason": "両方の原画で隠れた面の色は復元できない。どの区間に原画を足すかは映像で判断する。",
-      "scope": "投影点の時系列と RGB・16 ビット深度の原画から中間の色と深度を出力する。",
+      "scope": "原画と投影点の時系列から中間の色と深度を出力する。部位別の透過原画、深度を使う合成、主線と輪郭の距離場に対応する。",
       "evidence": [
         {"path": "docs/aether.md", "section": "## 原画と深度から中割りする", "summary": "入力の単位、原画区間の分割と限界。"},
-        {"path": "tools/aether/tests/test_keyflow.py", "section": "def test_all_files_match_across_workers", "summary": "タイルをまたぐ合成素材で、原画の保存と全ファイルの一致を検査する。"}
+        {"path": "tools/aether/tests/test_keyflow.py", "section": "def test_all_files_match_across_workers", "summary": "タイルをまたぐ合成素材で、原画の保存と全ファイルの一致を検査する。"},
+        {"path": "tools/aether/tests/test_layered_keys.py", "section": "def test_share_projection_for_exact_keys_and_verified_passes", "summary": "合成素材で予定した原画と全コマ描画の一致、部位別の深度、並列実行と再利用を照合する。"}
       ],
-      "limitations": ["単一の深度では半透明の重なりや原画に無い面を表せない。初回はコンパイル時間がかかる。"],
+      "limitations": ["同じ層の中の隠れや原画に無い面は復元できない。初回はコンパイル時間がかかる。"],
       "promotion_criteria": ["動きと隠れ方の異なる複数のカットで全コマ直接描画との誤差と総時間を測定し、目視確認を残す。"]
     },
     {
