@@ -5,6 +5,7 @@ one-based frame numbers. No candidate touches the animated body or its keys.
 """
 
 import math
+from bisect import insort
 from copy import copy
 from dataclasses import dataclass
 from itertools import groupby, product
@@ -182,9 +183,18 @@ class Rollout:
             matrices[i] = self.solver.matrices(*now)
             notes[i] = self.solver.look(*now)
 
-    def trials(self, window, plan):
+    def trials(self, window, plan, keep=None):
+        """Score in candidate order. With a rank limit, return infinity for proven losers.
+
+        A prefix maximum can only increase. Once it ties the last retained score,
+        the older candidate wins the tie. Callers needing every exact score leave
+        the limit unset. No partial simulation is used for playback.
+        """
+        if keep is not None and (type(keep) is not int or keep < 1):
+            raise ValueError("keep must be a positive integer")
         warm, first, stop = window
         fork = self.prepare(warm, first, plan)
+        best = []
 
         def score(target):
             fork.restore(self.solver)
@@ -193,17 +203,22 @@ class Rollout:
             for i in range(first, stop):
                 now = self.step(i, warm, path)
                 maximum = max(maximum, self.solver.look(*now)["inside_mm"])
+                if len(best) == keep and maximum >= best[-1]:
+                    return math.inf
+            if keep is not None:
+                insort(best, maximum)
+                del best[keep:]
             return maximum
 
         return score
 
 
 def choose(fine, coarse, window, plan, limit):
-    measure = fine.trials(window, plan)
+    measure = fine.trials(window, plan, 1)
     scores = {p: measure(p) for p in FIRST}
     shortlist = []
     if min(scores.values()) > limit:
-        cheap = coarse().trials(window, plan)
+        cheap = coarse().trials(window, plan, 3)
         shortlist = sorted(GRID, key=cheap)[:3]
         for p in shortlist:
             if p not in scores:
