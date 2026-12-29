@@ -13,7 +13,7 @@ from PIL import Image
 from . import contract, workers
 from .contract import digest, number, read, vector, write
 from .keypasses import NAMES, check_plan
-from .laplace.keyflow import between
+from .laplace.keyflow import Endpoint, between
 from .laplace.outlines import composite, sharpened, surface
 
 
@@ -197,13 +197,13 @@ def _load(key, size, mode="RGB"):
     return _png(key.rgb, mode, size, key), _png(key.depth, "I;16", size, key)
 
 
-def _layered(left, right, anchors, limits, plate, size, options):
+def _layered(left, right, anchors, limits, plate, size, options, shared):
     if left.plate is not None or right.plate is not None:
         if left.plate is None or right.plate is None or left.sha256[-1] != right.sha256[-1]:
             raise ValueError("the backdrop must be static between keys")
         plate = _png(left.plate, "RGB", size, left)
     streams = []
-    for begin, end, indices in zip(left.layers, right.layers, options.indices, strict=True):
+    for begin, end, indices, endpoints in zip(left.layers, right.layers, options.indices, shared, strict=True):
         if indices:
             points = np.ascontiguousarray(anchors[:, indices])
         else:
@@ -219,6 +219,7 @@ def _layered(left, right, anchors, limits, plate, size, options):
                 options.sharp,
                 options.ink_threshold,
                 focal=(left.focal, right.focal),
+                endpoints=endpoints,
             )
         )
     yield from composite(streams, plate, size[::-1])
@@ -238,7 +239,25 @@ def _save(folder, f, pixels, key=None):
     return dict(T=f, f=f, file=names[0], sha256=digest(image), bytes=image.stat().st_size)
 
 
-def _interval(pair, *, folder, start, size, limits, plate, options, track):
+def _batch(pairs, *, folder, start, size, limits, plate, options, track):
+    # Keep only the shared endpoint of contiguous, recomputed intervals.
+    # The same file can occur in several layers with different anchors.
+    count = len(options.indices) or 1
+    rows = []
+    tail = None
+    previous = ()
+    for pair in pairs:
+        left, right, _ = pair
+        if left != tail:
+            previous = tuple(Endpoint() for _ in range(count))
+        following = tuple(Endpoint() for _ in range(count))
+        shared = tuple(zip(previous, following, strict=True))
+        rows.extend(_interval(pair, folder, start, size, limits, plate, options, track, shared))
+        tail, previous = right, following
+    return rows
+
+
+def _interval(pair, folder, start, size, limits, plate, options, track, shared):
     left, right, final = pair
     first = _load(left, size)
     rows = [_save(folder, left.frame, first, left)]
@@ -248,11 +267,11 @@ def _interval(pair, *, folder, start, size, limits, plate, options, track):
             points = workers.reopen(track)["anchors"] if isinstance(track, dict) else track
             anchors = points[left.frame - start : right.frame - start + 1]
             if left.layers:
-                output = _layered(left, right, anchors, limits, plate, size, options)
+                output = _layered(left, right, anchors, limits, plate, size, options, shared)
             elif options.sharp:
-                output = sharpened(first, last, anchors, limits, plate, options.ink_threshold)
+                output = sharpened(first, last, anchors, limits, plate, options.ink_threshold, endpoints=shared[0])
             else:
-                output = between(first, last, anchors, limits, plate)
+                output = between(first, last, anchors, limits, plate, endpoints=shared[0])
             for f, pixels in enumerate(output, left.frame + 1):
                 rows.append(_save(folder, f, pixels))
         if final:
@@ -346,20 +365,27 @@ def interpolate(spec, target, *, jobs=1, reuse=None):
     with contract.destination(target) as folder:
         for layer in ("frames_beauty", "frames_depth"):
             (folder / layer).mkdir()
+        # Group at most four pairs before checking for hits. Keep short
+        # timelines fine grained. Neither jobs nor cache contents set a boundary.
+        stride = min(4, max(1, len(pairs) // 8))
         found, pending = [], []
-        for identity, pair in zip(identities, pairs, strict=True):
-            reused = previous.copy(identity, pair, folder)
-            if reused is None:
-                pending.append(pair)
-            else:
-                found.append(reused)
+        for i in range(0, len(pairs), stride):
+            group = []
+            for identity, pair in zip(identities[i : i + stride], pairs[i : i + stride], strict=True):
+                reused = previous.copy(identity, pair, folder)
+                if reused is None:
+                    group.append(pair)
+                else:
+                    found.append(reused)
+            if group:
+                pending.append(group)
         bytes_per_pixel = (400 if options.sharp else 224) * (3 if options.indices else 1)
         count = workers.worker_count(jobs, len(pending), 384 * 1024**2 + bytes_per_pixel * size[0] * size[1])
         work = partial(
-            _interval, folder=folder, start=times[0], size=size, limits=limits, plate=plate, options=options
+            _batch, folder=folder, start=times[0], size=size, limits=limits, plate=plate, options=options
         )
         if count == 1:
-            batches = [work(pair, track=points) for pair in pending]
+            batches = [work(group, track=points) for group in pending]
         else:
             with TemporaryDirectory() as tmp, workers.pool(count, None) as executor:
                 shared = workers.mapped(tmp, {"anchors": points})
@@ -397,4 +423,4 @@ def interpolate(spec, target, *, jobs=1, reuse=None):
             ),
         )
         write(folder / "manifest.json", dict(accepted=False, files=contract.hashes(folder)))
-    return dict(**summary, workers=count, reused_intervals=len(found), computed_intervals=len(pending))
+    return dict(**summary, workers=count, reused_intervals=len(found), computed_intervals=len(pairs) - len(found))

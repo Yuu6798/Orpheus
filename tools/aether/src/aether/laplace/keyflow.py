@@ -5,6 +5,7 @@ buffers, including across tile boundaries. All scratch storage belongs to a sing
 """
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 from numba import njit
@@ -24,13 +25,25 @@ def _bind(z, points, cell, starts, order, far, unit, depth_scale, ids, weights, 
                         continue
                     px, py, depth = x + 0.5, y + 0.5, far - unit * z[y, x]
                     cy, cx = y // cell, x // cell
+                    rx, ry = px - cx * cell, py - cy * cell
+                    edge = min(rx, cell - rx, ry, cell - ry)
                     best[:] = math.inf
                     for ring in range(max(rows, cols)):
                         for j in range(max(0, cy - ring), min(rows, cy + ring + 1)):
                             for i in range(max(0, cx - ring), min(cols, cx + ring + 1)):
                                 if max(abs(cy - j), abs(cx - i)) != ring:
                                     continue
-                                for n in range(starts[j, i], starts[j, i + 1]):
+                                start, end = starts[j, i], starts[j, i + 1]
+                                if start == end:
+                                    continue
+                                # Only the near sides bound off-screen anchors in the
+                                # outer bins. Tiny bins cost less to scan than to cull.
+                                if end - start > 6:
+                                    bx = max(i * cell - px, px - (i + 1) * cell, 0.0)
+                                    by = max(j * cell - py, py - (j + 1) * cell, 0.0)
+                                    if bx * bx + by * by >= best[3]:
+                                        continue
+                                for n in range(start, end):
                                     k = order[n]
                                     dx, dy = points[k, 0] - px, points[k, 1] - py
                                     dz = (points[k, 2] - depth) * depth_scale
@@ -45,7 +58,7 @@ def _bind(z, points, cell, starts, order, far, unit, depth_scale, ids, weights, 
                                     best[slot] = score
                                     ids[y, x, slot] = k
                         # No point outside this ring can improve the fourth distance.
-                        if best[min(3, len(points) - 1)] <= (ring * cell) ** 2:
+                        if best[min(3, len(points) - 1)] <= (ring * cell + edge) ** 2:
                             break
                     total = 0.0
                     for i in range(4):
@@ -165,14 +178,32 @@ def _holes(rgb, z, tolerance, filled):
                         ) // 4
 
 
-def between(first, last, anchors, limits, plate, *, depth_scale=300.0, tolerance_m=0.005):
+@dataclass
+class Endpoint:
+    """Scratch for exactly one key and one layer, local to an interval batch."""
+
+    packed: tuple | None = None
+    binding: tuple | None = None
+    scale: float | None = None
+
+    def field(self, z, points, far, unit, scale):
+        # Focal length and the opposite endpoint affect the depth metric.
+        if self.binding is None or self.scale != scale:
+            self.binding = bind(z, points, far, unit, scale)
+            self.scale = scale
+        return self.binding
+
+
+def between(first, last, anchors, limits, plate, *, depth_scale=300.0, tolerance_m=0.005, endpoints=None):
     """Yield borrowed RGB and Z16 buffers for the open interval. Consume before advancing."""
     near, far = limits
     unit = (far - near) / 65535
     tolerance = tolerance_m / unit
-    bindings = [
-        bind(key[1], points, far, unit, depth_scale) for key, points in ((first, anchors[0]), (last, anchors[-1]))
-    ]
+    left, right = endpoints or (Endpoint(), Endpoint())
+    bindings = (
+        left.field(first[1], anchors[0], far, unit, depth_scale),
+        right.field(last[1], anchors[-1], far, unit, depth_scale),
+    )
     rgb, z = (np.empty_like(v) for v in first)
     filled = np.empty_like(z)
     delta = np.empty_like(anchors[0])

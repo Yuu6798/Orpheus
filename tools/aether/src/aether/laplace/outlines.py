@@ -9,7 +9,7 @@ import numpy as np
 from numba import njit
 from scipy.ndimage import distance_transform_edt
 
-from .keyflow import between
+from .keyflow import Endpoint, between
 
 
 def _distance(mask):
@@ -28,7 +28,24 @@ def _extend(rgb, mask):
 
 
 def _pack(key, threshold):
+    # Only the support and a two-pixel exterior band can splat. Keep a
+    # further background pixel so the inner transform sees the same edge.
     rgba, z = key
+    visible = z != 0
+    rows = np.flatnonzero(visible.any(1))
+    cols = np.flatnonzero(visible.any(0))
+    if not len(rows):
+        return np.zeros((*z.shape, 12), np.uint8), z
+    region = np.s_[max(0, rows[0] - 3) : rows[-1] + 4, max(0, cols[0] - 3) : cols[-1] + 4]
+    if z[region].shape == z.shape:
+        return _region(rgba, z, threshold)
+    packed = np.zeros((*z.shape, 12), np.uint8)
+    depth = np.zeros_like(z)
+    packed[region], depth[region] = _region(rgba[region], z[region], threshold)
+    return packed, depth
+
+
+def _region(rgba, z, threshold):
     rgb = rgba[:, :, :3]
     solid = (rgba[:, :, 3] >= 128) & (z > 0)
     ink = solid & (rgb @ np.array([299, 587, 114], np.int32) < threshold * 1000)
@@ -83,20 +100,27 @@ def _metric(anchors, focal):
     return scale, min(0.025, max(0.005, 2.0 / scale))
 
 
-def surface(first, last, anchors, limits, sharp, cutoff, *, focal=(None, None)):
+def surface(first, last, anchors, limits, sharp, cutoff, *, focal=(None, None), endpoints=None):
     scale, tolerance = _metric(anchors, focal)
     if not sharp:
-        yield from between(first, last, anchors, limits, np.zeros(4), depth_scale=scale, tolerance_m=tolerance)
+        yield from between(
+            first, last, anchors, limits, np.zeros(4), depth_scale=scale, tolerance_m=tolerance, endpoints=endpoints
+        )
         return
     out, z = (np.empty_like(a) for a in first)
+    left, right = endpoints or (Endpoint(), Endpoint())
+    if left.packed is None:
+        left.packed = _pack(first, cutoff)
+    right.packed = _pack(last, cutoff)
     for packed, depth in between(
-        _pack(first, cutoff),
-        _pack(last, cutoff),
+        left.packed,
+        right.packed,
         anchors,
         limits,
         np.zeros(12),
         depth_scale=scale,
         tolerance_m=tolerance,
+        endpoints=(left, right),
     ):
         _restore(packed, depth, out, z)
         yield out, z
@@ -137,7 +161,7 @@ def composite(streams, plate, shape):
         yield output, z
 
 
-def sharpened(first, last, anchors, limits, plate, cutoff):
+def sharpened(first, last, anchors, limits, plate, cutoff, *, endpoints=None):
     """Single RGB/Z16 track. Recover the stationary plate wherever a key exposes it."""
     rgb, z = first
     end_rgb, end_z = last
@@ -148,6 +172,6 @@ def sharpened(first, last, anchors, limits, plate, cutoff):
     def opaque(image, depth):
         return np.dstack((image, (depth > 0).astype(np.uint8) * 255)), depth
 
-    for rgba, depth in surface(opaque(*first), opaque(*last), anchors, limits, True, cutoff):
+    for rgba, depth in surface(opaque(*first), opaque(*last), anchors, limits, True, cutoff, endpoints=endpoints):
         alpha = rgba[:, :, 3:4].astype(np.float32) / 255
         yield np.rint(alpha * rgba[:, :, :3] + (1 - alpha) * background).astype(np.uint8), depth
