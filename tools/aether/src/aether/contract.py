@@ -130,6 +130,7 @@ def validate(data):
             "closeup25d",
             "bake",
             "splats_static",
+            "cloth",
             "recast",
             "morph_weights",
             "fields",
@@ -172,7 +173,7 @@ def validate(data):
         level = number(value, f"character_light.{key}", lower=0)
         if key == "highlight_knee" and level >= 1:
             raise ValueError("character_light.highlight_knee must be below 1")
-    for field in ("take", "cameras", "morph_weights", "splats_static", "wind"):
+    for field in ("take", "cameras", "morph_weights", "splats_static", "cloth", "wind"):
         if field in data:
             relative(data[field])
     if not isinstance(data.get("bake", {}), dict) or not isinstance(data.get("fields", []), list):
@@ -180,7 +181,7 @@ def validate(data):
     if "closeup25d" in data:
         from .closeup25d import sources
 
-        if set(data) & {"take", "bake", "splats_static", "morph_weights"}:
+        if set(data) & {"take", "bake", "splats_static", "morph_weights", "cloth"}:
             raise ValueError("closeup25d replaces take, bake, splats_static and morph_weights")
         for name in sources(data["closeup25d"]):
             relative(name)
@@ -249,6 +250,10 @@ def _character_files(base, data, command):
             names.append(f"{take}/acting.npz")
         elif "morph_weights" in data:
             names.append(data["morph_weights"])
+        if "cloth" in data:
+            names.append(data["cloth"])
+            if "splats_static" in data:
+                names.append(f"{take}/model.npz")
         if "splats_static" in data:
             return [*names, data["splats_static"]]
     materials = f"{take}/materials.json"

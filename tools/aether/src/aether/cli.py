@@ -25,6 +25,7 @@ def parser():
     add("bake", "spec target", "人物の塗膜と変形情報を粒子に移す")
     add("stage", "spec target", "背景と遮蔽深度、照明のキーを書き出す")
     render = add("render", "spec target", "背景・人物・効果を同じ空間で描く")
+    render.add_argument("--jobs", type=int, default=1, help="4 コマの組を処理する並列数（既定 1）")
     render.add_argument("--backend", choices=["numpy", "numba"], default="numpy", help="計算に使う実装")
     render.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="同じ入力のコマを前回の描画から写す")
     flow = add("keyflow", "spec target", "原画と深度を、投影点の動きに沿って前後から中割りする")
@@ -51,7 +52,7 @@ def parser():
     return cli
 
 
-def produce(command, design, folder, *, previous=None, backend="numpy"):
+def produce(command, design, folder, *, previous=None, backend="numpy", jobs=1):
     if command == "preview":
         from .preview import produce_preview
 
@@ -59,7 +60,7 @@ def produce(command, design, folder, *, previous=None, backend="numpy"):
     if command == "render":
         from .render import render
 
-        return render(design, folder, previous=previous, backend=backend)
+        return render(design, folder, previous=previous, backend=backend, jobs=jobs)
     if command == "bake":
         from .bake import bake
 
@@ -100,10 +101,12 @@ def dispatch(command, **options):
         return preview(produce=produce, **options)
     if command in contract.COMMANDS:
         make = produce
-        if command == "render" and (ref := options.pop("reuse", None)) is not None:
+        if command == "render":
             from .reuse import Previous
 
-            make = partial(produce, previous=Previous(ref, options["target"]))
+            ref = options.pop("reuse", None)
+            previous = None if ref is None else Previous(ref, options["target"])
+            make = partial(produce, previous=previous, jobs=options.pop("jobs", 1))
         return contract.build(command, produce=make, **options)
     if command == "verify":
         return contract.verify(**options)
@@ -116,7 +119,7 @@ def dispatch(command, **options):
 
 def main(argv=None):
     opts = vars(parser().parse_args(argv))
-    if opts["command"] == "keyflow":
+    if opts["command"] in ("keyflow", "render", "verify", "freeze", "replay"):
         from .workers import single_thread
 
         with single_thread():

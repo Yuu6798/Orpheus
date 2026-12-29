@@ -34,6 +34,7 @@ only-include = [
     "src/aether/bake.py",
     "src/aether/cli.py",
     "src/aether/closeup25d.py",
+    "src/aether/cloth.py",
     "src/aether/contract.py",
     "src/aether/deform.py",
     "src/aether/demo.py",
