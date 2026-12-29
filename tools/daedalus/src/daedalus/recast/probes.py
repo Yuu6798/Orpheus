@@ -6,7 +6,7 @@ import numpy as np
 
 from ..craft.sway import Solver
 from ..rig.skinning import LEVELS
-from .samples import covered_by, inside_mm
+from .samples import _inverse_depth, covered_by, inside_mm, visible_rays
 
 
 def _indices(a, n):
@@ -128,6 +128,8 @@ class BoundPart:
         if (flags.any(axis=1) != flags.all(axis=1)).any():
             raise ValueError("selection cuts through a mesh face")
         rows = np.flatnonzero(mask)
+        self.indices = rows
+        self.vertex_count = len(part)
         chosen = faces[flags[:, 0]]
         if len(np.unique(part[chosen])) != len(names):
             raise ValueError("expected triangles for every selected part")
@@ -150,7 +152,7 @@ class BoundPart:
             raise ValueError("invalid skin binding")
         self.active = np.unique(self.joints[self.weights > 0])
 
-    def at(self, pose):
+    def at(self, pose, *, offsets=None):
         """Skin vertices in stored influence order, normalizing once at the end."""
         if pose.ndim != 3 or pose.shape[1:] != (4, 4) or self.joints.max() >= len(pose):
             raise ValueError("mesh and pose disagree")
@@ -158,7 +160,23 @@ class BoundPart:
         for j, w in zip(self.joints.T, self.weights.T, strict=True):
             m = pose[j]
             result += (np.einsum("nij,nj->ni", m[:, :3, :3], self.vertices) + m[:, :3, 3]) * w[:, None]
-        return result / LEVELS
+        result /= LEVELS
+        if offsets is not None:
+            ids, delta = map(np.asarray, offsets)
+            if (
+                ids.ndim != 1
+                or not _indices(ids, self.vertex_count)
+                or len(ids) != len(np.unique(ids))
+                or delta.shape != (len(ids), 3)
+                or delta.dtype.kind != "f"
+                or not np.isfinite(delta).all()
+            ):
+                raise ValueError("expected distinct mesh rows and finite offsets")
+            at = np.searchsorted(self.indices, ids)
+            rows = np.flatnonzero(at < len(self.indices))
+            chosen = rows[self.indices[at[rows]] == ids[rows]]
+            result[at[chosen]] += delta[chosen]
+        return result
 
 
 class SurfacePair:
@@ -217,18 +235,25 @@ class IrisPair:
         self.project = project
         self.size, self.samples, self.follow = size, samples, follow
 
-    def at(self, pose):
-        """Return visible sample counts and occluded counts for each eye."""
+    def _view(self, pose, offsets=None):
+        """Count visible and hidden samples, optionally after sparse post-skin displacements.
 
-        def screen(part):
-            points = np.asarray(self.project(part.at(pose)), float)
+        Supply a pair (mesh vertex ids, world translations in metres). The eye,
+        face and obstacle bindings must refer to the same complete mesh.
+        """
+
+        def screen(part, matrices):
+            if offsets is not None and part.vertex_count != self.face.vertex_count:
+                raise ValueError("all parts must refer to one mesh")
+            position = part.at(matrices, offsets=offsets)
+            points = np.asarray(self.project(position), float)
             if points.shape != part.vertices.shape or not np.isfinite(points).all():
                 raise ValueError("expected projected points with depths")
             if (points[:, 2] <= 0).any():
                 raise ValueError("clip geometry before the near plane")
             return points
 
-        points = {k: screen(part) for k, part in self.eyes.items()}
+        points = {k: screen(part, pose) for k, part in self.eyes.items()}
         origin = (0.0, 0.0)
         if self.follow:
             origin = np.mean([p[:, :2].mean(0) for p in points.values()], axis=0)
@@ -237,23 +262,83 @@ class IrisPair:
         bounds = np.concatenate(list(points.values()))[:, :2]
         low, high = bounds.min(0), bounds.max(0)
 
-        def crop(part):
-            tri = screen(part)[part.faces]
+        def crop(part, matrices):
+            tri = screen(part, matrices)[part.faces]
             xy = tri[:, :, :2]
             keep = ((xy.min(axis=1) <= high) & (xy.max(axis=1) >= low)).all(axis=1)
             return tri[keep] if keep.any() else tri[:1]
 
-        shell = crop(self.face)
-        parts = {k: crop(part) for k, part in self.obstacles.items()}
-        visible, blocked = {}, {}
+        shell = crop(self.face, pose)
+        parts = {k: crop(part, pose) for k, part in self.obstacles.items()}
+        eyes = {}
         for name, other in (("iris_left", "iris_right"), ("iris_right", "iris_left")):
             iris = points[name][self.eyes[name].faces]
             face = np.concatenate([shell, points[other][self.eyes[other].faces]])
+            eyes[name] = iris, face
+        return origin, eyes, parts, crop
+
+    def at(self, pose, *, offsets=None):
+        """Return visible and obscured samples for each eye, after optional cloth motion."""
+        origin, eyes, parts, _ = self._view(pose, offsets)
+        visible, blocked = {}, {}
+        for name, (iris, face) in eyes.items():
             visible[name], blocked[name], counts = covered_by(
                 iris, face, parts, size=self.size, samples=self.samples, origin=origin
             )
             blocked.update({name + "_" + key: v for key, v in counts.items()})
         return visible, blocked
+
+    def variants(self, pose, moving):
+        """Cache visible samples for a fixed view and a set of moving bones.
+
+        The projection must be pure. Verify unaffected matrices each time and
+        fall back to a full query if a guide moves or the crop is too large.
+        The returned function has the same result as at, including per-part counts.
+        """
+        dynamic = {k: part for k, part in self.obstacles.items() if np.isin(part.active, moving).any()}
+        others = [self.face, *self.eyes.values(), *(p for k, p in self.obstacles.items() if k not in dynamic)]
+        stable = np.unique(np.concatenate([p.active for p in others]))
+        if np.isin(stable, moving).any() or not dynamic:
+            return self.at
+        initial = pose[stable].copy()
+        origin, eyes, parts, crop = self._view(pose)
+        for key in dynamic:
+            del parts[key]
+        seen, counts, batches = {}, {}, []
+        for name, (iris, face) in eyes.items():
+            seen[name] = 0
+            for key in parts:
+                counts[name + "_" + key] = 0
+            for xy, depth in visible_rays(iris, face, size=self.size, samples=self.samples, origin=origin):
+                seen[name] += len(depth)
+                if sum(seen.values()) > 262144:
+                    return self.at
+                mask = np.zeros(len(depth), bool)
+                for key, tri in parts.items():
+                    hidden = _inverse_depth(xy, tri) > depth
+                    mask |= hidden
+                    counts[name + "_" + key] += int(hidden.sum())
+                batches.append((name, xy, depth, mask))
+
+        def inspect(matrices):
+            if matrices.shape != pose.shape or not np.array_equal(matrices[stable], initial):
+                return self.at(matrices)
+            varying = {k: crop(p, matrices) for k, p in dynamic.items()}
+            blocked = counts.copy()
+            for name in eyes:
+                blocked[name] = 0
+                for key in varying:
+                    blocked[name + "_" + key] = 0
+            for name, xy, depth, mask in batches:
+                combined = mask.copy()
+                for key, tri in varying.items():
+                    hidden = _inverse_depth(xy, tri) > depth
+                    blocked[name + "_" + key] += int(hidden.sum())
+                    combined |= hidden
+                blocked[name] += int(combined.sum())
+            return seen.copy(), blocked
+
+        return inspect
 
     def __call__(self, poses):
         out = {k: [] for k in self.names}
