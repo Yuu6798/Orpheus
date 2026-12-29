@@ -42,6 +42,9 @@ def _dance_parser(commands):
     passes.add_argument("--out", type=Path, help="default: <spec dir>/dance_runs")
     passes.add_argument("--force", action="store_true", help="render again even if an identical run exists")
     passes.add_argument("--quiet", action="store_true", help="do not report progress on stderr")
+    revisions = sub.add_parser("revisions", help="merge, cherry-pick, rebase or trace numerical edits by frame and part")
+    revisions.add_argument("plan", type=Path)
+    revisions.add_argument("target", type=Path)
     finish = sub.add_parser("finish", help="finish rendered frames (a model3d frames list) with the flash, fade and look into dance.mp4 as a run")
     finish.add_argument("spec", type=Path)
     finish.add_argument("--out", type=Path, help="default: <spec dir>/dance_runs")
@@ -65,6 +68,13 @@ def dance_command(args):
         from ..dance import plan
         return plan.text(args.spec)
     _require_fx()
+    if command == "revisions":
+        from ..dance.revisions import execute
+
+        result = execute(args.plan, args.target)
+        if result["status"] == "conflict":
+            args.failed = 1
+        return result
     if command == "demo":
         from ..dance import demo
         return demo.create(args.dir, args.width, args.height, args.duration, args.fps, args.schema)

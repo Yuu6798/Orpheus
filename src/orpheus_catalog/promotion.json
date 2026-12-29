@@ -36,6 +36,7 @@
   {"prefix": "mv.cue-movie", "formats": ["cue-sheet"]},
   {"prefix": "mv.dance", "formats": ["dance-shot", "fx-run", "dance-timeline"]},
   {"prefix": "mv.dance.accept", "formats": ["fx-run"]},
+  {"prefix": "mv.dance.revisions", "formats": ["dance-revision-plan", "dance-revision", "dance-revision-blame", "model3d-cameras"]},
   {"prefix": "mv.dance.finish", "formats": ["dance-finish", "model3d-frames", "fx-run"]},
   {"prefix": "mv.dance.passes", "formats": ["dance-passes", "fx-run"]},
   {"prefix": "mv.deliver.join", "formats": ["deliver-join"]},
