@@ -944,3 +944,53 @@ def test_the_command(film_spec, whole, capsys, monkeypatch):
 def test_the_usual_place_is_complete():
     for table in run.TABLES.values():
         assert place.settled(table, {}, "x") == place.settled(table, place.settled(table, {}, "x"), "x")
+
+
+def test_cloth_uses_the_camera_shot_and_participates_in_resume(film_spec, tmp_path):
+    shutil.copytree(film_spec.parent / "take", tmp_path / "take")
+    shutil.copyfile(film_spec.parent / "cameras.json", tmp_path / "cameras.json")
+    data = contract.read(film_spec)
+    spec = tmp_path / "input.json"
+    path = tmp_path / "take" / "cloth.npz"
+    contract.write(spec, data)
+    plain = run.Job.load(spec)
+    assert plain.cloth is None
+    for wrong in ("poses.npz", "../wet.npz", None):
+        contract.write(spec, dict(data, cloth=wrong))
+        with pytest.raises(ValueError):
+            run.Job.load(spec)
+    contract.write(spec, dict(data, cloth="cloth.npz"))
+    changes = np.zeros((FRAMES, 1, 3), np.float32)
+    changes[4, 0, 0] = 0.01
+    changes[5, 0, 0] = 0.09
+    np.savez(path, ids=[33], offsets=changes)
+    job = run.Job.load(spec)
+    assert job.inputs()["take/cloth.npz"] == contract.digest(path)
+    assert "take/cloth.npz" not in plain.inputs()
+    rig = figure.take(job.take, job.poses, cloth=job.cloth)
+    sitter = film.Sitter(rig, sides=(128,) * 5, rough=(64,) * 5)
+
+    def sample():
+        sitter.stand(4, 0.5, shot=(0, 4))
+        return [x.copy() for x in (sitter.open, sitter.middle, sitter.shut, sitter.N)]
+
+    corrected = sample()
+    rig.cloth = None
+    base = sample()
+    for i, shift in enumerate((0.0075, 0.01, 0.0125)):
+        # Do not interpolate towards frame 5: it belongs to the next shot.
+        delta = corrected[i] - base[i]
+        np.testing.assert_allclose(delta[33], [shift, 0.0, 0.0], rtol=0.0, atol=1.0e-7)
+        assert np.count_nonzero(delta) == 1
+    assert not np.array_equal(corrected[-1], base[-1])
+    target = tmp_path / "finish"
+    seal = job.inputs()
+    with pytest.raises(KeyboardInterrupt), run.continued(target, seal) as folder:
+        (folder / run.NOTES).write_text("resume\n", encoding="utf8")
+        raise KeyboardInterrupt
+    np.savez(path, ids=[33], offsets=changes * 2)
+    with pytest.raises(ValueError, match="other inputs"), run.continued(target, job.inputs()):
+        pytest.fail("reused different cloth")
+    np.savez(path, ids=[33], offsets=changes)
+    with run.continued(target, job.inputs()) as folder:
+        assert (folder / run.NOTES).read_text("utf8") == "resume\n"
