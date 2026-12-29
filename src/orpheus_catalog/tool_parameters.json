@@ -11,6 +11,11 @@
     {"name": "ref", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "REF", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
+  "aether.keyflow": [
+    {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "jobs", "options": ["--jobs"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 1, "metavar": null, "action": "_StoreAction"}
+  ],
   "aether.laplace": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
@@ -75,6 +80,10 @@
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
     {"name": "detailed", "options": ["--detailed"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
   ],
+  "daedalus.drawings": [
+    {"name": "plan", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PLAN", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+  ],
   "daedalus.freeze": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "ref", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "REF", "action": "_StoreAction"},
@@ -94,10 +103,6 @@
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
     {"name": "model3d", "options": ["--model3d"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
-  ],
-  "daedalus.drawings": [
-    {"name": "plan", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PLAN", "action": "_StoreAction"},
-    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
   "daedalus.perform": [
     {"name": "plan", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PLAN", "action": "_StoreAction"},

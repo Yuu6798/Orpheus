@@ -27,6 +27,8 @@ def parser():
     render = add("render", "spec target", "背景・人物・効果を同じ空間で描く")
     render.add_argument("--backend", choices=["numpy", "numba"], default="numpy", help="計算に使う実装")
     render.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="同じ入力のコマを前回の描画から写す")
+    flow = add("keyflow", "spec target", "原画と深度を、投影点の動きに沿って前後から中割りする")
+    flow.add_argument("--jobs", type=int, default=1, help="独立した原画区間を処理する並列数（既定 1）")
     shot = commands.add_parser("shot", help="画角と余白の指定からカメラの連番を作る")
     shot.add_argument("spec", type=Path, metavar="SHOT")
     shot.add_argument("target", type=Path, metavar="CAMERAS")
@@ -80,6 +82,11 @@ def dispatch(command, **options):
         from .shot import compile_shot
 
         return compile_shot(**options)
+    if command == "keyflow":
+        contract.backend_info("numba")
+        from .keyframes import interpolate
+
+        return interpolate(**options)
     if command == "laplace":
         from .contract import backend_info
 
@@ -109,6 +116,15 @@ def dispatch(command, **options):
 
 def main(argv=None):
     opts = vars(parser().parse_args(argv))
+    if opts["command"] == "keyflow":
+        from .workers import single_thread
+
+        with single_thread():
+            return _execute(opts)
+    return _execute(opts)
+
+
+def _execute(opts):
     from .contract import canonical
 
     command = opts.pop("command")

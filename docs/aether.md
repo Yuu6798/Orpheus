@@ -262,6 +262,38 @@ Aether の設計書に `"wind": "wind_field.json"` を追加します。霧、�
 - `keepout_radius_m` を指定したときは、避けたい球の中心に近づくほど花びら1枚全体を薄くします。通過点は動きません。`lens.shutter_angle_deg` の計算は同じ花びらの前後の位置を使い、同じ番号で次に舞う花びらへはつなぎません。
 - `render.json` と `film` 試写の `preview.json` の `petal_targets` に、効果と花びらの番号（0始まり）、出発時刻と位置、目標と順算での到達点、描画用の `hz` と `error_mm`、検算用の `check_hz` と `check_error_mm` を残します。風速が一定のときは式で検算するので `check_hz` は0です。誤差は花びらの中心の世界座標で測ります。画面外や遮蔽物の奥に置いた場合の見え方は、色と深度の連番で確認します。
 
+## 原画と深度から中割りする
+
+`aether keyflow` は原画を選んだあと、原画の間の各時刻へ投影点を動かす。実験段階の機能で、
+原画の位置を直線で結ばず、途中の全コマの点を使う。初回は Numba のコンパイル時間がかかる。
+
+```sh
+uv sync --locked --project tools/aether --extra fast
+uv run --no-sync --project tools/aether aether keyflow flow.json filled --jobs 2
+uv run mv dance finish filled/finish.json --out movie
+```
+
+`flow.json` の例
+
+```json
+{"schema_version":"aether-keyflow/0.1","render":"source/render.json",
+ "keys":[1,4,7],"anchors":"track.npz","background_rgb":[0,0,0]}
+```
+
+- `render` は `aether-render/0.1`。昇順の `keys` の `T` だけが必要で、ほかのコマの画像は読まない。
+  `samples` の `file` は RGB PNG、`depth` は同じ大きさの 16 ビットグレー PNG。深度 0 は背景で、近いほど値が大きい。
+  設計書のパスは設計書から、画像は `render.json` からの相対パスで指定する。
+- NPZ の `anchors` は先頭から末尾の原画まで両端を含む `(コマ数, 点数, 3)` の数値配列。
+  同じ列は全コマで同じ点を指す。左上画素中心を (0.5, 0.5) とする右・下方向の座標（px）と、
+  カメラから前方への深さ（m）を入れる。近い 4 点で各画素を動かし、前後で隠れ方が違う所は手前を残す。
+  両端で隠れた背景には `background_rgb`（各 0〜255、既定は黒）を使う。大きな回転には原画を足す。
+- `--jobs` は既定 1。原画区間を固定し、空き物理メモリの 6 割と CPU 数を上限に分配する。
+  メモリが不明なら直列で処理する。実際の並列数は端末にだけ表示する。
+  1 と 2 で色・深度・台帳を含む全ファイルの一致を CI で確認する。速度向上は入力と環境による。
+- 原画はバイト列を維持する。`frames.json` と `finish.json` は仕上げへの受け渡しに使える。
+  `keyflow.json` に原画と点のハッシュ、`manifest.json` に出力ファイルの SHA-256 を記録する。
+  自動採否は行わず `accepted` は常に `false`。
+
 ## 光を前後から言い当てて描く
 
 `aether laplace` は、Daedalus の人物が動く場面を 1 画素ずつ計算で描きます。空・月・水面・花畑・花びら・光の粒も数式から作るので、背景の素材は要りません。

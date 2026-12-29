@@ -41,6 +41,7 @@ only-include = [
     "src/aether/exposure.py",
     "src/aether/fast.py",
     "src/aether/fields.py",
+    "src/aether/keyframes.py",
     "src/aether/laplace/__init__.py",
     "src/aether/laplace/between.py",
     "src/aether/laplace/field.py",
@@ -48,6 +49,7 @@ only-include = [
     "src/aether/laplace/film.py",
     "src/aether/laplace/flower.py",
     "src/aether/laplace/kernels.py",
+    "src/aether/laplace/keyflow.py",
     "src/aether/laplace/lens.py",
     "src/aether/laplace/light.py",
     "src/aether/laplace/paint.py",
@@ -74,6 +76,7 @@ only-include = [
     "src/aether/viewer/splat.html",
     "src/aether/waiting.py",
     "src/aether/wind.py",
+    "src/aether/workers.py",
 ]
 
 [tool.hatch.build.targets.sdist.force-include]
