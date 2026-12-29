@@ -23,6 +23,32 @@ def parser():
         "--detailed", action="store_true", help="高精細塗膜・顔の局所造形・自由毛束を含む実演"
     )
     command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
+    contact = command("contact", "take plan target", "ボーンに追従する距離場で揺れ鎖と衣装の接触を補正する")
+    contact.add_argument("--poses", type=Path, help="補正前の骨行列（既定は TAKE/poses.npz）")
+    contact.add_argument("--cache", type=Path, help="ボーンごとの距離場を再利用するディレクトリ")
+    contact.add_argument("--jobs", type=int, default=1, help="独立した物理群を処理する並列数（既定 1）")
+    pre = command("preflight", "take out", "描画前に衝突・虹彩・接地・中割りのリスクを調べる")
+    pre.add_argument("--poses", type=Path, help="全コマの骨行列（NPZ または JSON。既定は TAKE/poses.npz）")
+    pre.add_argument(
+        "--surface-plan", type=Path, help="接触計画を指定して、バーの代わりに変形後の実表面と急な動きを検査"
+    )
+    pre.add_argument("--cloth", type=Path, help="変形後の頂点補正（NPZ）")
+    pre.add_argument(
+        "--sample-mm", type=float, default=0, help="面の追加検査の最大辺長（既定 0 は頂点と面中心のみ）"
+    )
+    pre.add_argument("--max-deg-s", type=float, default=2160, help="関節の角速度上限（度/秒）")
+    pre.add_argument(
+        "--max-energy", type=float, default=50, help="関節の単位質量あたり平均運動エネルギー上限（J/kg）"
+    )
+    pre.add_argument("--camera", type=Path, help="固定カメラの JSON")
+    pre.add_argument("--beats", type=Path, help="打点とキメの JSON")
+    pre.add_argument("--keys", type=Path, help="直接描画する予定のコマの JSON")
+    pre.add_argument("--fps", type=float, help="姿勢の fps を上書き（記録なしなら 30）")
+    pre.add_argument("--bar-limit-mm", type=float, default=0.5, help="衝突の警告値（mm）")
+    pre.add_argument("--bar-fail-mm", type=float, default=2.0, help="衝突の失敗値（mm）")
+    pre.add_argument("--ground-limit-mm", type=float, default=4.0, help="靴底の接地許容幅（mm）")
+    pre.add_argument("--scrub-limit-mm", type=float, default=100.0, help="両足の累積こすれの警告値（mm）")
+    pre.add_argument("--strict-keys", action="store_true", help="予定にないリスクコマを不合格にする")
     command("crops", "kit target", "三面図から頭と目を切り出し、レイヤー分解の依頼文を書く")
     command("head", "kit target", "レイヤー分解図を読み、頭の設計書と確認用の絵を作る")
     between = command("inbetween", "take plan target", "少数の原画と関節・鎖・部品の投影から中割りを作る")
@@ -50,10 +76,8 @@ def parser():
     return cli
 
 
-def main(argv=None):
-    opts = vars(parser().parse_args(argv))
+def _commands():
     from .build import build
-    from .contract import canonical
     from .demo import demo
     from .drawings.direct import drawings
     from .drawn.kit import crops
@@ -86,12 +110,38 @@ def main(argv=None):
         )
     }
     commands["render"] = blender
+    return commands
+
+
+def main(argv=None):
+    opts = vars(parser().parse_args(argv))
+    if opts["command"] in ("contact", "preflight"):
+        from .workers import single_thread
+
+        with single_thread():
+            return _invoke(opts)
+    return _invoke(opts)
+
+
+def _invoke(opts):
+    from .contract import canonical
+
     command = opts.pop("command")
     try:
-        result = commands[command](**opts)
+        if command == "contact":
+            from .physics.contact import contact
+
+            result = contact(**opts)
+        elif command == "preflight":
+            # Keep renderers, recipes and candidate solvers off the static path.
+            from .preflight import preflight
+
+            result = preflight(**opts)
+        else:
+            result = _commands()[command](**opts)
         ok = result.get("technical_pass", True)
         print(canonical(dict(ok=ok, command=command, **result)))
         return 0 if ok else 1
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, IndexError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, IndexError, OverflowError) as exc:
         print(canonical(dict(ok=False, command=command, error=str(exc), accepted=False)), file=sys.stderr)
         return 2

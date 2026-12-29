@@ -1,0 +1,350 @@
+"""Independent secondary-motion groups on a shared, read-only body track."""
+
+from dataclasses import dataclass
+from fractions import Fraction
+from functools import partial
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from scipy.spatial import KDTree
+
+from .. import workers
+from ..contract import destination, hashes, write
+from ..preflight_data import Inputs, number, object_field
+from ..rig.skinning import blend
+from .body_distance import Grid, normalize, receiver, smooth_min
+
+
+def _names(names, keys, field):
+    if (
+        not isinstance(names, list)
+        or not names
+        or any(not isinstance(n, str) or n not in keys for n in names)
+        or len(set(names)) != len(names)
+    ):
+        raise ValueError(f"expected distinct known names in {field}")
+    return names
+
+
+def _parts(track, names):
+    mesh = track.mesh
+    labels = mesh["part_names"].tolist()
+    if len(labels) != len(set(labels)):
+        raise ValueError("duplicate mesh part labels")
+    labels = [labels.index(n) for n in _names(names, labels, "parts")]
+    selected = np.isin(mesh["part"], labels)
+    faces = mesh["faces"]
+    faces = faces[selected[faces].all(1)]
+    if not len(faces) or not np.isin(labels, mesh["part"][faces]).all():
+        raise ValueError("no surface in selected parts")
+    return np.flatnonzero(selected), faces
+
+
+@dataclass(frozen=True)
+class Group:
+    name: str
+    ids: np.ndarray
+    faces: np.ndarray
+    bones: np.ndarray
+    receivers: list[str]
+    dependencies: np.ndarray
+    panel: bool
+
+
+def layout(track, plan):
+    object_field(plan, "contact plan")
+    if (
+        plan.get("schema_version") != "daedalus-contact/0.1"
+        or plan.get("accepted", False) is not False
+        or set(plan) - {"schema_version", "accepted", "receivers", "groups", "grid_mm", "clearance_mm", "join_mm"}
+    ):
+        raise ValueError("expected daedalus-contact/0.1")
+    mesh = track.mesh
+    receivers, groups = {}, []
+    fixed = np.zeros(len(mesh["vertices"]), bool)
+    for name, item in object_field(plan["receivers"], "receivers").items():
+        if not name or not isinstance(item, dict) or set(item) - {"parts", "bone", "enclosure", "skin_step_mm"}:
+            raise ValueError("each receiver needs parts and a bone")
+        bone = track.index[item["bone"]]
+        ids, faces = _parts(track, item["parts"])
+        fixed[ids] = True
+        if "skin_step_mm" in item:
+            number(item["skin_step_mm"], "skin_step_mm", 1)
+        receiver(mesh["vertices"][faces], item.get("enclosure", "closed"))
+        receivers[name] = (bone, faces)
+    if not receivers:
+        raise ValueError("no contact receivers")
+    seen = set()
+    moving = np.zeros_like(fixed)
+    chains = {**track.skeleton.get("chains", {}), **track.skeleton.get("sway", {})}
+    for name, item in sorted(object_field(plan["groups"], "groups").items()):
+        if not name or not isinstance(item, dict) or set(item) - {"parts", "receivers", "chains", "panel"}:
+            raise ValueError("invalid contact group")
+        ids, faces = _parts(track, item["parts"])
+        if (moving[ids] | fixed[ids]).any():
+            raise ValueError("contact groups must be disjoint from each other and receivers")
+        moving[ids] = True
+        links = _names(item["chains"], chains, "chains") if "chains" in item else []
+        bones = sorted({track.index[b] for chain in links for b in chains[chain]})
+        if seen.intersection(bones):
+            raise ValueError("a chain belongs to multiple contact groups")
+        seen.update(bones)
+        bodies = _names(item["receivers"], receivers, "receivers")
+        used = mesh["joints"][ids][mesh["weights"][ids] > 0]
+        deps = np.union1d(used, np.array([receivers[n][0] for n in bodies] + bones))
+        for body in bodies:
+            if "skin_step_mm" in plan["receivers"][body]:
+                skin = np.unique(receivers[body][1])
+                deps = np.union1d(deps, mesh["joints"][skin][mesh["weights"][skin] > 0])
+        panel = item.get("panel", False)
+        if type(panel) is not bool:
+            raise ValueError("panel must be a boolean")
+        groups.append(Group(name, ids, faces, np.asarray(bones, np.int64), bodies, deps, panel))
+    if not groups:
+        raise ValueError("no moving groups")
+    for group in groups:
+        if seen.intersection(set(group.dependencies) - set(group.bones)):
+            raise ValueError("coupled groups cannot be processed independently")
+    if seen:
+        attached = (np.isin(mesh["joints"], list(seen)) & (mesh["weights"] > 0)).any(1)
+        if attached[~moving].any() or seen.intersection(b for b, _ in receivers.values()):
+            raise ValueError("a moving chain drives another part or a receiver")
+    return receivers, groups
+
+
+def _bind(points, step):
+    # One deterministic representative for each occupied rest cell. Only
+    # transform selection uses this index; the distance remains a grid lookup.
+    bins = np.floor(points * (1000.0 / step)).astype(np.int64)
+    return np.unique(bins, axis=0, return_index=True)[1]
+
+
+class _Field:
+    def __init__(self, bone, center, grid, bind, pose):
+        self.grid = grid
+        self.tree = None
+        if bind is None:
+            self.rotation = pose[bone, :3, :3]
+            self.pivot = self.rotation @ center + pose[bone, :3, 3]
+            half = (np.asarray(grid.distance.shape) - 1) * grid.pitch / 2
+            mid = self.pivot + self.rotation @ (grid.origin + half) * 0.001
+            extent = abs(self.rotation) @ half * 0.001
+            self.lo, self.hi = mid - extent, mid + extent
+        else:
+            vertices, joints, weights = bind
+            affine = np.einsum("nk,nkij->nij", weights, pose[joints, :3, :4])
+            self.rotation = affine[:, :, :3]
+            self.pivot = np.einsum("nij,nj->ni", self.rotation, vertices) + affine[:, :, 3]
+            self.local = (vertices - center) * 1000
+            self.tree = KDTree(self.pivot, leafsize=16)
+            self.lo, self.hi = self.tree.mins, self.tree.maxes
+
+    def query(self, world, band):
+        if self.tree is None:
+            d, n = self.grid.query(((world - self.pivot) @ self.rotation) * 1000, band)
+            return d, n @ self.rotation.T
+        # Approximate the inverse skin locally, around the posed surface point.
+        # Use one bounded support even when two limbs approach one another.
+        d = np.full(len(world), np.inf)
+        n = np.zeros_like(world, dtype=np.float64)
+        pad = (band + 4 * self.grid.pitch) * 0.001
+        use = np.flatnonzero(((world >= self.tree.mins - pad) & (world <= self.tree.maxes + pad)).all(1))
+        if len(use):
+            _, i = self.tree.query(world[use], workers=1)
+            r = self.rotation[i]
+            local = self.local[i] + np.einsum("ni,nij->nj", world[use] - self.pivot[i], r) * 1000
+            d[use], grad = self.grid.query(local, band)
+            n[use] = np.einsum("nij,nj->ni", r, grad)
+            active = use[d[use] <= band]
+            n[active] = normalize(n[active])
+        return d, n
+
+
+def _distances(world, carriers, clearance, join):
+    result = None
+    for field in carriers:
+        current = field.query(world, clearance + join)
+        if result is None:
+            result = current
+        elif np.isfinite(current[0]).any():
+            result = smooth_min(result, current, join)
+    if result is None:
+        raise ValueError("missing receiver")
+    return result
+
+
+def _push(world, carriers, clearance, join, faces=None):
+    p = world.copy()
+    ids = np.arange(len(p))
+    before = after = 0.0
+    for iteration in range(6):
+        distance, normal = _distances(p[ids], carriers, clearance, join)
+        after = float(-distance.min(initial=0))
+        if iteration == 0:
+            before = after
+            if faces is not None:
+                # A face may intersect a thin object even when all corners
+                # pass. Restrict extra taps to a one-edge distance band.
+                lengths = np.linalg.norm(world[faces[:, 0]] - world[faces[:, 1]], axis=1)
+                for a, b in ((1, 2), (2, 0)):
+                    lengths = np.maximum(lengths, np.linalg.norm(world[faces[:, a]] - world[faces[:, b]], axis=1))
+                nearest = distance[faces].min(axis=1)
+                nearby = nearest <= clearance + lengths * 1000
+                # A long face can span a whole volume while none of its
+                # vertices is in the grid. Test those bounding boxes too.
+                remote = np.flatnonzero(~np.isfinite(nearest))
+                if len(remote):
+                    tri = world[faces[remote]]
+                    lo, hi = tri.min(1), tri.max(1)
+                    for field in carriers:
+                        nearby[remote] |= ((hi >= field.lo) & (lo <= field.hi)).all(1)
+                faces = faces[nearby]
+        active = distance < clearance - 1e-5
+        if not active.any() or iteration == 5:
+            break
+        ids = ids[active]
+        p[ids] += normal[active] * ((clearance - distance[active]) / 1000)[:, None]
+    if faces is not None and len(faces):
+        depths = np.zeros(len(p))
+        depths[ids] = -distance
+        p, after = _panels(p, faces, carriers, clearance, join, depths)
+    return p - world, before, after
+
+
+def _panels(p, faces, carriers, clearance, join, depths):
+    # Fixed barycentric sites and a Jacobi reduction keep opposing panels
+    # independent. Distribute the correction across the three corners.
+    weights = np.array([[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]])
+    d = np.empty(0)
+    moved = np.zeros(len(p), bool)
+    for iteration in range(3):
+        points = np.einsum("si,tij->tsj", weights, p[faces]).reshape(-1, 3)
+        d, n = _distances(points, carriers, clearance, join)
+        ids = np.flatnonzero(d < 0)
+        if iteration == 2 or not len(ids):
+            break
+        hot = faces[ids // len(weights)]
+        w = weights[ids % len(weights)]
+        pressure = n[ids] * ((clearance - d[ids]) * 0.001)[:, None]
+        force = np.zeros((len(p), 3))
+        np.add.at(force, hot, (w[:, :, None] * pressure[:, None, :]))
+        counts = np.bincount(hot.ravel(), weights=w.ravel(), minlength=len(p))
+        changed = np.flatnonzero(counts)
+        moved[changed] = True
+        p[changed] += force[changed] / counts[changed, None]
+        mask = np.zeros(len(p), bool)
+        mask[changed] = True
+        faces = faces[mask[faces].any(axis=1)]
+    if moved.any():
+        depths[moved] = -_distances(p[moved], carriers, clearance, join)[0]
+    return p, float(max(-d.min(initial=0), depths.max(initial=0)))
+
+
+def solve_group(group, *, arrays, settings, maps):
+    data = workers.reopen(arrays) if maps else arrays
+    bodies, clearance, join, pitch = settings
+    carriers = []
+    for name in group.receivers:
+        bone, center, origin, key = bodies[name]
+        ids = data.get("s:" + name)
+        bind = None if ids is None else tuple(data[k][ids] for k in ("vertices", "joints", "weights"))
+        carriers.append((bone, center, Grid(origin, data["d:" + name], data["n:" + name], pitch, key), bind))
+    vertices, joints, weights = (data[k][group.ids] for k in ("vertices", "joints", "weights"))
+    matrices = data["matrices"]
+    offsets = np.empty((len(matrices), len(vertices), 3), np.float32)
+    shifts = np.zeros((len(matrices), len(group.bones), 3))
+    stats = []
+    faces = np.searchsorted(group.ids, group.faces) if group.panel else None
+    for f, pose in enumerate(matrices):
+        fields = [_Field(*c, pose) for c in carriers]
+        if len(group.bones):
+            pose = pose.copy()
+            rest = data["rest"][group.bones]
+            chain = pose[group.bones]
+            world = np.einsum("nij,nj->ni", chain[:, :3, :3], rest) + chain[:, :3, 3]
+            shifts[f] = _push(world, fields, clearance, join)[0]
+            pose[group.bones, :3, 3] += shifts[f]
+        world = blend(vertices, joints, weights, pose)
+        offsets[f], before, after = _push(world, fields, clearance, join, faces)
+        stats.append(dict(frame=f, before_mm=before, after_mm=after))
+    return group.name, offsets, shifts, stats
+
+
+def _work(jobs, groups, arrays, settings):
+    # Queue the costliest groups first. Neither membership nor order within a group depends on jobs.
+    queue = sorted(groups, key=lambda g: (-len(g.bones), -len(g.ids) * len(g.receivers), g.name))
+    largest = max(len(g.ids) for g in groups)
+    budget = 220 * 1024**2 + largest * (640 + len(arrays["matrices"]) * 24)
+    count = workers.worker_count(jobs, len(groups), budget)
+    if count == 1:
+        results = [solve_group(group, arrays=arrays, settings=settings, maps=False) for group in queue]
+    else:
+        with TemporaryDirectory() as tmp, workers.pool(count, None) as executor:
+            paths = workers.mapped(tmp, arrays)
+            task = partial(solve_group, arrays=paths, settings=settings, maps=True)
+            results = list(executor.map(task, queue))
+    return sorted(results, key=lambda r: r[0]), count
+
+
+def contact(take, plan, target, *, poses=None, cache=None, jobs=1):
+    inputs = Inputs(take)
+    track = inputs.track(poses, None)
+    config = inputs.optional("plan", plan)
+    receivers, groups = layout(track, config)
+    pitch = number(config.get("grid_mm", 2), "grid_mm", 1)
+    clearance = number(config.get("clearance_mm", 1.5), "clearance_mm")
+    join = number(config.get("join_mm", 2), "join_mm")
+    if pitch > 2 or clearance + join / 4 > 3 * pitch:
+        raise ValueError("spacing or clearance outside the padded volume")
+    out = Path(target).resolve()
+    if out.is_relative_to(inputs.folder) or out in inputs.paths:
+        raise ValueError("output must be separate from inputs")
+    if cache is not None and (
+        Path(cache).resolve().is_relative_to(inputs.folder) or Path(cache).resolve().is_relative_to(out)
+    ):
+        raise ValueError("cache must be separate from take and output")
+    arrays = {k: track.mesh[k] for k in ("vertices", "joints", "weights")}
+    arrays.update(matrices=track.matrices, rest=track.rest)
+    bodies = {}
+    with destination(target) as folder:
+        for name, (bone, faces) in sorted(receivers.items()):
+            center = track.rest[bone]
+            grid = Grid.build(
+                (arrays["vertices"][faces] - center) * 1000,
+                pitch,
+                cache,
+                enclosure=config["receivers"][name].get("enclosure", "closed"),
+            )
+            arrays["d:" + name], arrays["n:" + name] = grid.distance, grid.gradient
+            item = config["receivers"][name]
+            if "skin_step_mm" in item:
+                used = np.unique(faces)
+                arrays["s:" + name] = used[_bind(arrays["vertices"][used], item["skin_step_mm"])]
+            bodies[name] = (bone, center, grid.origin, grid.key)
+        results, count = _work(jobs, groups, arrays, (bodies, clearance, join, pitch))
+        ids = np.concatenate([g.ids for g in groups])
+        offsets = np.concatenate([r[1] for r in results], axis=1)
+        matrices = track.matrices.copy()
+        metrics = {}
+        for group, (name, _, shifts, stats) in zip(groups, results, strict=True):
+            if name != group.name:
+                raise RuntimeError("inconsistent group merge")
+            matrices[:, :, :3, 3][:, group.bones] += shifts
+            metrics[name] = dict(vertices=len(group.ids), bones=len(group.bones), samples=stats)
+        rate = Fraction(track.fps).limit_denominator(1_000_000)
+        np.savez(folder / "poses.npz", matrices=matrices, names=track.names, fps=[rate.numerator, rate.denominator])
+        np.savez(folder / "cloth.npz", ids=ids, offsets=offsets)
+        write(
+            folder / "contact.json",
+            dict(
+                schema_version="daedalus-contact-report/0.1",
+                accepted=False,
+                inputs=inputs.records,
+                grid_mm=pitch,
+                grids={k: v[3] for k, v in bodies.items()},
+                groups=metrics,
+            ),
+        )
+        write(folder / "manifest.json", dict(accepted=False, files=hashes(folder)))
+    return dict(accepted=False, frames=track.frames, vertices=len(ids), groups=len(groups), workers=count)

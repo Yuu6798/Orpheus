@@ -3,7 +3,6 @@
 from collections import defaultdict
 
 import numpy as np
-from scipy import sparse
 
 LEVELS = 4095
 
@@ -48,6 +47,8 @@ def catmull_clark(count, faces):
 
     Use the original (unsplit) control cage for smooth edges. Boundaries follow the cubic crease rule.
     """
+    from scipy import sparse
+
     face_list = [list(map(int, f)) for f in faces]
     edges = defaultdict(list)
     adjacent = [[] for _ in range(count)]

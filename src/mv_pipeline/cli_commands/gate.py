@@ -21,6 +21,15 @@ def _gate_parser(commands):
                        help="fail unless this check was carried out (lyric_time, flash, tail, ... or all). Repeatable or comma-separated")
     check.add_argument("--fail-on-warn", action="append", metavar="CHECK",
                        help="treat a warning of this check as a failure (seams, tail, ... or all). Repeatable or comma-separated")
+    pre = sub.add_parser("preflight", help="check a pre-render skeleton and physics report and optional input digests")
+    pre.add_argument("report", type=Path, help="daedalus-preflight JSON")
+    pre.add_argument("--poses", type=Path, metavar="FILE", help="compare this pose file with the recorded SHA-256")
+    pre.add_argument("--keys", type=Path, metavar="FILE", help="compare this key plan with the recorded SHA-256")
+    pre.add_argument("--cloth", type=Path, metavar="FILE", help="compare the vertex corrections with the recorded SHA-256")
+    pre.add_argument("--surface-plan", type=Path, metavar="FILE", help="compare the contact plan with the recorded SHA-256")
+    pre.add_argument("--strict", action="store_true", help="exit code 1 also for an incomplete report")
+    pre.add_argument("--fail-on-warn", action="store_true", help="treat warnings as failures")
+    pre.add_argument("--out", type=Path, metavar="DIR", help="default: <report stem>_gate_report next to the report")
     lines = sub.add_parser("lines", help="write the line/second table and lines_measured.json")
     lines.add_argument("lines", type=Path, help=".lrc or .json")
     lines.add_argument("out", type=Path)
@@ -152,7 +161,13 @@ def _gate_parser(commands):
 
 
 def gate_command(args):
-    """gate サブコマンドを実行して結果の辞書を返す。check の不合格と、flashes の上限の超過と、final の不合格は args.failed=1。"""
+    """gate サブコマンドを実行して結果の辞書を返す。検査の不合格は args.failed=1。"""
+    if args.gate_command == "preflight":
+        from ..gate import preflight
+        report, out = preflight.run(args.report, args.out, args.poses, args.keys, cloth=args.cloth,
+                                    surface_plan=args.surface_plan, fail_on_warn=args.fail_on_warn)
+        args.failed = int(report["status"] == "fail" or (args.strict and report["status"] == "incomplete"))
+        return preflight.summary(report, out)
     if args.gate_command == "lines":
         from ..gate import lines
         return lines.make_table(args.lines, args.out, args.vocals, args.window, args.offset, args.onset_shift_ms, args.reference, args.candidates)

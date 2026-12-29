@@ -10839,6 +10839,138 @@
         "他のOSでの実行時間と4ワーカー以上での再現性"
       ],
       "source": "docs/evaluations.md の「合成原画を区間ごとに並列で中割りする」"
+    },
+    {
+      "id": "eval.daedalus.preflight.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "合成軌道を描画前に何秒で検査できるか。予定キーの漏れと入力の差し替えを検出できるか。",
+      "targets": [
+        "daedalus.preflight",
+        "mv.gate.preflight"
+      ],
+      "design": "合成デモ60コマで、検査と照合の各コマンドを別プロセスで2回ずつ実行し、報告のSHA-256を比較した。別の試験で手首の位置を2コマだけ変更した。",
+      "results": [
+        {
+          "metric": "preflight_first_s",
+          "label": "起動を含む検査1回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1.38
+        },
+        {
+          "metric": "preflight_second_s",
+          "label": "起動を含む検査2回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1.27
+        },
+        {
+          "metric": "gate_first_s",
+          "label": "起動を含む照合1回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 0.9
+        },
+        {
+          "metric": "gate_second_s",
+          "label": "起動を含む照合2回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1.17
+        },
+        {
+          "metric": "matched_reports",
+          "label": "2回とも同じ報告",
+          "unit": "files",
+          "stat": "single",
+          "value": 2
+        },
+        {
+          "metric": "triggered_rules",
+          "label": "手首の移動を検出した規則",
+          "unit": "count",
+          "stat": "single",
+          "value": 5
+        },
+        {
+          "metric": "missing_before",
+          "label": "予定に含まれない推奨コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "missing_after",
+          "label": "推奨反映後に残った漏れ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "合成60コマの検査は1.38秒と1.27秒で、検査と照合の報告がそれぞれ2回とも一致した。手首の移動を加えた別の試験で予定キーの漏れ6コマを検出した。",
+      "limitations": [
+        "同一環境の合成デモでの2回の計測。素材の規模や同時に動く処理で時間は変わる。",
+        "推奨コマを反映した後の漏れは規則に対して数えた。画像は開いていない。"
+      ],
+      "not_measured": [
+        "実際の中割りでの残像の減少と誤警告率",
+        "制作全体の時間短縮と機種をまたぐ再現性"
+      ],
+      "source": "docs/evaluations.md の「描画前の合成軌道と予定キーの検査」"
+    },
+    {
+      "id": "eval.daedalus.contact.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "接触補正後の実表面に貫通が残るか。小さな合成例でも並列化によって計算時間が短くなるか。",
+      "targets": [
+        "daedalus.contact",
+        "daedalus.preflight"
+      ],
+      "design": "一辺40 mmの立方体5個とそれぞれ20×20頂点の布を使い、独立した鎖を正弦波で動かした。64コマ、24 fps、2 mm格子で、空の格子キャッシュから1、2、2、1ワーカーの順に起動した。補正前後で頂点と三角形の重心を別に測った。",
+      "results": [
+        {
+          "metric": "before_mm",
+          "label": "補正前の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 12
+        },
+        {
+          "metric": "after_mm",
+          "label": "補正後の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 0
+        },
+        {
+          "metric": "single_seconds",
+          "label": "1ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 4.21308
+        },
+        {
+          "metric": "two_seconds",
+          "label": "2ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 7.18172
+        }
+      ],
+      "headline": "合成した5群で最大貫通が12 mmから0 mmに減り、全4ファイルが一致した。小規模な例では2ワーカーの方が遅かった。",
+      "limitations": [
+        "Windows上でほかの処理も動いていた。起動と入出力を含む2回ずつの比較。",
+        "閉じた立方体と平面の検証であり、曲がる関節や開いた布の隙間には別の検算を要する。"
+      ],
+      "not_measured": [
+        "長いシーンでの速度、布の伸びや動きの自然さ",
+        "別の機種とOSの間の一致"
+      ],
+      "source": "docs/evaluations.md の「合成した五枚の布の接触と並列数」"
     }
   ]
 }

@@ -79,6 +79,106 @@ Blender は指定した実行ファイルを別プロセスで起動します。
 
 同じ入力と実行環境でのバイト一致は take が対象です。GPU、ブラウザー、Blender による試写と外部の実行記録は別に比較します。重ね着は指定した対応点での順序、接地は足と床の距離を検査します。任意の面同士の交差や衣装の自然さは目視で確認します。数値は崩れを探す手掛かりです。すべての検査を通っても `accepted` は常に `false` で、作品の採否は人が決めます。
 
+## ボーンごとの距離場で接触を補正する
+
+`daedalus contact` は姿勢を確定した後、独立した鎖と衣装を身体の外に押し出す。
+受け側の閉じた三角形メッシュをボーンに固定し、最初に符号付き距離と法線を格子に記録する。
+実験段階の機能で、絵の採否は判定しない。
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus contact take contact.json corrected --cache fields --jobs 2
+uv run --no-sync --project tools/daedalus daedalus preflight take report --surface-plan contact.json --poses corrected/poses.npz --cloth corrected/cloth.npz --camera camera.json --beats beats.json
+uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --cloth corrected/cloth.npz --surface-plan contact.json --strict
+```
+
+合成リグに合わせた接触計画 `contact.json` の例
+
+```json
+{
+  "schema_version":"daedalus-contact/0.1",
+  "grid_mm":2, "clearance_mm":1.5, "join_mm":2,
+  "receivers":{"body":{"parts":["body"],"bone":"Chest"},"arm":{"parts":["upper"],"bone":"UpperArm.L"}},
+  "groups":{"sleeve":{"parts":["fabric","lining"],"receivers":["body","arm"],"chains":["cuff"]}}
+}
+```
+
+- `parts` は `model.npz` の部品名。受け側には法線の向きが外向きの閉じた立体を使う。
+  開口部がある場合に限り、受け側に `"enclosure":"two_axes"` を明記すると、直交する 3 軸のうち
+  2 軸以上で外向きの三角形に挟まれた格子点を内部とみなす。平板だけでは距離場を作れない。
+  重なった複数の皮膜を 1 つの外殻として扱う場合には `"enclosure":"outer_shell"` を選べる。
+  有限な 2 軸の最外面を使うので、離れた部品をまとめると空隙まで埋める場合がある。受け側は関節ごとに分ける。
+- 受け側が複数の骨に追従する場合は、例えば `"skin_step_mm":4` で静止時の代表頂点の間隔を指定する。
+  変形後に最も近い代表点から局所変換を近似して格子を引く。剛体の場合に比べて最近傍の検索が増える。
+  衣装の群に `"panel":true` を記すと接触帯で各辺の中点と面の重心も調べ、圧力を頂点へ戻す。
+  細い物が面を通り抜ける場合には独立の実表面検査で間隔を狭めて確かめる。
+- 鎖は `skeleton.json` の `chains` または `sway` から選ぶ。鎖を省くと頂点のみを補正する。
+  鎖・頂点が重複する群や、別の群を動かす鎖はエラーになる。
+- 格子間隔は 1〜2 mm。三線形補間で距離と押し出し方向を求め、隣接する受け側は `join_mm` の範囲だけ滑らかにつなぐ。
+  有界な格子の外側を延長しない。`--cache` は任意で、剛体の形状と格子間隔に応じた NPZ を検証して使う。
+- `--poses` は補正前の姿勢。既定はテイクの姿勢。`--jobs` の既定は 1 で、骨数の多い群から割り当て、
+  空き物理メモリの 6 割と論理 CPU 数で制限する。出力順は群名で固定する。
+  `poses.npz` は補正後の骨行列、`cloth.npz` は頂点番号 `ids` とスキニング後に加える `offsets`（コマ数×頂点数×3、m）。
+  `contact.json` の距離は格子での近似値。布同士の接触、織り目の伸縮と時間方向の滑らかさは別に確認する。
+
+### 実表面で補正結果を検査する
+
+`preflight --surface-plan` はバー検査を変形後の三角形との距離検査に切り替える。
+`--cloth` を渡すと頂点補正を虹彩検査にも反映する。距離場のキャッシュは使わず、
+点が有限な面に囲まれるかを調べて最近接三角形までの距離を測る。5 mm 超の貫入は失敗とする。
+既定では頂点と面中心を調べ、`--sample-mm` で三角形の最長辺に応じて標本を追加できる。
+標本の間は未検査で、密にすると所要時間が増える。
+このモードでは無支持が 1 コマでもある場合と、死に時間も失敗とする。
+関節の局所角速度（`--max-deg-s`、既定 2160 度/秒）と、関節位置の速度の二乗平均の半分
+（`--max-energy`、既定 50 J/kg）を調べる。各関節を等質量とした指標なので筋力や実際の体重は推定しない。
+
+## 描画前の骨格と揺れの検査（`daedalus preflight`）
+
+重い再計算や本描画の前に、衝突、キメの虹彩、接地、中割りの危険なコマを数値で調べます。実験段階です。
+組立コード、画像、描画、先読みの候補探索を使わず、渡された軌道を一度検査します。姿勢も予定キーも書き換えません。
+絵の好みや作品の採否は判定しません。報告の `accepted` は常に `false` です。
+
+合成デモで試すには、次の 3 ファイルを作業フォルダーに用意します。時刻は軌道の先頭から、コマ番号は 0 から数えます。
+
+| ファイル | 合成例 |
+| --- | --- |
+| `camera.json` | `{"size":[480,552],"origin":[240,18],"scale":1.5}` |
+| `beats.json` | `{"frames":[0,12,24,36,48],"accent_frames":[0,12,24]}` |
+| `keys.json` | `[0,10,20,35,50,59]` |
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus demo projects/probe
+uv run --no-sync --project tools/daedalus daedalus preflight projects/probe/take projects/check --camera camera.json --beats beats.json --keys keys.json
+uv run mv gate preflight projects/check/preflight.json --poses projects/probe/take/poses.npz --keys keys.json --strict
+```
+
+入力は `build` の出力、または `demo` の出力内の `take` です。出力先は入力の外の JSON ファイルかフォルダーです。
+後者には `preflight.json` を書きます。使用する数値ファイルだけをマニフェストと照合します。全ファイルの検査には `verify` を使います。
+
+- `--poses` に NPZ か JSON を渡すと、指定した軌道を使います。`matrices` はコマ数 × 骨数 × 4 × 4、骨の順は `skeleton.json` の `names` 順です。静止時の頂点に掛ける剛体行列で、単位は m、上は +Z、正面は −Y です。任意の `names` は骨順と照合します。省略時は収録済みの `poses.npz`、収録がなければ静止 1 コマです。`--fps`、軌道の `fps`（数値または分子と分母の配列）、30 の順に採用します。
+- `--camera` は固定の正投影か透視投影です。例の正投影では設計書の縮尺と床の行を使い、原点を `origin` だけずらします。`view` の既定は `front`。直接 `pixels_per_m` を書く場合は `origin` が世界原点の画素位置になります。透視投影の例は `{"size":[400,500],"eye":[0,-4,1],"target":[0,0,1],"focal_px":900}` です。視点と注視点は m、焦点距離は px、主点は既定で画面中央です。カメラがなければ虹彩と中割りは未実施です。
+- `--beats` の `frames` は打点、`accent_frames` は虹彩を調べるコマです。コマの配列を直接渡すか `frames` だけなら両方に使います。秒単位なら `{"beats_s":[0,0.5,1],"downbeats":[0]}`、足を選ぶなら `{"beats":[{"frame":0,"foot":"R","accent":true},{"time_s":0.5,"foot":"L"}]}`。秒は最寄りのコマへ丸め、ちょうど中間なら後のコマにします。
+- `--keys` は予定している直接描画のコマの配列、または `{"keys":[0,5,9]}` です。未指定なら推奨だけを `info` として出します。指定した場合は推奨コマのうち予定に含まれないものが 1 枚でもあれば警告、`--strict-keys` 併用で不合格です。
+
+### 4 項目の読み方
+
+1. `collision_bars` は `rig.chains` の隣接点を結ぶ線分全体と `rig.capsules` の距離を測ります。数値リグ `recast.json` では、鎖の終端、指定した衝突相手と隙間、両端で半径が違うバーも使います。鎖ごとと全体で最大値と超過コマ数を集計し、重なったコマは全体で 1 回だけ数えます。`--bar-limit-mm`（既定 0.5）超は警告、`--bar-fail-mm`（2）超は不合格です。衝突形状を残していない組立コードは実行しません。
+   設計書の `rig.preflight_guides` に例えば `[{"part":"coat","chains":["sideL"]}]` を指定すると、鎖の両端と中点で、変形した部品を Y 軸方向に貫く前後の面に挟まれた範囲への貫入も調べます。単一の閉じた部品に使い、三角形の実幅を越えて外挿しません。全衣装の面同士を調べる機能ではありません。
+2. `iris_occlusion` は左右の `iris.L`・`iris.R` が、髪や袖を除いたときに見える範囲を 1 画素あたり 8×8 点で測り、その手前に遮蔽物が来た割合を出します。両眼をサンプル数で加重した率が 0.5% 超、または片眼が 1% 超なら不合格です。部品名や材質名による自動抽出を変えるには、設計書の `rig.preflight` に `{"iris":{"L":["iris.L"],"R":["iris.R"]},"blockers":["sleeve.L","sleeve.R","cap"]}` のように部品名を指定します。透過塗膜の濃さは評価しません。露出がない目は 0% 扱いにしません。
+3. `grounding_and_motion` は足とつま先の重みの合計が半分を超す頂点を使います。打点で指定足（未指定なら近い足）の最低点が床から `--ground-limit-mm`（4）を超えて離れるか、両足とも 3 コマ以上続けて支持がなければ不合格です。隣り合うコマで接地し続けた同じ頂点の水平移動を平均し、両足で積み上げます。`--scrub-limit-mm`（100）超は警告です。主要関節の平均位置を重心の近似とし、速さが 30 mm/s 未満、関節角速度の中央値が 10°/s 未満、90 パーセンタイルが 30°/s 未満の 3 区間以上の連続も警告します。
+4. `interpolation_risk` は手首、体幹、鎖の先端などの位置を画面に投影します。`key_plan.recommended_direct_frames` は次の規則の和集合、`unkeyed_risk_frames` は予定にない推奨コマ、`events` はその根拠です。区間 i はコマ i から i+1 までです。
+
+| 規則 | 推奨するコマ |
+| --- | --- |
+| `fast_run` | 45.714 px/コマ以上の各区間の両端 |
+| `speed_peak` | 40 px/コマ以上で、同じ点の直前・直後の速さより 4 px/コマ以上速い区間の終点 |
+| `predicted_reach` | 直近 3 区間の最大速度と最寄りの予定キーまでのコマ数の積が 80 px 以上のコマ。予定キーがあるときだけ |
+| `settling` | 高速区間の後、全点が 16 px/コマ未満の状態が 2 区間続くまでの各終点 |
+| `depth_reversal` | 投影した部位の円が重なり、前後が逆転して深度差 8 mm 以上、移動 8 px 以上となる終点 |
+
+報告は `daedalus-preflight/0.1` です。`inputs` にファイルの相対名と SHA-256 を残し、時刻は入れません。
+`technical_pass` は不合格行がないことだけを表します。未実施は合格に数えません。不合格なら `fail`（終了コード 1）、材料不足や一部未測定なら `incomplete`、警告だけなら `pass_with_warnings`、それ以外は `pass` です。後の 3 状態は終了コード 0 です。
+合成データで、線分の途中の貫入、実幅の外、左右で露出が異なる目、接地の途切れ、停止、投影速度と前後逆転、同じ入力での JSON のバイト一致を確認しました。実制作で残像がなくなることまでは確認していません。
+
 ## 原画から歩行を中割りする
 
 固定した正投影の短いカットで `daedalus inbetween TAKE PLAN DIR` を使う。

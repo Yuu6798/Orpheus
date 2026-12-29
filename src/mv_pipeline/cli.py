@@ -220,7 +220,7 @@ GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command
 # 保存先を省いたとき、入力の隣に決まった名前で書くコマンドの入力（引数の名前）。同じ入力の同時実行を断つ
 DERIVED_OUTPUTS = {"audio grid": "source", "audio hits": "source", "audio keys": "spec", "audio end": "source", "audio lows": "source",
                    "audio features": "source", "gate check": "config", "gate flashes": "video", "gate tail": "video",
-                   "gate final": "video"}
+                   "gate final": "video", "gate preflight": "report"}
 # --out ではなく、引数で受けた場所を書き換えるコマンド
 WRITES_IN_PLACE = {"gate demo": ("dir",), "archive bind": ("folder",), "archive send": ("folder",), "archive check-drive": ("folder",),
                    "archive release": ("folder", "root"), "song-history pack": ("archive",), "workflow omit": ("plan",),
