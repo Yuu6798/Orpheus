@@ -150,9 +150,9 @@ def test_interval_relay_matches_clean_after_local_edits(tmp_path, monkeypatch, c
     computed = []
     original = keyframes.between
 
-    def count(*args):
+    def count(*args, **kwargs):
         computed.append(len(args[2]))
-        yield from original(*args)
+        yield from original(*args, **kwargs)
 
     monkeypatch.setattr(keyframes, "between", count)
 
@@ -214,3 +214,120 @@ def test_interval_hash_covers_background_and_engine(tmp_path, monkeypatch):
     assert interpolate(spec, tmp_path / "engine", reuse=ref)["reused_intervals"] == 0
     with pytest.raises(ValueError, match="outside reference"):
         interpolate(spec, ref / "nested", reuse=ref)
+
+
+def test_pruned_search_matches_exhaustive_neighbours():
+    from aether.laplace.keyflow import bind
+
+    # A dense cluster, empty bins, ties and anchors outside both boundaries.
+    i = np.arange(87)
+    points = np.column_stack((37 + i % 8, 28 + i // 8, 1.75 + (i % 5) / 20))
+    outside = [[-8, 16, 2], [122, 8, 2], [30, -3, 2], [50, 94, 2]] * 2
+    points = np.vstack((points, outside))
+    z = np.full((82, 106), 32768, np.uint16)
+    ids, weights = bind(z, points, 3.0, 2 / 65535, 300.0)
+    for y in range(0, len(z), 3):
+        for x in range(0, z.shape[1], 5):
+            dx, dy, dz = (points - [x + 0.5, y + 0.5, 3 - 65536 / 65535]).T
+            squared = dx**2 + dy**2 + (dz * 300) ** 2
+            nearest = np.sort(squared)[:4]
+            assert len(set(ids[y, x])) == 4
+            np.testing.assert_array_equal(squared[ids[y, x]], nearest)
+            expected = 1 / (nearest + 1)
+            np.testing.assert_allclose(weights[y, x], expected / expected.sum(), atol=0, rtol=1e-14)
+
+
+@pytest.mark.parametrize("x,y", [(0, 0), (9, 7), (30, 27), (50, 50)])
+def test_cropped_level_sets_retain_the_full_depth_band(x, y):
+    from aether.laplace.outlines import _pack, _region
+
+    rgba = np.zeros((35, 40, 4), np.uint8)
+    rgba[y : y + 8, x : x + 10] = [230, 120, 40, 255]
+    rgba[y : y + 8, x : x + 10 : 3, :3] = 10
+    z = rgba[:, :, 3].astype(np.uint16) * 201
+    before, depth = rgba.copy(), z.copy()
+    full, target = _region(rgba, z, 64)
+    crop, actual = _pack((rgba, z), 64)
+    assert np.array_equal(target, actual)
+    assert np.array_equal(crop[target > 0], full[target > 0])
+    assert np.array_equal(rgba, before) and np.array_equal(z, depth)
+
+
+def test_shared_key_rebinds_when_camera_scale_changes():
+    from aether.laplace.keyflow import Endpoint, bind
+
+    z = np.full((3, 5), 32768, np.uint16)
+    points = np.array([[2, 2, 1.99], [0, 0, 2.0], [1, 1, 2.1], [3, 1, 2.5], [1, 3, 2.001]])
+    key = Endpoint()
+    field = key.field(z, points, 3, 2 / 65535, 20.0)
+    assert key.field(z, points, 3, 2 / 65535, 20.0) is field
+    changed = key.field(z, points, 3, 2 / 65535, 250.0)
+    assert not np.array_equal(changed[1], field[1])
+    expected = bind(z, points, 3, 2 / 65535, 250.0)
+    for a, b in zip(changed, expected, strict=True):
+        assert np.array_equal(a, b)
+
+
+def test_shared_keys_never_bridge_a_cache_hit(tmp_path, monkeypatch):
+    from aether.keyframes import interpolate
+    from aether.laplace import keyflow, outlines
+
+    times = list(range(1, 66, 2))
+    samples = []
+    for i in times:
+        rgb = np.zeros((19, 23, 3), np.uint8)
+        z = np.zeros((19, 23), np.uint16)
+        x = i % 13
+        z[3:10, x : x + 8] = 30000 + i
+        rgb[z > 0] = (30 + i, i, 184)
+        row = dict(T=i, file=f"c{i}.png", depth=f"d{i}.png")
+        for k, array in (("file", rgb), ("depth", z)):
+            Image.fromarray(array).save(tmp_path / row[k])
+        samples.append(row)
+    contract.write(
+        tmp_path / "images.json",
+        dict(
+            schema_version="aether-render/0.1",
+            resolution=[23, 19],
+            fps=24,
+            depth_range_m=[1, 3],
+            accepted=False,
+            samples=samples,
+        ),
+    )
+    spec = tmp_path / "flow.json"
+    contract.write(
+        spec,
+        dict(schema_version="aether-keyflow/0.1", render="images.json", keys=times, anchors="path.npz", sharp=True),
+    )
+    anchors = np.array([[[i % 13, 5, 2.1]] for i in range(1, 66)])
+    np.savez(tmp_path / "path.npz", anchors=anchors)
+    calls = []
+    packs = []
+    original, pack = keyflow.bind, outlines._pack
+
+    def counting(*args):
+        calls.append(args[0].max())
+        return original(*args)
+
+    def packing(*args):
+        packs.append(args[0][1].max())
+        return pack(*args)
+
+    monkeypatch.setattr(keyflow, "bind", counting)
+    monkeypatch.setattr(outlines, "_pack", packing)
+    monkeypatch.setattr(workers, "available_memory", lambda: 4 * 1024**3)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    fresh = tmp_path / "fresh"
+    assert interpolate(spec, fresh)["computed_intervals"] == 32
+    # Eight batches with five keys each, instead of two visits per interval.
+    assert calls == packs and len(calls) == 40
+    calls.clear()
+    packs.clear()
+    anchors[[1, 5], :, 0] += 2
+    np.savez(tmp_path / "path.npz", anchors=anchors)
+    revised = tmp_path / "revised"
+    assert interpolate(spec, revised, reuse=fresh)["reused_intervals"] == 30
+    assert calls == packs == [30001, 30003, 30005, 30007]
+    assert interpolate(spec, tmp_path / "full", jobs=2)["workers"] == 2
+    assert contract.hashes(revised) == contract.hashes(tmp_path / "full")
