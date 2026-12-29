@@ -126,22 +126,98 @@ def _interval(pair, *, folder, start, size, limits, plate, track):
     return rows
 
 
-def interpolate(spec, target, *, jobs=1):
+def _identity(pairs, start, points, size, fps, limits, plate):
+    common = dict(
+        code=contract.engine(),
+        environment=contract.environment(),
+        backend=contract.backend_info("numba"),
+        resolution=size,
+        fps=fps,
+        depth_range_m=limits,
+        background_rgb=plate.tolist(),
+    )
+    base = hashlib.sha256(contract.canonical(common).encode())
+    records = []
+    for left, right, _ in pairs:
+        # Include both anchor endpoints. A source image may be unchanged when
+        # the projected skeleton that binds it to a neighbour has changed.
+        span = points[left.frame - start : right.frame - start + 1]
+        info = [left.frame, right.frame, left.sha256, right.sha256, span.dtype.str, span.shape]
+        h = base.copy()
+        h.update(contract.canonical(info).encode())
+        h.update(span)
+        records.append(dict(first=left.frame, last=right.frame, input_sha256=h.hexdigest()))
+    return records
+
+
+class _Intervals:
+    def __init__(self, previous, target):
+        self.entries = set()
+        if previous is None:
+            return
+        root = Path(previous).resolve(strict=True)
+        if Path(target).resolve().is_relative_to(root):
+            raise ValueError("reuse output must be outside reference")
+        manifest = read(_file(root, "manifest.json"))
+        path = _file(root, "keyflow.json")
+        self.files = manifest["files"]
+        if manifest["accepted"] is not False or self.files.get(path.name) != digest(path):
+            raise ValueError("keyflow reuse manifest mismatch")
+        report = read(path)
+        if report["schema_version"] != "aether-keyflow-report/0.1" or report["accepted"] is not False:
+            raise ValueError("expected a keyflow report without acceptance")
+        self.root = root
+        for r in report.get("intervals", []):
+            self.entries.add((r["first"], r["last"], r["input_sha256"]))
+
+    def copy(self, identity, pair, folder):
+        left, right, final = pair
+        if (left.frame, right.frame, identity["input_sha256"]) not in self.entries:
+            return None
+        # Key frames always come from the current source. This also covers
+        # extending or trimming a cut when the old last pair becomes internal.
+        rows = [_save(folder, left.frame, (None, None), left)]
+        for f in range(left.frame + 1, right.frame):
+            for layer in ("beauty", "depth"):
+                name = f"frames_{layer}/{f:04d}.png"
+                path = folder / name
+                copyfile(_file(self.root, name), path)
+                sha = digest(path)
+                if sha != self.files.get(name):
+                    raise ValueError(f"keyflow reuse hash mismatch: {name}")
+                if layer == "beauty":
+                    rows.append(dict(T=f, f=f, file=name, sha256=sha, bytes=path.stat().st_size))
+        if final:
+            rows.append(_save(folder, right.frame, (None, None), right))
+        return rows
+
+
+def interpolate(spec, target, *, jobs=1, reuse=None):
     keys, points, size, fps, limits, plate = _input(spec)
     pairs = [(a, b, b == keys[-1]) for a, b in zip(keys[:-1], keys[1:], strict=True)]
-    count = workers.worker_count(jobs, len(pairs), 384 * 1024**2 + 224 * size[0] * size[1])
+    previous = _Intervals(reuse, target)
     points.setflags(write=False)
     times = [k.frame for k in keys]
+    identities = _identity(pairs, times[0], points, size, fps, limits, plate)
     with contract.destination(target) as folder:
         for layer in ("frames_beauty", "frames_depth"):
             (folder / layer).mkdir()
+        found, pending = [], []
+        for identity, pair in zip(identities, pairs, strict=True):
+            reused = previous.copy(identity, pair, folder)
+            if reused is None:
+                pending.append(pair)
+            else:
+                found.append(reused)
+        count = workers.worker_count(jobs, len(pending), 384 * 1024**2 + 224 * size[0] * size[1])
         work = partial(_interval, folder=folder, start=times[0], size=size, limits=limits, plate=plate)
         if count == 1:
-            batches = [work(pair, track=points) for pair in pairs]
+            batches = [work(pair, track=points) for pair in pending]
         else:
             with TemporaryDirectory() as tmp, workers.pool(count, None) as executor:
                 shared = workers.mapped(tmp, {"anchors": points})
-                batches = list(executor.map(partial(work, track=shared), pairs))
+                batches = list(executor.map(partial(work, track=shared), pending))
+        batches.extend(found)
         rows = sorted((r for batch in batches for r in batch), key=lambda r: r["T"])
         if [row["T"] for row in rows] != list(range(times[0], times[-1] + 1)):
             raise RuntimeError("missing or overlapping key intervals")
@@ -165,9 +241,10 @@ def interpolate(spec, target, *, jobs=1):
                 schema_version="aether-keyflow-report/0.1",
                 **summary,
                 depth_range_m=limits,
+                intervals=identities,
                 anchors_sha256=hashlib.sha256(points).hexdigest(),
                 key_hashes=[dict(T=k.frame, rgb=k.sha256[0], depth=k.sha256[1]) for k in keys],
             ),
         )
         write(folder / "manifest.json", dict(accepted=False, files=contract.hashes(folder)))
-    return dict(**summary, workers=count)
+    return dict(**summary, workers=count, reused_intervals=len(found), computed_intervals=len(pending))

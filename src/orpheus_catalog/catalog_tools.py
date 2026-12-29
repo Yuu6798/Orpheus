@@ -237,7 +237,7 @@ ITEMS: list[dict[str, Any]] = [
             aliases=["ガウシアンスプラッティング", "単一空間4DGS描画"], tags=["Aether 描画", "光学ボケ", "パターン3", "コマの再利用", "--reuse", "--jobs", "衣装の頂点補正"],
             outputs=["frames_beauty", "frames_depth", "frames.json", "finish.json", "render.json", "aether_viewer.html", "manifest.json"]),
     _aether("keyflow", "色と深度の原画を、投影点の軌道に沿って前後から中割りし、仕上げ用の連番を作ります。",
-            tags=["原画区間", "深度", "双方向補間", "--jobs"],
+            tags=["原画区間", "深度", "双方向補間", "--jobs", "--reuse"],
             outputs=["frames_beauty", "frames_depth", "frames.json", "finish.json", "keyflow.json", "manifest.json"]),
     _aether("laplace", "踊る人物と夜の水辺を、光を前後のコマから予測して検算しながら、計算だけで描きます。Blender と画像生成は使いません。",
             aliases=["ラプラス予測描写", "ラプラスの予測描画", "順逆双方向の検算で中割り", "数式だけで人物を描く"],
