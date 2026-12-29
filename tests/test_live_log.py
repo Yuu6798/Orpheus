@@ -101,6 +101,7 @@ def test_interrupt_while_waiting_leaves_the_partial_log(tmp_path, monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(process, "_communicate", interrupted)
+    child = [sys.executable, "-X", "utf8", "-c", "import time;print('途中', flush=True);time.sleep(9)"]
     with pytest.raises(KeyboardInterrupt):
-        process.capture([sys.executable, "-c", "import time;print('途中', flush=True);time.sleep(9)"], None, None, 30, log=log)
+        process.capture(child, None, None, 30, log=log)
     assert "途中" in log.path.read_text(encoding="utf-8")
