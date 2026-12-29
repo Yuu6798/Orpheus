@@ -11326,6 +11326,95 @@
         "複雑な衣装での交差の見え方、実制作の所要時間、別の機種での一致"
       ],
       "source": "docs/evaluations.md の「接触補正から動画までの照合」"
+    },
+    {
+      "id": "eval.aether.scene.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "奥の衣装を動かしたときに背景が動くか。背景を別に扱うと直接描画との差はどう変わるか。",
+      "targets": [
+        "aether.render",
+        "aether.keyflow",
+        "mv.dance.finish"
+      ],
+      "design": "固定カメラで奥と手前のどちらに部品を置いても中間コマが同じになるか検査。別に同じ合成動作の修正前後で、原画28枚と全120コマの直接描画を固定し、背景を分けた後の中割りと比較した。動作の修正前は接触補正・描画・中割りをすべて1ワーカーとすべて2ワーカーで独立に実行し、修正後は1ワーカーの全計算と上限2の差分計算を照合した。",
+      "results": [
+        {
+          "metric": "matches_before",
+          "label": "動作を直す前に一致したファイル",
+          "stat": "single",
+          "unit": "files",
+          "value": 548
+        },
+        {
+          "metric": "matches_after",
+          "label": "動作を直した後で一致したファイル",
+          "stat": "single",
+          "unit": "files",
+          "value": 548
+        },
+        {
+          "metric": "same_direct",
+          "label": "動作ごとに全コマ描画と一致した原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 28
+        },
+        {
+          "metric": "original_single_flow_area",
+          "label": "修正前の単層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.587844
+        },
+        {
+          "metric": "original_layers_area",
+          "label": "修正前の3 層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.654646
+        },
+        {
+          "metric": "original_filled_area",
+          "label": "修正前の3 層と輪郭補正の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.558171
+        },
+        {
+          "metric": "edited_single_flow_area",
+          "label": "修正後の単層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.592339
+        },
+        {
+          "metric": "edited_layers_area",
+          "label": "修正後の3 層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.654258
+        },
+        {
+          "metric": "edited_filled_area",
+          "label": "修正後の3 層と輪郭補正の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.558268
+        }
+      ],
+      "headline": "合成120コマで背景を分離。3層と輪郭補正の平均誤差面積率が0.758%から0.558%に低下。全計算と差分計算の548ファイルと動画が一致した。",
+      "limitations": [
+        "誤差はRGBを各軸σ=2 pxでぼかし、いずれかの色の絶対差が32を超えた画素の全画面比。単層と3層は深度の許容幅が異なる。",
+        "Windowsの同一環境内で比較。中割りまでのファイルと動画、復号後のRGBを照合し、実行時刻などを含む仕上げのログは除いた。",
+        "差分計算では接触補正の対象が1群で1ワーカー。別の試行で空きメモリにより並列数を下げた場合も同じ出力になった。",
+        "背景の変化は画面上で色と深度を補間している。移動するカメラからの見え方を再投影した結果とは限らない。"
+      ],
+      "not_measured": [
+        "実制作の画質や速度、他の環境での一致、異なる時刻に選んだ原画との比較"
+      ],
+      "source": "docs/evaluations.md の「背景と動く衣装を分けた場合」"
     }
   ]
 }

@@ -100,11 +100,15 @@ def draw_layers(folder, film, camera, backend, options, index):
     view = project(film, camera, options.get("lens", {}), return_order=True)
     beauty = rasterize(film, camera, backend=backend, projection=view, **options)
     order = view[-1]
-    ids = np.zeros(len(order), np.int8)
+    # The back pass can carry scenery only when it has no moving parts.
+    # Decide from the entire take, even if all back splats are off screen.
+    separate = bool(np.any(index == 0))
+    names = (*NAMES, "scene") if separate else NAMES
+    ids = np.full(len(order), len(NAMES) if separate else 0, np.int8)
     actor = order < len(index)
     ids[actor] = index[order[actor]]
     result = []
-    for code, name in enumerate(NAMES):
+    for code, name in enumerate(names):
         take = ids == code
         visible = tuple(v[take] for v in view)
         iris = copy(options.get("iris"))
@@ -135,7 +139,9 @@ def draw_layers(folder, film, camera, backend, options, index):
             )
         )
     plate = options.get("background_rgb", (0, 0, 0))
-    info = dict(layers=result, focal_px=camera.focal)
+    info = dict(layers=result[: len(NAMES)], focal_px=camera.focal)
+    if separate:
+        info["scene"] = result[-1]
     if np.ndim(plate) == 3:
         info["plate"] = save_frame(folder, "keys_plate", camera, np.rint(np.asarray(plate) * 255).astype(np.uint8))
     return beauty, info
@@ -145,6 +151,10 @@ def saved_paths(row, t):
     layers = row.get("layers", [])
     if layers and [r["name"] for r in layers] != list(NAMES):
         raise ValueError("invalid previous key layers")
+    if "scene" in row:
+        if not layers or row["scene"]["name"] != "scene":
+            raise ValueError("invalid previous scene pass")
+        layers = [*layers, row["scene"]]
     for layer in layers:
         for field, prefix in (("file", "keys"), ("depth", "depth")):
             name = f"{prefix}_{layer['name']}/{t:04d}.png"

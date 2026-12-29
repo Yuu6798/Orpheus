@@ -130,6 +130,52 @@ def test_render_checks_projected_landmarks_even_with_the_same_poses(character, t
     assert not (tmp_path / "stale").exists()
 
 
+@pytest.mark.parametrize("sharp", [False, True])
+def test_back_motion_does_not_drag_stationary_scenery(character, tmp_path, sharp):
+    pytest.importorskip("numba")
+    from aether.keyframes import interpolate
+
+    data = _spec(character)
+    # Identical endpoints. Only the intermediate actor moves. The stage
+    # sits behind it, so changing actor pass must not move a single pixel.
+    folder = tmp_path / "curve"
+    plan = contract.read(folder / "keys.json")
+    points = np.tile([[6.0, 18.0, 0.1], [18.0, 6.0, 0.1]], (9, 1, 1))
+    points[1, :, 0] -= 7.0
+    np.savez(folder / "anchors.npz", anchors=points, bones=[0, 1])
+    np.savez(tmp_path / "drive.npz", matrices=np.tile(np.eye(4), (9, 3, 1, 1)), fps=[24, 1])
+    plan["sha256"].update(
+        anchors=contract.digest(folder / "anchors.npz"), poses=contract.digest(tmp_path / "drive.npz")
+    )
+    contract.write(folder / "keys.json", plan)
+    spec = tmp_path / "flow.json"
+    for layer in ("front", "back"):
+        data["key_layers"] = dict(back=[], front=[])
+        data["key_layers"][layer].append("strand")
+        contract.write(character, data)
+        key = tmp_path / layer
+        assert _render(character, key) == 0
+        assert contract.verify(key, character)["technical_pass"]
+        config = dict(
+            schema_version="aether-keyflow/0.1",
+            render=f"{layer}/render.json",
+            key_plan="curve/keys.json",
+            sharp=sharp,
+        )
+        contract.write(spec, config)
+        movie = tmp_path / (layer + "-movie")
+        assert interpolate(spec, movie)["frames"] == 9
+        assert contract.digest(movie / "frames_beauty/0001.png") != contract.digest(
+            movie / "frames_beauty/0002.png"
+        )
+    for stream in ("frames_beauty", "frames_depth"):
+        with (
+            Image.open(tmp_path / "front-movie" / stream / "0002.png") as control,
+            Image.open(tmp_path / "back-movie" / stream / "0002.png") as actual,
+        ):
+            np.testing.assert_array_equal(actual, control)
+
+
 def test_disjoint_partition():
     static = dict(part_names=np.array(["a", "b", "c"]), part=np.array([2, 1, 0, 2]))
     assert keypasses.membership(dict(back=["a"], front=["b"]), static).tolist() == [1, 2, 0, 1]
@@ -138,15 +184,23 @@ def test_disjoint_partition():
             keypasses.membership(config, static)
 
 
-def test_interval_warp_checks_plan_membership_and_pass_bytes(character, tmp_path, monkeypatch):
+@pytest.mark.parametrize("separate", [False, True])
+def test_interval_warp_checks_plan_membership_and_pass_bytes(character, tmp_path, monkeypatch, separate):
     pytest.importorskip("numba")
     from aether.keyframes import interpolate
 
     monkeypatch.setattr(workers, "available_memory", lambda: 5 * 1024**3)
     monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
-    _spec(character)
+    data = _spec(character)
+    if separate:
+        data["key_layers"] = dict(back=["strand"], front=[])
+        contract.write(character, data)
     key = tmp_path / "keys"
     assert _render(character, key) == 0
+    if separate:
+        prior = tmp_path / "replay"
+        assert _render(character, prior, "--reuse", str(key)) == 0
+        assert contract.hashes(prior) == contract.hashes(key)
     spec = tmp_path / "flow.json"
     config = dict(
         schema_version="aether-keyflow/0.1", render="keys/render.json", key_plan="curve/keys.json", sharp=True
@@ -164,7 +218,19 @@ def test_interval_warp_checks_plan_membership_and_pass_bytes(character, tmp_path
     assert contract.hashes(solo) == contract.hashes(tmp_path / "hit")
     contract.write(spec, dict(config, sharp=False))
     assert interpolate(spec, tmp_path / "plain", reuse=solo)["reused_intervals"] == 0
-    item = report["samples"][1]["layers"][2]
+    row = report["samples"][1]
+    if separate:
+        item = row.pop("scene")
+        contract.write(key / "render.json", report)
+        with pytest.raises(ValueError, match="mixed scenery"):
+            interpolate(spec, tmp_path / "legacy")
+        row["scene"] = item
+        contract.write(key / "render.json", report)
+        wrong = dict(row, scene=dict(item, file="keys_body/0003.png"))
+        with pytest.raises(ValueError, match="layer path"):
+            list(keypasses.saved_paths(wrong, 3))
+    else:
+        item = row["layers"][2]
     path = key / item["file"]
     with Image.open(path) as im:
         pixels = np.array(im)
@@ -198,6 +264,33 @@ def test_visible_surface_is_selected_per_pixel_and_alpha_blended():
     rgb, z = next(composite(streams, [50, 50, 50], (1, 4)))
     assert z.tolist() == [[20, 30, 20, 0]]
     assert rgb.tolist() == [[[0, 0, 255], [127, 128, 0], [25, 153, 25], [50, 50, 50]]]
+
+
+def test_empty_pass_ignores_explicit_motion_labels():
+    pytest.importorskip("numba")
+    from aether.keyframes import _indices
+
+    groups = [dict(name=n, count=int(n == "body"), bones=[]) for n in keypasses.NAMES]
+    assert _indices({"key_layers": groups}, {"layers": np.arange(3)}, 3) == ((), (1,), ())
+
+
+def test_scene_depth_and_transparency_without_skeleton_motion():
+    pytest.importorskip("numba")
+    from aether.laplace.outlines import composite, scenery
+
+    def strip(color, depths):
+        return np.tile(np.array(color, np.uint8), (1, 4, 1)), np.array([depths], np.uint16)
+
+    a = strip([255, 0, 0, 255], [30, 0, 0, 10])
+    b = strip([0, 0, 255, 255], [50, 20, 0, 10])
+    color, depth = next(scenery(a, b, 2))
+    assert depth.tolist() == [[40, 20, 0, 10]]
+    assert color.tolist() == [[[128, 0, 128, 255], [0, 0, 255, 128], [0, 0, 0, 0], [128, 0, 128, 255]]]
+    actor = strip([0, 255, 0, 255], [30, 0, 10, 10])
+    empty = strip([0, 0, 0, 0], [0] * 4)
+    rgb, z = next(composite([[(color, depth)], [actor], [empty], [empty]], [0, 0, 0], (1, 4)))
+    assert z.tolist() == [[40, 20, 10, 10]]
+    assert rgb.tolist() == [[[128, 0, 128], [0, 0, 128], [0, 255, 0], [0, 255, 0]]]
 
 
 def test_curved_line_retains_width_in_empty_space():
