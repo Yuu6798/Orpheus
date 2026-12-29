@@ -227,7 +227,7 @@ process.stdout.write(JSON.stringify([moves,around([0,-1,.5],Math.PI/2),[line(1),
     )
     moves = np.array(moves)
     assert (moves[0] == 0).all() and np.abs(moves[:, :2]).max() < 1.1
-    assert np.abs(moves[:24, :2].mean(0)).max() < 0.06 and (0.15 < moves[1:, :2].std(0)).all()
+    assert np.abs(moves[:24, :2].mean(0)).max() < 0.06 and np.all(moves[1:, :2].std(0) > 0.15)
     assert len(np.unique(moves[:, 2].round(6))) == 96  # the pattern of the soft shadows turns every time
     assert np.allclose(turned, [1, 0, 0.5])  # a light from the front, seen from the side of the camera
     assert lines[0] == 1 and lines[0] > lines[1] > lines[2] == 0.65
