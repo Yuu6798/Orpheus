@@ -10971,6 +10971,56 @@
         "別の機種とOSの間の一致"
       ],
       "source": "docs/evaluations.md の「合成した五枚の布の接触と並列数」"
+    },
+    {
+      "id": "eval.aether.batches.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "4コマずつの並列描画と入力ハッシュの再利用で、時間と生成ファイルはどう変わるか。",
+      "targets": [
+        "aether.render"
+      ],
+      "design": "Windows で合成人形と四つの効果を使い、413396粒子、64コマ、768×576、24 fpsをNumbaで描画。試運転後に2→1と1→2の順に実際のワーカー数が異なる2組を測定。別に前回と全入力が同じ描画を2回実行した。",
+      "results": [
+        {
+          "metric": "single_seconds",
+          "label": "1ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 151.80705
+        },
+        {
+          "metric": "two_seconds",
+          "label": "2ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 82.7114
+        },
+        {
+          "metric": "reuse_seconds",
+          "label": "全コマを引き継いだ経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 10.66415
+        },
+        {
+          "metric": "matched_files",
+          "label": "各回でSHA-256が一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 139
+        }
+      ],
+      "headline": "合成64コマで全139ファイルが一致した。1ワーカー平均151.81秒、2ワーカー平均82.71秒で1.84倍。全コマ再利用は平均10.66秒。",
+      "limitations": [
+        "同時に別の処理が動作。空きメモリ制限で実際には1ワーカーだった3組は倍率から除外した。",
+        "起動とファイル出力を含むが、初回のJITコンパイルは計測外。"
+      ],
+      "not_measured": [
+        "実制作における速度、別のOSでの一致、4ワーカー以上の効率"
+      ],
+      "source": "docs/evaluations.md の「描画の四コマ分割と検証付き再利用」"
     }
   ]
 }

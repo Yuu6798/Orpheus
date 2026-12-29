@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .bake import STATIC
+from .cloth import Cloth
 from .contract import keys, load_npz, number, read
 from .lighting import unit
 from .materials import base_rgb, validate_ink, validate_matcaps
@@ -85,6 +86,7 @@ class Motion:
     weights: np.ndarray
     fps: float
     source: str
+    cloth: Cloth | None = None
 
     def at(self, t):
         if not 1 <= t <= len(self.poses):
@@ -117,7 +119,7 @@ def motion(design, static):
     else:
         weights = np.zeros((len(poses), len(names)))
         source = "zero"
-    return Motion(poses, weights, fps, source)
+    return Motion(poses, weights, fps, source, Cloth.bind(design, static, len(poses)))
 
 
 @dataclass(frozen=True)
@@ -174,7 +176,7 @@ def _skin(data, transforms, rest, *, differentials):
     return mu, d_u, d_v
 
 
-def positions_only(data, transforms, weights=None):
+def positions_only(data, transforms, weights=None, *, cloth=None):
     """Skin neighbouring shutter samples without computing tangent frames or covariances."""
     if "relief_axes" in data:
         from .closeup25d import place
@@ -182,6 +184,8 @@ def positions_only(data, transforms, weights=None):
         return place(data, transforms, weights, centers_only=True)
     rest = data["mu"] if weights is None else _morph(data, weights)
     mu = _skin(data, transforms, rest, differentials=False)
+    if cloth is not None:
+        cloth[0].apply(cloth[1], mu)
     if not np.isfinite(mu).all():
         raise ValueError("non-finite deformation")
     return mu
@@ -250,7 +254,7 @@ def _lbs_normals(data, transforms, mask):
     return unit(rotated)
 
 
-def deform(data, transforms, weights=None, *, backend="numpy"):
+def deform(data, transforms, weights=None, *, backend="numpy", cloth=None):
     if "relief_axes" in data:
         from .closeup25d import place
 
@@ -262,6 +266,8 @@ def deform(data, transforms, weights=None, *, backend="numpy"):
         mu, d_u, d_v = differentials(data, transforms, rest)
     else:
         mu, d_u, d_v = _skin(data, transforms, rest, differentials=True)
+    if cloth is not None:
+        cloth[0].apply(cloth[1], mu, d_u, d_v)
     cross = np.cross(d_u, d_v)
     collapsed = np.linalg.norm(cross, axis=1) < 1e-15
     normal = unit(cross)

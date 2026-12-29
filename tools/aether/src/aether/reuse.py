@@ -7,7 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .contract import backend_info, canonical, digest, engine, environment, read, verify
+from .contract import backend_info, canonical, digest, engine, environment, number, read, verify
+from .fields import trail_history
 
 
 def _key(value):
@@ -37,13 +38,23 @@ def _camera(camera):
 class FrameInputs:
     """Resolve files before hashing. A change to one row must not evict an entire clip."""
 
-    def __init__(self, data, static, shots, backend, *, wind=None):
+    def __init__(self, data, static, shots, backend, *, wind=None, cloth=None):
         # These are consumed by the loaders. Hash their resolved values below.
-        resolved = {"take", "bake", "splats_static", "morph_weights", "stage", "transform", "cameras"}
+        resolved = {"take", "bake", "splats_static", "morph_weights", "stage", "transform", "cameras", "cloth"}
         settings = {k: v for k, v in data.items() if k not in resolved}
         if wind is not None:
             settings["wind"] = wind
-        trail = any(isinstance(f, dict) and f.get("kind") == "ribbon_trail" for f in data.get("fields", []))
+        self.shots = shots
+        self.trail = max(
+            (
+                number(f.get("trail_s", 1.1), "trail_s", positive=True)
+                for f in data.get("fields", [])
+                if isinstance(f, dict) and f.get("kind") == "ribbon_trail"
+            ),
+            default=0.0,
+        )
+        if cloth is not None:
+            settings["cloth"] = _arrays({k: v for k, v in vars(cloth).items() if k != "offsets"})
         self.common = _key(
             dict(
                 code=engine(),
@@ -51,7 +62,6 @@ class FrameInputs:
                 backend=backend_info(backend),
                 settings=settings,
                 static=_arrays(static),
-                history=[_camera(c) for c in shots] if trail else None,
             )
         )
         self._stage = None
@@ -66,16 +76,24 @@ class FrameInputs:
 
         def pose(t):
             matrices, morph = track.at(t)
-            return _arrays(dict(matrices=matrices, morph=morph))
+            values = dict(matrices=matrices, morph=morph)
+            if getattr(track, "cloth", None) is not None:
+                values["cloth"] = track.cloth.offsets[t - 1]
+            return _arrays(values)
 
-        frame = [self.common, _camera(camera), pose(camera.T), self._stage_key]
+        def shot(c):
+            if not self.trail:
+                return _camera(c)
+            return [_camera(c), [[p.seconds, p.dancer.tolist()] for p in trail_history(self.shots, c, self.trail)]]
+
+        frame = [self.common, shot(camera), pose(camera.T), self._stage_key]
         if curve_open:
             frame.extend((pose(camera.T - 1), pose(camera.T + 1)))
         if shutter is not None:
             # The exposure uses adjacent camera transforms, deformation and stage positions.
             samples = ((shutter.before, shutter.previous_stage), (shutter.after, shutter.next_stage))
             for neighbour, positions in samples:
-                frame.append([_camera(neighbour), pose(neighbour.T), _arrays({"mu": positions})])
+                frame.append([shot(neighbour), pose(neighbour.T), _arrays({"mu": positions})])
         return _key(frame)
 
 

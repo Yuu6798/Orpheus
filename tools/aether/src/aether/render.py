@@ -2,10 +2,13 @@
 
 import math
 from dataclasses import dataclass, replace
+from tempfile import TemporaryDirectory
 
+from . import workers
 from .bake import sample
+from .cloth import Cloth
 from .contract import load_npz, read, write
-from .deform import deform, illuminate, motion
+from .deform import Motion, deform, illuminate, motion
 from .fields import Petals, field
 from .lighting import probe
 from .materials import base_rgb
@@ -54,7 +57,8 @@ def _scene(
     room = stage_cloud(stage, camera, shutter) if "scene" in layers or "film" in layers else None
     if not ("film" in layers or "materials" in layers):
         return Layers(scene=room)
-    surface = deform(static, *track.at(camera.T), backend=backend)
+    patch = (track.cloth, camera.T) if getattr(track, "cloth", None) is not None else None
+    surface = deform(static, *track.at(camera.T), backend=backend, cloth=patch)
     materials = None
     if "materials" in layers:
         materials = Gaussians(surface.mu, surface.cov, base_rgb(static, surface.normal, camera), static["opacity"])
@@ -104,7 +108,115 @@ def inputs(design, *, scene_only=False):
     return static, track, shots
 
 
-def render(design, folder, *, previous=None, backend="numpy"):
+BATCH = 4
+
+
+class _Session:
+    def __init__(self, design, folder, static, track, shots, backend):
+        self.data = design.data
+        self.folder = folder
+        self.static = static
+        self.track = track
+        self.shots = shots
+        self.backend = backend
+        self.source = StageSource(design)
+        self.scene_motion = SceneMotion(design, static, track, shots)
+
+    def environment(self, index):
+        stage = self.source.at(self.shots[index].T)
+        return stage, exposure(self.data, self.shots, index, self.source, stage)
+
+    def draw(self, index, key, stage, shutter):
+        camera = self.shots[index]
+        scene = _scene(
+            self.data,
+            self.static,
+            self.track,
+            camera,
+            self.shots,
+            stage,
+            shutter,
+            backend=self.backend,
+            scene_motion=self.scene_motion,
+        )
+        opts = film_options(self.data, self.static, camera)
+        rgb, depth = rasterize(scene.film, camera, backend=self.backend, **opts)
+        row = save_frame(self.folder, "frames_beauty", camera, rgb)
+        z = save_frame(self.folder, "frames_depth", camera, depth)
+        row.update(depth=z["file"], depth_sha256=z["sha256"], count=len(scene.film.mu), input_sha256=key)
+        if "iris" in opts:
+            row["recast"] = opts["iris"].report()
+        if scene.collapsed:
+            row["collapsed_tangents"] = scene.collapsed
+        return row
+
+
+_WORKER: _Session | None = None
+
+
+def _open_session(design, folder, paths, fps, origin, shots, backend):
+    global _WORKER
+    arrays = workers.reopen(paths)
+    cloth = {k[6:]: v for k, v in arrays.items() if k.startswith("cloth:")}
+    static = {k[7:]: v for k, v in arrays.items() if k.startswith("static:")}
+    track = Motion(arrays["poses"], arrays["weights"], fps, origin, Cloth(**cloth) if cloth else None)
+    _WORKER = _Session(design, folder, static, track, shots, backend)
+
+
+def _batch(tasks):
+    session = _WORKER
+    if session is None:
+        raise RuntimeError("renderer not initialized")
+    return [session.draw(i, key, *session.environment(i)) for i, key in tasks]
+
+
+def _render_frames(design, session, previous, jobs):
+    track, static, shots = session.track, session.static, session.shots
+    motion = session.scene_motion
+    frame_inputs = FrameInputs(
+        session.data, static, shots, session.backend, wind=motion.wind_data, cloth=track.cloth
+    )
+    # Static arrays are shared. Budget additional space for the interpreter, deformation,
+    # sorting, lighting, rasterization and in-flight buffers, including large closeups.
+    w, h = shots[0].size
+    reserve = 384 * 1024**2 + 1280 * len(static["mu"]) + 144 * w * h
+    count = workers.worker_count(jobs, (len(shots) + BATCH - 1) // BATCH, reserve)
+    rows = []
+    batches = {}
+    for index, camera in enumerate(shots):
+        stage, shutter = session.environment(index)
+        key = frame_inputs.at(camera, track, stage, shutter, curve_open=camera.T in motion.curves.frames)
+        if previous is not None and (hit := previous.copy(camera.T, key, session.folder)) is not None:
+            rows.append(hit)
+        elif count == 1:
+            rows.append(session.draw(index, key, stage, shutter))
+        else:
+            # Batches remain aligned even if the reuse hits change.
+            batches.setdefault(index // BATCH, []).append((index, key))
+        del stage, shutter
+    count = min(count, len(batches)) if batches else 1
+    if count > 1:
+        arrays = {"static:" + k: v for k, v in static.items()}
+        arrays.update(poses=track.poses, weights=track.weights)
+        if track.cloth is not None:
+            arrays.update({"cloth:" + k: v for k, v in vars(track.cloth).items()})
+        with TemporaryDirectory() as tmp:
+            paths = workers.mapped(tmp, arrays)
+            with workers.pool(
+                count, _open_session, design, session.folder, paths, track.fps, track.source, shots, session.backend
+            ) as executor:
+                for batch in executor.map(_batch, batches.values()):
+                    rows.extend(batch)
+    elif batches:
+        for batch in batches.values():
+            rows.extend(session.draw(i, key, *session.environment(i)) for i, key in batch)
+    rows.sort(key=lambda row: row["T"])
+    if [row["T"] for row in rows] != [c.T for c in shots]:
+        raise RuntimeError("missing or repeated camera frame")
+    return rows, count
+
+
+def render(design, folder, *, previous=None, backend="numpy", jobs=1):
     data = design.data
     static, track, shots = inputs(design)
     if "closeup25d" in data:
@@ -114,34 +226,10 @@ def render(design, folder, *, previous=None, backend="numpy"):
     first = shots[0]
     if shots[-1].T - first.T + 1 != len(shots):
         raise ValueError("render needs contiguous camera frames for dance finish")
-    source = StageSource(design)
-    scene_motion = SceneMotion(design, static, track, shots)
-    frame_inputs = FrameInputs(data, static, shots, backend, wind=scene_motion.wind_data)
-    rows, beauty = [], []
-    for index, camera in enumerate(shots):
-        stage = source.at(camera.T)
-        shutter = exposure(data, shots, index, source, stage)
-        key = frame_inputs.at(camera, track, stage, shutter, curve_open=camera.T in scene_motion.curves.frames)
-        if previous is not None and (hit := previous.copy(camera.T, key, folder)) is not None:
-            rows.append(hit)
-            beauty.append({k: hit[k] for k in ("T", "f", "file", "sha256", "bytes")})
-            del stage, shutter
-            continue
-        scene = _scene(
-            data, static, track, camera, shots, stage, shutter, backend=backend, scene_motion=scene_motion
-        )
-        del stage, shutter
-        opts = film_options(data, static, camera)
-        rgb, depth = rasterize(scene.film, camera, backend=backend, **opts)
-        row = save_frame(folder, "frames_beauty", camera, rgb)
-        beauty.append(row)
-        z = save_frame(folder, "frames_depth", camera, depth)
-        rows.append(dict(row, depth=z["file"], count=len(scene.film.mu), input_sha256=key))
-        if "iris" in opts:
-            rows[-1]["recast"] = opts["iris"].report()
-        if scene.collapsed:
-            rows[-1]["collapsed_tangents"] = scene.collapsed
-        del scene
+    session = _Session(design, folder, static, track, shots, backend)
+    scene_motion = session.scene_motion
+    rows, count = _render_frames(design, session, previous, jobs)
+    beauty = [{k: row[k] for k in ("T", "f", "file", "sha256", "bytes")} for row in rows]
     write(
         folder / "frames.json",
         dict(
@@ -188,4 +276,4 @@ def render(design, folder, *, previous=None, backend="numpy"):
     build_viewer(folder, report)
     if previous is not None:
         summary["reused"] = previous.copied
-    return summary
+    return dict(summary, workers=count)

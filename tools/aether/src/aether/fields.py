@@ -50,6 +50,15 @@ def _aura(i, phase, radius, height, sigma):
     return points, cov, 0.55 + 0.45 * np.cos(2 * phase + phi) ** 2
 
 
+def trail_history(shots, camera, duration):
+    """Keep the interpolating predecessor at the lower bound, without crossing a cut."""
+    index = bisect_left(shots, camera.T, key=lambda c: c.T)
+    start = index
+    while start and shots[start].seconds > camera.seconds - duration and shots[start - 1].shot_id == camera.shot_id:
+        start -= 1
+    return shots[start : index + 1]
+
+
 def _trail(i, time, speed, radius, height, sigma, duration, shots, camera):
     u = (i + 0.5) / len(i)
     times = time - u * duration
@@ -57,11 +66,7 @@ def _trail(i, time, speed, radius, height, sigma, duration, shots, camera):
     points = np.column_stack([radius * np.cos(phi), radius * np.sin(phi), height * 0.5 * np.sin(0.62 * phi)])
     # Interpolate within this run only. Earlier uses of the same ID after
     # another cut are unrelated. np.interp clamps to the first dancer position.
-    index = bisect_left(shots, camera.T, key=lambda c: c.T)
-    start = index
-    while start and shots[start - 1].shot_id == camera.shot_id:
-        start -= 1
-    segment = shots[start : index + 1]
+    segment = trail_history(shots, camera, duration)
     history = np.array([c.dancer for c in segment])
     clock = [c.seconds for c in segment]
     points += np.column_stack([np.interp(times, clock, x) for x in history.T]) - camera.dancer

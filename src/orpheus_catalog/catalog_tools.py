@@ -234,7 +234,7 @@ ITEMS: list[dict[str, Any]] = [
             aliases=["背景の深度オクルージョン"], tags=["16bit深度", "3DGS PLY", "動く背景", "パターン2"],
             outputs=["room", "room_depth", "stage_light.json", "stage_passes.json", "manifest.json"]),
     _aether("render", "背景・人物・効果を同じ空間で 4DGS 描画し、仕上げ用の連番と色・深度の比較画面を作ります。",
-            aliases=["ガウシアンスプラッティング", "単一空間4DGS描画"], tags=["Aether 描画", "光学ボケ", "パターン3", "コマの再利用", "--reuse"],
+            aliases=["ガウシアンスプラッティング", "単一空間4DGS描画"], tags=["Aether 描画", "光学ボケ", "パターン3", "コマの再利用", "--reuse", "--jobs", "衣装の頂点補正"],
             outputs=["frames_beauty", "frames_depth", "frames.json", "finish.json", "render.json", "aether_viewer.html", "manifest.json"]),
     _aether("keyflow", "色と深度の原画を、投影点の軌道に沿って前後から中割りし、仕上げ用の連番を作ります。",
             tags=["原画区間", "深度", "双方向補間", "--jobs"],
