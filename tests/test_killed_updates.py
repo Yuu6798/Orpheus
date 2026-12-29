@@ -203,8 +203,11 @@ def test_a_killed_render_keeps_the_last_good_video_and_resume_finishes(original,
     shutil.copytree(original, root)
 
     def render(mode, code, *argv):
-        return subprocess.run([sys.executable, "-c", RENDER, mode, code, "--lock-wait", "10", *argv, str(root)], capture_output=True, text=True,
-                              encoding="utf-8")
+        # A pipe on Windows can otherwise encode the Japanese resume notice in the local code page.
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", "-c", RENDER, mode, code, "--lock-wait", "10", *argv, str(root)],
+            capture_output=True, text=True, encoding="utf-8",
+        )
 
     assert render("finish", "1", "render").returncode == 0
     good = read_json(root / "job.json")["current_run_id"]
