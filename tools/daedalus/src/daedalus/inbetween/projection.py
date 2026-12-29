@@ -9,6 +9,7 @@ import numpy as np
 from ..contract import destination, digest, hashes, write
 from ..preflight_data import Inputs, number, object_field
 from ..preflight_risk import _events, _sensors
+from . import adjacent
 from .gaps import choose
 
 PLAN = "daedalus-inbetween/0.3"
@@ -116,6 +117,7 @@ class Limits:
     view_deg: float
     bend_px: float
     turn_deg: float
+    window: str = "cover"
 
 
 def _request(plan, camera):
@@ -132,13 +134,22 @@ def _request(plan, camera):
         or given != sorted(set(given))
     ):
         raise ValueError("invalid mandatory camera times")
+    window = plan.get("window", "cover")
+    if window not in ("cover", "adjacent"):
+        raise ValueError("expected window cover or adjacent")
+    defaults = (80, 30, 16) if window == "adjacent" else (60, 20, 4)
     reach, view, bend, turn = (
         number(plan.get(field, default), field, 1e-6)
-        for field, default in (("reach_px", 60), ("view_deg", 20), ("bend_px", 4), ("turn_deg", 25))
+        for field, default in (
+            ("reach_px", defaults[0]),
+            ("view_deg", defaults[1]),
+            ("bend_px", defaults[2]),
+            ("turn_deg", 25),
+        )
     )
     if max(view, turn) > 180:
         raise ValueError("rotation limits cannot exceed 180 degrees")
-    return Limits(gap, reach, view, bend, turn), {k - camera.start for k in given}
+    return Limits(gap, reach, view, bend, turn, window), {k - camera.start for k in given}
 
 
 def _anchors(track, camera):
@@ -212,7 +223,7 @@ def _refine(keys, screen, tolerance):
             queue.extend(((left, mid), (mid, right)))
 
 
-def schedule(track, camera, anchors, limits, mandatory):
+def schedule(track, camera, anchors, bones, limits, mandatory):
     keys = {0, len(anchors) - 1, *mandatory, *camera.cuts}
     view = np.einsum("tij,tnik->tnjk", camera.basis, track.matrices[camera.span, :, :3, :3])
     body = [track.index[k] for k in ("Hips", "Chest", "Head") if k in track.index] or [0]
@@ -222,6 +233,16 @@ def schedule(track, camera, anchors, limits, mandatory):
         keys.update((i, i + 1))
     screen = anchors[:, : len(track.names)]
     face = np.asarray([name in ("Head", "Neck") for name in track.names])
+    if limits.window == "adjacent":
+        # Fix key-independent hazards before fitting any chords. Adding a
+        # reach key changes those chords, so refit its new neighbours too.
+        direct = {e["frame"] for e in _risks(track, camera, [])}
+        while True:
+            keys.update(direct)
+            adjacent.fill(keys, anchors, view, face, bones, limits)
+            direct.update(e["frame"] for e in _risks(track, camera, keys))
+            if direct <= keys:
+                return sorted(camera.start + k for k in keys), sorted(camera.start + k for k in direct)
     fixed = sorted(keys)
     for start, stop in zip(fixed[:-1], fixed[1:], strict=True):
         for first in range(start, stop, limits.max_gap):
@@ -275,7 +296,7 @@ def projected(take, filename, plan, target):
     camera = Cameras(config, track)
     limits, mandatory = _request(plan, camera)
     anchors, bones = _anchors(track, camera)
-    keys, direct = schedule(track, camera, anchors, limits, mandatory)
+    keys, direct = schedule(track, camera, anchors, bones, limits, mandatory)
     with destination(target) as folder:
         path = folder / "anchors.npz"
         np.savez(path, anchors=anchors, bones=bones)
@@ -292,7 +313,8 @@ def projected(take, filename, plan, target):
                 keys=keys,
                 anchors=path.name,
                 sha256=seals,
-                limits=vars(limits),
+                # Preserve the original cover-plan byte representation.
+                limits={k: v for k, v in vars(limits).items() if k != "window" or v != "cover"},
                 recommended_direct_frames=direct,
             ),
         )

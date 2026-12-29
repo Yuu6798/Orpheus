@@ -110,6 +110,7 @@ only-include = [
     "src/daedalus/geometry/mesh.py",
     "src/daedalus/geometry/sdf.py",
     "src/daedalus/inbetween/__init__.py",
+    "src/daedalus/inbetween/adjacent.py",
     "src/daedalus/inbetween/bridge.py",
     "src/daedalus/inbetween/gaps.py",
     "src/daedalus/inbetween/motion.py",

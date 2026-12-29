@@ -50,6 +50,7 @@ def test_projected_plan_has_no_art_and_uses_all_pose_samples(tmp_path, monkeypat
     assert hashes(one) == hashes(second)
     record = read(one / "keys.json")
     assert record["schema_version"] == "aether-key-plan/0.1"
+    assert "window" not in record["limits"]
     assert record["accepted"] is False and record["images_opened"] == 0
     assert {1, 4, 9, 17} <= set(record["keys"]) and len(record["keys"]) < 17
     assert record["sha256"]["poses"] == digest(tmp_path / "simulated.npz")
@@ -75,12 +76,13 @@ def test_cover_prunes_stationary_frames_and_never_spans_a_cut(tmp_path):
     assert max(np.diff(read(tmp_path / "limited/keys.json")["keys"])) <= 4
 
 
-def test_turn_axes_and_post_move_settling(tmp_path):
+@pytest.mark.parametrize("window", ["cover", "adjacent"])
+def test_turn_axes_and_post_move_settling(tmp_path, window):
     take, plan, poses = case(tmp_path)
     poses[4:, 1, :3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
     poses[8:, 2, 0, 3] = 0.5
     np.savez(tmp_path / "move.npz", matrices=poses, fps=[24, 1])
-    write(plan, dict(read(plan), poses="move.npz"))
+    write(plan, dict(read(plan), poses="move.npz", window=window))
     inbetween(take, plan, tmp_path / "out")
     record = read(tmp_path / "out/keys.json")
     assert {4, 5, 8, 9, 10, 11} <= set(record["keys"])
@@ -157,3 +159,84 @@ def test_camera_schedule_is_checked_at_the_preflight_boundary(tmp_path, monkeypa
     write(path, config)
     with pytest.raises(ValueError, match="stale key plan: camera"):
         preflight(take, tmp_path / "stale", camera=path, keys=filename)
+
+
+def test_adjacent_protects_head_and_takes_the_named_curve_limits(tmp_path):
+    take, plan, poses = case(tmp_path, n=7)
+    poses[:, 2, 0, 3] = [0, 0.04, 0.12, 0.08, 0.12, 0.08, 0]
+    config = dict(read(plan), poses="move.npz", window="adjacent")
+    write(plan, config)
+    np.savez(tmp_path / "move.npz", matrices=poses, fps=[24, 1])
+    inbetween(take, plan, tmp_path / "hand")
+    record = read(tmp_path / "hand/keys.json")
+    assert record["keys"] == [1, 7]
+    assert record["limits"]["window"] == "adjacent" and record["limits"]["bend_px"] == 16
+    poses[3, 1, 0, 3] = 0.10
+    np.savez(tmp_path / "move.npz", matrices=poses, fps=[24, 1])
+    inbetween(take, plan, tmp_path / "face")
+    assert 4 in read(tmp_path / "face/keys.json")["keys"]
+    write(plan, dict(config, window="other"))
+    with pytest.raises(ValueError, match="window"):
+        inbetween(take, plan, tmp_path / "rejected")
+
+
+def test_each_adjacent_interval_respects_bend_after_a_reach_split(tmp_path):
+    from daedalus.preflight import preflight
+
+    take, plan, poses = case(tmp_path)
+    poses[:, 2, 0, 3] = np.arange(len(poses)) * 0.20
+    poses[3, 2, 1, 3] = -0.08
+    poses[4, 2, 1, 3] = 0.08
+    np.savez(tmp_path / "move.npz", matrices=poses, fps=[24, 1])
+    write(plan, dict(read(plan), window="adjacent", reach_px=600, bend_px=10, poses="move.npz"))
+    result = tmp_path / "projected"
+    inbetween(take, plan, result)
+    record = read(result / "keys.json")
+    assert record["recommended_direct_frames"]
+    with np.load(result / "anchors.npz") as data:
+        xy = data["anchors"][:, :, :2]
+    for a, b in zip(record["keys"][:-1], record["keys"][1:], strict=True):
+        line = np.linspace(xy[a - 1], xy[b - 1], b - a + 1)
+        assert np.linalg.norm(xy[a - 1 : b] - line, axis=-1).max() <= 10 + 1e-8
+    audit = preflight(
+        take,
+        tmp_path / "audit",
+        poses=tmp_path / "move.npz",
+        camera=tmp_path / "cameras.json",
+        keys=result / "keys.json",
+        strict_keys=True,
+    )
+    assert not audit["key_plan"]["unkeyed_risk_frames"]
+    inbetween(take, plan, tmp_path / "rerun")
+    assert hashes(result) == hashes(tmp_path / "rerun")
+
+
+@pytest.mark.parametrize(("reach", "bend"), [(5, 2), (9, 4), (3, 10), (20, 1)])
+def test_adjacent_minimum_matches_exhaustive_search_in_short_window(reach, bend):
+    from itertools import combinations
+
+    from daedalus.inbetween.adjacent import shortest
+    from daedalus.inbetween.projection import Limits
+
+    x = np.array([0, 4, 9, 10, 10, 6, 1, 0, -1], float)
+    y = np.array([0, 0, 0, 1, 3, 6, 7, 11, 12], float)
+    n = len(x)
+    anchors = np.stack((x, y, np.ones(n)), axis=1)[:, None]
+    view = np.broadcast_to(np.eye(3), (n, 1, 3, 3))
+    limits = Limits(20, reach, 20, bend, 25, "adjacent")
+    path = shortest(anchors, view, np.zeros(1, bool), np.array([0]), limits)
+
+    def valid(interior):
+        times = [0, *interior, n - 1]
+        for a, b in zip(times[:-1], times[1:], strict=True):
+            sample = anchors[a : b + 1, 0, :2]
+            displacement = np.linalg.norm(sample[:, None] - sample[[0, -1]], axis=-1)
+            if (displacement.min(1) > reach).any():
+                return False
+            line = np.linspace(sample[0], sample[-1], len(sample))
+            if (np.linalg.norm(sample - line, axis=-1) > bend + 1e-10).any():
+                return False
+        return True
+
+    assert valid(path)
+    assert not any(valid(xs) for k in range(len(path)) for xs in combinations(range(1, n - 1), k))
