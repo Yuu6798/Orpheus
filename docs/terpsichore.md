@@ -99,7 +99,7 @@ uv run --no-sync model3d handoff RUN_DIR assemble/video projects/step/handoff.js
 | 必要な作業 | ジョブの `mode` | 入力 |
 | --- | --- | --- |
 | 新しい振付を試す | `generate` | テンポ、拍数、任意の体格・動きの幅 |
-| 拍ごとの譜面から踊りを作る | `choreograph` | `inputs.dance`（譜面）。任意で `bind`・`profile`・`character`（[書き方](terpsichore-dance.md#譜面)） |
+| 拍ごとの譜面から踊りを作る | `choreograph` | `inputs.dance`（譜面）。任意で `bind`・`profile`・`character`（[書き方](terpsichore-dance.md#譜面)）と、直す前の版の `before`（[前後だけを解き直す](terpsichore-dance.md#仕上げた踊りを直す)） |
 | 観測点から体幹・脚と腕を解く | `solve` | `marks.npz`、カメラ、任意の初期値、体格、接地・奥行きの手掛かり |
 | 解析をやり直さず骨格を構成する | `capture` | 当てはめ済みの体幹・脚、腕、観測点、カメラ、必要に応じて補正 |
 | 既存の動きで別の体格を試す | `replay` | `inputs.actor` に以前の `motion.npz`、同じ `fps` |

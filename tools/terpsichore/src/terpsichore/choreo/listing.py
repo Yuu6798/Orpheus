@@ -19,16 +19,27 @@ def _number(v, digits=2):
     return "0" if text == "-0" else text
 
 
+def _on_floor(r):
+    """What a foot does that stays on the floor."""
+    if any(r["move"]):
+        return "滑らせる"
+    if r["heel"] < 0 or r.get("around") is not None:
+        return "かかとで回る"
+    if r["heel"] or not r["hold"]:
+        return "母趾球で回る"
+    return "つま先を上げる" if r["hold"] < 0 else "かかとを上げる"
+
+
 def _feet(score):
     """Where and when every foot leaves and lands. Swings belong to their landing, turns on the floor to their start."""
     out = []
     for r in score["feet"]["swings"]:
         to = f"({_number(r['xy'][0])}, {_number(r['xy'][1])}) 向き {_number(r['yaw'], 0)}°"
-        text = f"{SIDE[r['side']]}足 {_number(r['start'])}→{_number(r['end'])} 着地 {to}"
+        on = "" if not r.get("stay") else "かかとで" if r["stay"] < 0 else "母趾球で"
+        text = f"{SIDE[r['side']]}足 {_number(r['start'])}→{_number(r['end'])} {on}着地 {to}"
         out.append((r["end"], f"{text}：{r['name'].split()[0]}"))
     for r in score["feet"]["slides"]:
-        what = "滑らせる" if any(r["move"]) else "母趾球で回る" if r["heel"] or not r["hold"] else "かかとを上げる"
-        text = f"{SIDE[r['side']]}足 {_number(r['start'])}→{_number(r['end'])} 床につけたまま{what}"
+        text = f"{SIDE[r['side']]}足 {_number(r['start'])}→{_number(r['end'])} 床につけたまま{_on_floor(r)}"
         out.append((r["start"], f"{text}：{r['name'].split()[0]}"))
     return out
 

@@ -12,13 +12,14 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 
 from ..biomechanics import G, balance
-from ..kinematics import norm
+from ..kinematics import blend, ease, norm
 from ..motion import SIDES, Motion
 from . import footwork, headride, pelvis
 from .arms import Arm
-from .balance import finish, supported
+from .balance import INSIDE, MEND, finish, mend, supported
 from .character import MASS
 from .strokes import MANNER
 from .trunk import gaze, riding, torso
@@ -26,7 +27,17 @@ from .trunk import gaze, riding, torso
 ACCENTS = ("hit", "strong", "load")  # manners around which the body may jerk
 LEGS = ("Thigh", "Shin", "Foot", "Toe")
 MOST_FRAMES = 6000
+MENDS = 3  # so many times at most the stretches that still fail are solved again alone
 RATES = 24, 120  # frames per second at which steps of a fifth of a second still have a shape
+TOUCH = 0.10, 0.25  # seconds before and after a hand touches something: as long as while it does, and fading out
+
+
+def around(on, rate):
+    """1 where ``on`` holds and close to it, 0 far away, a smooth way between them."""
+    if not on.any():
+        return np.zeros(len(on))
+    far = (distance_transform_edt(~on) / rate - TOUCH[0]) / TOUCH[1]
+    return ease(np.clip(1 - far, 0, 1))
 
 
 def clock(score):
@@ -62,6 +73,7 @@ class Dance:
         self.still = [tuple(round(float(self.seconds(b)) * self.rate) for b in stop) for stop in score["stops"]]
         self.arms = [Arm(score, s, self.t, self.seconds, self.body, who) for s in SIDES]
         self.mouth = any(r["options"].get("mouth") for s in SIDES for r in score["arms"][s])
+        self.laid = None
 
     def accents(self):
         """Seconds of everything that is struck."""
@@ -69,7 +81,9 @@ class Dance:
         return sorted({float(self.seconds(r["beat"])) for r in rows if r["how"] in ACCENTS})
 
     def feet(self, relax=None):
-        return footwork.paths(self.body, self.t, self.score, self.seconds, self.who.press, relax)
+        if self.laid is None:
+            self.laid = footwork.laid(self.body, self.t, self.score, self.seconds, self.who.press)
+        return footwork.placed(self.body, self.laid, relax)
 
     def reach(self, R, breath, path):
         """Both arms on the trunk in ``R``. Returns the curl of the fingers."""
@@ -102,11 +116,27 @@ class Dance:
             m = self.lower(R, level, feet, curls)
         return Draft(m, R, level, feet, breath), curls
 
+    def crossed(self, d, curls, opened):
+        """If the sheet leaves room between the legs, the knees of legs that cross open until they go round each other.
+
+        ``opened``: how far they are open already (degrees). Returns how far they are now.
+        """
+        room = self.score.get("legs_apart")
+        if room is None:
+            return opened
+        knees = d.feet["knees"] - opened[:, None]
+        for _ in range(2):
+            opened = pelvis.open_knees(d.motion, self.who, opened, room, self.still)
+            d.feet = {**d.feet, "knees": knees + opened[:, None]}
+            d.motion = self.lower(d.R, d.level, d.feet, curls)
+        return opened
+
     def seated(self, d, curls):
         """The draft with its pelvis as low as it is written and as the ankles allow."""
         raised = np.zeros(len(self.t))
         for _ in range(7):
             before, raised = raised, pelvis.sit(d.motion, self.who, raised, self.still)
+            raised = pelvis.reached(raised, d.motion, d.level)
             if abs(raised - before).max() < 0.002:
                 break
             d.motion = self.lower(d.R, d.level + raised, d.feet, curls)
@@ -124,13 +154,31 @@ class Dance:
             d.R.update({n: back @ T[n] for n in T if n.endswith("." + s) and not n.startswith(LEGS)})
         return np.stack(curls, 1)
 
+    def touching(self, d, curls, motion):
+        """Hands that hold something in the room or lie on the hip, put there once more on the trunk as it really moves.
+
+        A few millimetres show there. Away from those moments the arms stay as they were solved. Returns the curls,
+        and the frames in which an arm is another one now.
+        """
+        was = {n: d.R[n].copy() for n in d.R if n[-2:] in (".R", ".L") and not n.startswith(LEGS)}
+        now, near = self.felt(d, motion), np.zeros((len(self.t), 2))
+        for i, (arm, s) in enumerate(zip(self.arms, SIDES, strict=True)):
+            near[:, i] = around(arm.touch > 1e-3, self.rate)
+            for n in was:
+                if n.endswith("." + s):
+                    d.R[n] = blend(was[n], d.R[n], near[:, i])
+        share = near.reshape(near.shape + (1,) * (now.ndim - 2))
+        return curls + share * (now - curls), np.flatnonzero(near.any(1))
+
     def planned(self):
         """Everything but the balance: a tenth of the time, and close enough to judge poses, steps and timing."""
         first, curls = self.draft()
         path = first.motion.points[:, 0].astype(float)
         bent = pelvis.hinge(self.who, self.fps, first.R, first.level, first.feet, curls, self.still)
         d, curls = self.draft(bent, path)
+        opened = self.crossed(d, curls, np.zeros(len(self.t)))
         self.seated(d, curls)
+        self.crossed(d, curls, opened)  # higher or lower legs cross at another place
         return d
 
     def solve(self):
@@ -138,12 +186,61 @@ class Dance:
         moved, start = finish(d.motion, self.who, accents, brief=True)
         curls = self.felt(d, moved)
         d.motion = self.lower(d.R, d.level, d.feet, curls)
-        motion, _ = finish(d.motion, self.who, accents, start=start)
+        motion, path = finish(d.motion, self.who, accents, start=start)
+        if touch := any(arm.touch.any() for arm in self.arms):
+            curls, near = self.touching(d, curls, motion)
+            d.motion = self.lower(d.R, d.level, d.feet, curls)
+            motion, path = mend(d.motion, self.who, accents, start["root"], path, near)
         self.who.fitted(motion)
-        return motion, self.report(d.motion, motion)
+        report = self.report(d.motion, motion)
+        for again in range(0 if touch else 1 + MENDS):
+            failed = report["support"]["failed_frames"]
+            if not failed:
+                break
+            if again == 0:  # the solver ends on the very edge of a sole, a frame may lie a tenth of a millimetre beyond it
+                other, after = finish(d.motion, self.who, accents, start=path, inside=INSIDE)
+            else:  # and in a long dance it may stop before a difficult second has settled
+                other, after = mend(d.motion, self.who, accents, start["root"], path, [i - 1 for i in failed])
+            self.who.fitted(other)
+            better = self.report(d.motion, other)
+            if len(better["support"]["failed_frames"]) < len(failed):
+                motion, path, report = other, after, better
+            elif again:
+                break
+        if report["support"]["failed_frames"]:
+            ways = (None, start, None) if touch else (start, None)  # without hands that touch small steps were tried above
+            motion, path, report = self.stubborn(d.motion, accents, start["root"], ways, motion, path, report)
+        self.who.fitted(motion)
+        self.kept = dict(draft=d, curls=curls, start=start, path=path)  # what another version can go on from
+        return motion, report
 
-    def report(self, before, m):
-        """What was solved, in numbers. It says whether the dance is possible, not whether it is good."""
+    def stubborn(self, m, accents, zero, ways, motion, path, report):
+        """What still fails, one stretch after the other, as if each were a short dance of its own.
+
+        ``ways``: with small steps from where it is (None), or with the rough stage again from an earlier solution.
+        """
+        frames = np.array(report["support"]["failed_frames"]) - 1
+        for spot in np.split(frames, np.flatnonzero(np.diff(frames) > 2 * MEND * self.rate) + 1):
+            moved = False  # something helped here: small steps from the new place are another try
+            for anew in ways:
+                failed = report["support"]["failed_frames"]
+                here = [i - 1 for i in failed if spot[0] - MEND * self.rate <= i - 1 <= spot[-1] + MEND * self.rate]
+                if not here:
+                    break
+                other, after = mend(m, self.who, accents, zero, path, here, anew=anew)
+                self.who.fitted(other)
+                better = self.report(m, other)
+                if len(better["support"]["failed_frames"]) < len(failed):
+                    motion, path, report, moved = other, after, better, True
+                elif anew is not None and not moved:
+                    break
+        return motion, path, report
+
+    def report(self, before, m, frames=None):
+        """What was solved, in numbers. It says whether the dance is possible, not whether it is good.
+
+        ``frames``: only in these the soles are asked whether they can carry it (``supported``).
+        """
         contacts = footwork.contacts(m, self.body)
         if any(max(k["max_pad_drift_mm"], k["max_floor_mm"]) > 1e-3 for k in contacts):
             raise ValueError("a planted foot has moved")
@@ -158,7 +255,7 @@ class Dance:
             legs_m=[self.body.thigh, self.body.shank],
             accents_s=self.accents(),
             contacts=contacts,
-            support=supported(m, self.who, d),
+            support=supported(m, self.who, d, frames=frames),
             vertical_force_body_weights=[float(weight.min()), float(weight.max())],
             pelvis_moved_by_balance_mm=float(norm(m.points[:, 0] - before.points[:, 0]).max() * 1000),
         )

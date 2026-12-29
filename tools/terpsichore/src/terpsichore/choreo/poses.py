@@ -9,7 +9,8 @@ from the middle of the body, to the front, upwards. A written pose has
 * ``elbow``   the direction the elbow points to, and ``elbow_share``, how much of that is kept against the
               place where an elbow goes by itself (1 = all of it);
 * the hand:   ``wrist`` = degrees the forearm is turned (+ palm down), bent to the palm, bent to the thumb;
-              or ``fingers`` and ``palm`` = where the fingers point and where the palm looks;
+              or ``fingers`` and ``palm`` = where the fingers point and where the back of the hand looks (the
+              palm itself looks the other way: (0, -1, 0) shows it to the front, (0, 0, 1) to the floor);
 * ``hand``    the shape of the hand if a row of the sheet does not say another;
 * ``feel``    options that belong to the pose whoever uses it (``strokes.MANNER``, ``arms.Arm``): a fist on the
               hip is held there (``pin``), a hanging arm follows gravity and not the chest (``plumb``).
@@ -227,6 +228,27 @@ POSES = dict(
         at=(0.227, 0.82, -0.025), elbow=(0.6, -0.2, -0.8), elbow_share=0.4, wrist=(62, -52, 0), hand="open",
     ),
     crown=dict(at=(0.303, 0.227, 0.883), elbow=(1, 0.1, 0), elbow_share=0.5, wrist=(40, 16, 0), hand="open"),
+    # Arms for a dance that shows the feet: small, below the chest, swinging against the legs.
+    jog_front=dict(
+        at=(0.20, 0.47, -0.27), elbow=(0.6, -0.5, -1), elbow_share=0.3, wrist=(4, -14, 6), hand="loose_fist",
+        feel=dict(bow=0.15),
+    ),
+    jog_low=dict(
+        at=(0.25, 0.42, -0.48), elbow=(0.6, -0.6, -0.9), elbow_share=0.3, wrist=(4, -10, 5), hand="loose_fist",
+        feel=dict(bow=0.15),
+    ),
+    jog_back=dict(
+        at=(0.36, -0.08, -0.74), elbow=(0.6, -1, -0.2), elbow_share=0.35, wrist=(18, 12, -12), hand="loose_fist",
+        feel=dict(bow=0.15),
+    ),
+    swing_out=dict(
+        at=(0.63, 0.24, -0.55), elbow=(0.4, -0.8, -0.5), elbow_share=0.4, wrist=(18, 26, -10), hand="relaxed",
+        feel=dict(plumb=0.4),
+    ),
+    hip_low=dict(
+        at=(0.36, -0.02, 0.19), about="hip", elbow=(1, -0.7, -0.3), wrist=(0, 30, -4), hand="relaxed",
+        feel=dict(pin=1.0),
+    ),
 )
 
 

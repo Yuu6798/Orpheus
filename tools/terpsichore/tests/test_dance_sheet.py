@@ -164,7 +164,7 @@ def mirrored(rows):
         for k in ("xy", "arc", "move"):
             if k in r:
                 r[k] = [-r[k][0], r[k][1]]
-        for k in ("yaw", "pivot_yaw"):
+        for k in ("yaw", "pivot_yaw", "turned"):
             if k in r:
                 r[k] = -r[k]
         out.append(r)
@@ -174,10 +174,11 @@ def mirrored(rows):
 @pytest.mark.parametrize("name", [m for m in steps.MOVES if m != "load"])
 def test_every_step_is_the_same_from_the_other_foot(name):
     given = {
-        "step": dict(out=0.3), "kick": dict(x=0.1), "swivel": dict(yaw=25),
+        "step": dict(out=0.3), "tap": dict(out=0.3), "kick": dict(x=0.1), "swivel": dict(yaw=25),
+        "turn": dict(by=180), "turn_step": dict(by=90),
         "stamps": dict(beats=[0, 1], x=[0.2, -0.2], out=[10, 5]),
     }.get(name, {})  # fmt: skip
-    flipped = {k: (-np.asarray(v)).tolist() if k in ("x", "yaw") else v for k, v in given.items()}
+    flipped = {k: (-np.asarray(v)).tolist() if k in ("x", "yaw", "by") else v for k, v in given.items()}
     if name == "three_step_turn":
         flipped["x"] = [-0.2, -0.38, -0.56]
     right = steps.walk([dict(step=name, beat=4, foot="R", **given)], 0.2, 5)

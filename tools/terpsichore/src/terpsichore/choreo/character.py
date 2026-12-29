@@ -117,6 +117,7 @@ class Character:
         if profile.get("wrist_alignment", "none") != "none":
             raise ValueError("a dance already knows the character's arms: leave out wrist_alignment")
         self.body, self.bind, self.profile = body, bind, profile
+        self.given = body, bind, profile, notes  # enough to make it once more in another process
         names, rest = labels(bind), np.asarray(bind["rest"], float)
         at = {n: rest[i] for i, n in enumerate(names)}
         trunk = {"Hips", "Spine", "Chest", "Neck", "Head", "Clavicle.L", "UpperArm.L", "Forearm.L", "Hand.L"}

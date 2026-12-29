@@ -52,6 +52,9 @@ def parser():
     fresh.add_argument("directory", type=Path)
     fresh.add_argument("--sheet", type=Path, help="使う譜面（JSON）。省略時は書き換え用の見本")
     fresh.add_argument("--bpm", type=float, help="テンポを差し替える。省略時は譜面のまま")
+    fresh.add_argument("--after", type=Path, help="前の版の take。譜面の変わった所の前後だけを解く")
+    fresh.add_argument("--lead-s", type=float, help="変わった所の何秒前から解くか（--after と併用。既定 1.5）")
+    fresh.add_argument("--warmup-s", type=float, help="変わった所の何秒後まで解くか（--after と併用。既定 1.5）")
     for part in (shown, fresh):
         part.add_argument("--fps", default="60")
         part.add_argument("--bind", type=Path, help="踊るキャラの bind.npz（rig probe の出力）。省略時は内蔵のダンサー")
@@ -172,8 +175,9 @@ def demo_score(a):
 
 def lay(a, sheet):
     """The folder of a dance, with the model3d recipe beside its job."""
-    files = {k: getattr(a, k) for k in ("bind", "profile", "character")}
-    job = lay_out(a.directory, sheet, Fraction(a.fps), files, a.mass_kg)
+    files = {k: getattr(a, k) for k in ("bind", "profile", "character")} | {"before": getattr(a, "after", None)}
+    lookahead = {k: v for k in ("lead_s", "warmup_s") if (v := getattr(a, k, None)) is not None}
+    job = lay_out(a.directory, sheet, Fraction(a.fps), files, a.mass_kg, lookahead)
     recipe(job, job.file.with_name("recipe.json"))
     return job
 

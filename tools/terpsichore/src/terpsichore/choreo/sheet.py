@@ -13,6 +13,7 @@ right are the dancer's own. Every row may carry a ``note``.
     face    yaw, pitch, roll      + left (in the room), + chin down, + to the left
     arms    arm (R, L or RL), pose, hand, how, until (the pose is kept up to that beat), and options (``WAY``, ``POSE``)
     stops   [from, to]: nothing moves; every part keeps what its last row says, and both feet stay on the floor
+    legs_apart_m   metres left between legs that cross: the knees open as far as that takes (without it they do not)
 """
 
 import numpy as np
@@ -25,7 +26,7 @@ SCHEMA = "terpsichore-dance/0.1"
 NEEDED = {"schema_version", "bpm", "beats", "steps"}
 OPTIONAL = {
     "title", "note", "start_beat", "stance_m", "turn_out_deg", "end_on_right", "hips", "chest", "face", "arms",
-    "poses", "stops", "lead", "front", "head_ride", "face_held",
+    "poses", "stops", "lead", "front", "head_ride", "face_held", "ankle", "legs_apart_m",
 }  # fmt: skip
 LISTS = "steps", "hips", "chest", "face", "arms", "stops", "lead", "front", "face_held"
 # Every number of a row: default, least and most.
@@ -52,6 +53,9 @@ POSE = dict(
     plumb=(0, 1),  # how far the arm keeps to gravity and to the front instead of the leaning chest
     pin=(0, 1),  # how far the hand is held to the hip
     mouth=(0, 1),  # how far the hand is held to the head
+    room=(0, 1),  # how far the hand stays where it is in the room on this beat: on a rope, at a wall
+    close=(0, 1),  # how far a hand with its place on the body may come as close as written (0: kept out of the trunk)
+    high=(0, 3),  # metres above the floor at which such a hand takes hold (0: where the pose has it)
     girdle=(0, 1.5),  # how far the collar bone goes along
     shrug=(-15, 25),  # degrees the shoulder is lifted
     roll=(-90, 90),  # degrees the palm is turned further
@@ -302,19 +306,22 @@ def compiled(sheet, who):
         _in_reach(rows, f"arm {side}", 60 / bpm)
     _looks_ahead(hips, face)
     moves = [_plain(row, "steps") for row in sheet["steps"]]
+    air = sheet.get("ankle", {})
+    if not isinstance(air, dict) or set(air) - set(steps.ANKLE):
+        raise ValueError(f"ankle: an object with {', '.join(steps.ANKLE)}")
     floor = steps.walk(
         moves, number(sheet.get("stance_m", 0.18), "stance_m", 0.05, 0.8),
-        number(sheet.get("turn_out_deg", 4), "turn_out_deg", -20, 45),
+        number(sheet.get("turn_out_deg", 4), "turn_out_deg", -20, 45), steps.ankles(air, "ankle"),
     )  # fmt: skip
     _standing(floor, stops)
-    lead = _leaders(sheet, start)
+    lead, apart = _leaders(sheet, start), sheet.get("legs_apart_m")
     return dict(
         bpm=float(bpm),
         beats=float(beats),
         origin=start,
         feet=dict(
-            initial=floor.initial, swings=floor.swings, slides=floor.slides, loads=floor.loads,
-            end_on_right=float(number(sheet.get("end_on_right", 0.5), "end_on_right", 0, 1)),
+            initial=floor.initial, swings=floor.swings, slides=floor.slides, loads=floor.loads, flats=floor.flats,
+            level=floor.level, end_on_right=float(number(sheet.get("end_on_right", 0.5), "end_on_right", 0, 1)),
         ),
         hips=[
             dict(beat=r["beat"], height=who.stand + r["height_cm"] / 100, facing=r["facing"], tilt=r["tilt"],
@@ -332,6 +339,7 @@ def compiled(sheet, who):
         lead=[[-1e5, lead[0][1]], *lead],
         head_ride=float(number(sheet.get("head_ride", 1.25), "head_ride", 0, 3)),
         face_held=_pairs(sheet, "face_held", start, end),
+        legs_apart=float(number(apart, "legs_apart_m", -0.05, 0.05)) if apart is not None else None,
     )  # fmt: skip
 
 

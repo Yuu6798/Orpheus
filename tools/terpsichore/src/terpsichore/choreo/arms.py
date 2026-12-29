@@ -38,6 +38,7 @@ SWAY = dict(damping=0.62, length=0.120, most=38.0)  # length: inertia over first
 WRIST_END = dict(bend=66.0, side=31.0, ease=0.75)  # degrees to the palm or the back, and to the thumb or little finger
 WRIST_MOST = 55.0  # degrees between hand and forearm that no pose may pass
 ROLL_SMOOTH_MS = 1000 / 30
+UNEVEN = (101, 0.006), (211, 0.017)  # seed and width (seconds) of the small unevenness: of the arrival, and of the joints
 
 
 def _terms(x, y, z):
@@ -152,6 +153,11 @@ def within(hand, v, axis):
     return hand @ Rotation.from_rotvec(-r * (1 - kept / np.maximum(far, 1e-6))[:, None], degrees=True).as_matrix()
 
 
+def unevenness(side, n):
+    """For every row of an arm, seconds: when its stroke arrives, and how late its joints are."""
+    return np.stack([strokes.jitter(seed + (side == "L"), n, width) for seed, width in UNEVEN], 1)
+
+
 class Arm:
     """One arm of the sheet. What does not depend on the moving trunk is worked out once, here."""
 
@@ -186,8 +192,13 @@ class Arm:
         self.weight = strokes.scalar(self.upper, firm)[:, None]
         over = zip(self.upper, M[1:], strict=True)
         self.arc = sum((np.sin(np.pi * s) * m.get("arc", 0.0) for s, m in over), np.zeros(len(t)))
-        self.on_hip, self.at_mouth = self.resting("pin"), self.resting("mouth")
+        self.on_hip, self.at_mouth, self.in_room = self.resting("pin"), self.resting("mouth"), self.resting("room")
         self.placed = np.clip(self.on_hip[2] + self.at_mouth[2], 0, 1)
+        self.held = np.clip(self.placed + self.in_room[2], 0, 1)
+        self.close = self.placed * np.clip(self.lane("close"), 0, 1)
+        self.touch = np.maximum(self.in_room[2], self.close)  # how much the hand is held by something it touches
+        # A hand that stays with something else than the chest moves against the chest, also while its pose is kept.
+        self.apart = [m.get("room", 0) > 0 or (m.get("pin", 0) > 0 and g) for m, g in zip(M, self.given, strict=True)]
 
     def lane(self, name, default=0.0):
         """An option of the rows as a track."""
@@ -235,12 +246,14 @@ class Arm:
         self.same = [False] + [
             bool(norm(U[k] - U[k - 1]) + norm(V[k] - V[k - 1]) < 1e-6 and how[k] == "hold") for k in range(1, n)
         ]
+        # A row that has kept its unevenness from an earlier version of the dance does not change when others come or go.
+        uneven = np.array([r.get("uneven", v) for r, v in zip(rows, unevenness(side, n), strict=True)]).T
         # Which arm goes first where both move to the same beat.
         other = score["arms"]["L" if side == "R" else "R"]
         twins = np.array([min((abs(r["beat"] - q["beat"]) for q in other), default=9.0) < 0.09 for r in rows])
         first = np.array([[s for b, s in score["lead"] if b <= r["beat"] + 1e-6][-1] == side for r in rows])
         apart = np.array([m["apart"] for m in M]) * twins * np.where(first, -0.5, 0.5)
-        apart += strokes.jitter(101 + (side == "L"), n, 0.006) * (np.array([m["apart"] for m in M]) > 0)
+        apart += uneven[0] * (np.array([m["apart"] for m in M]) > 0)
         self.times = times + apart
         S = strokes.lay_out(self.t, self.times, how, size, [r["options"] for r in rows], self.same)
         # Elbow after the shoulder when the arm opens, before it when the arm folds; then the wrist, then the fingers.
@@ -249,7 +262,7 @@ class Arm:
         part = np.array([m["part"] for m in M])
         self.hit = hit = np.array([m["hit"] for m in M])
         late = np.where(change < 0, 0.048, -0.024) * np.minimum(1, abs(change) / 38)
-        late = np.clip((late + strokes.jitter(211 + (side == "L"), n, 0.017)) * part, -0.110, 0.150)
+        late = np.clip((late + uneven[1]) * part, -0.110, 0.150)
         wrist = late + np.where(hit, 0.010, 0.022) * part
         finger = wrist + np.where(hit, 0.012, 0.030) * part
         ends = np.where(hit, 0.55, 1.0)
@@ -290,7 +303,39 @@ class Arm:
             out.append((w, base @ self.palm[k]))
         return out
 
-    def follow(self, R, clav):
+    def taken(self, k):
+        """The row in which the hand took hold of what it holds in the row ``k``, and the frame of that moment."""
+        while self.same[k]:  # a pose that is kept still holds what it took hold of
+            k -= 1
+        return k, int(np.clip(round((self.times[k] - self.t[0]) * self.rate), 0, len(self.t) - 1))
+
+    def holds(self):
+        """Every hold of something in the room: the frame that decides on its place, and the first one after it."""
+        ks, part, _ = self.in_room
+        end: dict = {}
+        for k, share in zip(ks, part.T, strict=True):
+            if len(on := np.flatnonzero(share > 1e-6)):
+                took = self.taken(k)[1]
+                end[took] = max(end.get(took, 0), int(on[-1]) + 1)
+        return sorted(end.items())
+
+    def grasped(self, R, clav, carry, ks):
+        """Where the hands of the rows ``ks`` take hold of something in the room, and how they lie there (room axes)."""
+        chest, places, palms = R["UpperChest"], [], []
+        joint = carry + self.who.shoulder_on(R, clav, self.sign)
+        for k in ks:
+            first, i = self.taken(k)
+            base = chest[i]
+            if self.M[first].get("plumb", 0.0) >= 0.5:
+                base = turn(Z, np.degrees(np.arctan2(chest[i, 1, 0], chest[i, 0, 0])))
+            place = joint[i] + base @ (self.who.upper * self.U[first] + self.who.fore * self.V[first])
+            if self.M[first].get("high", 0.0):
+                place[2] = self.M[first]["high"]
+            places.append(place)
+            palms.append(base @ self.palm[first])
+        return np.array(places), np.array(palms), joint
+
+    def follow(self, R, clav, carry=None):
         """The written arm on the moving trunk: directions of both bones, and the palms that something else holds."""
         chest, held = R["UpperChest"], []
         frame = chest.swapaxes(1, 2)
@@ -326,6 +371,14 @@ class Arm:
             place = self.who.head_on(R) + mv(R["Head"], spot) - self.who.shoulder_on(R, clav, self.sign)
             u, v = self.bent_to(u, v, mv(frame, place), np.broadcast_to(key, u.shape), there)
             held += self.holding(ks, part, frame @ R["Head"], [1.0] * len(ks))
+        ks, part, there = self.in_room
+        if len(ks) and carry is not None:
+            # A hand that holds a rope or leans on a wall stays there while the body moves on.
+            places, palms, joint = self.grasped(R, clav, carry, ks)
+            u, v = self.bent_to(u, v, mv(frame, among(part, places) - joint), unit(among(part, self.U[ks]) + 1e-9), there)
+            for i, k in enumerate(ks):
+                w = np.clip(part[:, i] / np.maximum(1 - part[:, i + 1 :].sum(1), 1e-6), 0, 1)
+                held.append((w * (1.0 if self.given[k] else 0.3), frame @ palms[i]))
         return u, unfolded(u, v), held
 
     def grips(self):
@@ -344,12 +397,13 @@ class Arm:
             if self.same[k]:
                 a = times[k - 1] + (0.045 if M[k - 1]["hit"] else 0.05)
                 window(min(a, times[k]), times[k], GRIP["hold"])
-                rest |= (t >= a) & (t < times[k] - 0.01)
+                if not self.apart[k]:
+                    rest |= (t >= a) & (t < times[k] - 0.01)
             elif M[k]["hit"]:
                 window(times[k] - 0.006, times[k] + 0.070, M[k].get("grip", GRIP["hit"]))
             else:
                 window(times[k] - 0.010, times[k] + 0.010, M[k].get("grip", GRIP["passing"]))
-        out = np.minimum(out, free + (np.log(GRIP["hold"]) - free) * self.placed)
+        out = np.minimum(out, free + (np.log(GRIP["hold"]) - free) * self.held)
         return np.exp(out), rest
 
     def heavy(self, R, u, v, carry, breath):
@@ -395,7 +449,7 @@ class Arm:
     def sprung(self, R, hand, clav, rot, u, v, carry):
         """The hand on its wrist."""
         chest, who = R["UpperChest"], self.who
-        firm = self.firm * (1 + 2 * self.placed)
+        firm = self.firm * (1 + 2 * self.held)
         spot = carry + who.shoulder_on(R, clav, self.sign) + mv(chest @ rot, who.upper * u + who.fore * v)
         aim = mv(chest, mv(hand, self.axis))
         hand = chest.swapaxes(1, 2) @ swing(aim, swaying(aim, spot, firm, self.rate)) @ chest @ hand
@@ -412,7 +466,8 @@ class Arm:
         wrist = elbow + body.forearm * mv(rot, v)
         tips = wrist + 0.137 * mv(rot @ self.straight(u, v) @ offset, axis)
         head = mv(R["UpperChest"].swapaxes(1, 2) @ R["Neck"], 0.058 * Z)
-        return guard(self.who.keep_out, origin, elbow, wrist, tips, self.sign, head, self.rate) @ rot
+        out = guard(self.who.keep_out, origin, elbow, wrist, tips, self.sign, head, self.rate)
+        return (fraction(out, 1 - self.close) if self.close.any() else out) @ rot
 
     def dance(self, R, breath, carry=None):
         """Write the rotations of the whole arm into ``R``; returns the curl of the fingers.
@@ -422,7 +477,7 @@ class Arm:
         """
         sign, axis = self.sign, self.axis
         clav = self.clavicle(self.u, breath)
-        u, v, held = self.follow(R, clav)
+        u, v, held = self.follow(R, clav, carry)
         offset, past, fold = self.offset, self.past, None
         if carry is not None:
             u, v, fold = self.heavy(R, u, v, carry, breath)
