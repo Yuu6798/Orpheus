@@ -291,6 +291,7 @@ Aether の設計書に `"wind": "wind_field.json"` を追加します。霧、�
 ```sh
 uv sync --locked --project tools/aether --extra fast
 uv run --no-sync --project tools/aether aether keyflow flow.json filled --jobs 2
+uv run --no-sync --project tools/aether aether keyflow flow.json revised --jobs 2 --reuse filled
 uv run mv dance finish filled/finish.json --out movie
 ```
 
@@ -312,7 +313,11 @@ uv run mv dance finish filled/finish.json --out movie
   メモリが不明なら直列で処理する。実際の並列数は端末にだけ表示する。
   1 と 2 で色・深度・台帳を含む全ファイルの一致を CI で確認する。速度向上は入力と環境による。
 - 原画はバイト列を維持する。`frames.json` と `finish.json` は仕上げへの受け渡しに使える。
-  `keyflow.json` に原画と点のハッシュ、`manifest.json` に出力ファイルの SHA-256 を記録する。
+  差し替え後の出力先には新しいディレクトリを使う。前回のフォルダを `--reuse` に渡すと、
+  両端の色と深度、端を含む全時刻の投影点、出力条件、実装と実行環境が一致する区間だけ
+  既存の中割りを引き継ぐ。参照した区間の色と深度をそれぞれ前回の記録と照合し、不一致なら
+  公開前に停止する。原画は今回の入力から複写する。再計算区間数と再利用区間数は標準出力にだけ残す。
+  `keyflow.json` に原画と点、区間ごとの入力ハッシュ、`manifest.json` に出力ファイルの SHA-256 を記録する。
   自動採否は行わず `accepted` は常に `false`。
 
 ## 光を前後から言い当てて描く

@@ -138,3 +138,79 @@ def test_worker_budget_thread_limits_and_readonly_mapping(tmp_path, monkeypatch)
     with workers.pool(2, None) as pool:
         assert list(pool.map(_environment, (1, 2))) == [["1"] * 6] * 2
     assert os.environ["MKL_NUM_THREADS"] == "8"
+
+
+def test_interval_relay_matches_clean_after_local_edits(tmp_path, monkeypatch, capsys):
+    from aether import keyframes
+
+    spec = example(tmp_path)
+    first = tmp_path / "first"
+    assert run(spec, first, 1) == 0
+    capsys.readouterr()
+    computed = []
+    original = keyframes.between
+
+    def count(*args):
+        computed.append(len(args[2]))
+        yield from original(*args)
+
+    monkeypatch.setattr(keyframes, "between", count)
+
+    def replay(name, previous, hits):
+        computed.clear()
+        output = tmp_path / name
+        assert cli.main(["keyflow", str(spec), str(output), "--reuse", str(previous), "--jobs", "1"]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result["reused_intervals"] == hits
+        assert result["computed_intervals"] == 3 - hits
+        assert len(computed) == 3 - hits
+        clean = tmp_path / (name + "-clean")
+        assert run(spec, clean, 1) == 0
+        capsys.readouterr()
+        assert contract.hashes(output) == contract.hashes(clean)
+        return output
+
+    same = replay("same", first, 3)
+    with np.load(tmp_path / "points.npz") as a:
+        points = a["anchors"]
+    points[1, 0, 0] += 3
+    np.savez(tmp_path / "points.npz", anchors=points)
+    moved = replay("curved", same, 2)
+    points[2, 0, 1] += 1
+    np.savez(tmp_path / "points.npz", anchors=points)
+    moved = replay("endpoint", moved, 1)
+    for source in ("5z.png", "5.png"):
+        with Image.open(tmp_path / source) as image:
+            pixels = np.array(image)
+        pixels[60, 57] += 1
+        Image.fromarray(pixels).save(tmp_path / source)
+        moved = replay("edit-" + source[:-4], moved, 1)
+
+
+@pytest.mark.parametrize("name", ["keyflow.json", "frames_depth/0004.png", "frames_beauty/0006.png"])
+def test_reuse_checks_both_passes_and_never_publishes_a_partial_cut(tmp_path, capsys, name):
+    spec = example(tmp_path)
+    previous = tmp_path / "first"
+    assert run(spec, previous, 1) == 0
+    capsys.readouterr()
+    file = previous / name
+    file.write_bytes(file.read_bytes() + b"x")
+    target = tmp_path / "retry"
+    assert cli.main(["keyflow", str(spec), str(target), "--reuse", str(previous)]) != 0
+    assert not target.exists()
+
+
+def test_interval_hash_covers_background_and_engine(tmp_path, monkeypatch):
+    from aether.keyframes import interpolate
+
+    spec = example(tmp_path)
+    ref = tmp_path / "ref"
+    interpolate(spec, ref)
+    settings = contract.read(spec)
+    contract.write(spec, dict(settings, background_rgb=[127, 1, 2]))
+    assert interpolate(spec, tmp_path / "plate", reuse=ref)["reused_intervals"] == 0
+    contract.write(spec, settings)
+    monkeypatch.setattr(contract, "engine", lambda: {"new": "code"})
+    assert interpolate(spec, tmp_path / "engine", reuse=ref)["reused_intervals"] == 0
+    with pytest.raises(ValueError, match="outside reference"):
+        interpolate(spec, ref / "nested", reuse=ref)

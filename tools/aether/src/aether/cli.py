@@ -30,6 +30,9 @@ def parser():
     render.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="同じ入力のコマを前回の描画から写す")
     flow = add("keyflow", "spec target", "原画と深度を、投影点の動きに沿って前後から中割りする")
     flow.add_argument("--jobs", type=int, default=1, help="独立した原画区間を処理する並列数（既定 1）")
+    flow.add_argument(
+        "--reuse", type=Path, metavar="PREVIOUS", help="両端の色・深度と投影点が同じ区間を検証して引き継ぐ"
+    )
     shot = commands.add_parser("shot", help="画角と余白の指定からカメラの連番を作る")
     shot.add_argument("spec", type=Path, metavar="SHOT")
     shot.add_argument("target", type=Path, metavar="CAMERAS")
