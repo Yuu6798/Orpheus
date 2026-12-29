@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -196,7 +197,7 @@ def _distances(world, carriers, clearance, join):
     return result
 
 
-def _guide(world, carriers, clearance, join, axis):
+def _guide(world, carriers, clearance, join, axis, sample=_distances):
     """Keep opposite corners of a deeply embedded panel on the same side.
 
     March along a rest-space direction rotated by the first receiver. Only
@@ -208,7 +209,7 @@ def _guide(world, carriers, clearance, join, axis):
     pitch = carriers[0].grid.pitch
     before = 0.0
     for iteration in range(16):
-        distance, normal = _distances(p[ids], carriers, clearance, join)
+        distance, normal = sample(p[ids], carriers, clearance, join)
         if iteration == 0:
             before = float(-distance.min(initial=0))
         active = distance < clearance - 1e-5
@@ -228,12 +229,12 @@ def _guide(world, carriers, clearance, join, axis):
     return p, before
 
 
-def _push(world, carriers, clearance, join, faces=None):
+def _push(world, carriers, clearance, join, faces=None, sample=_distances):
     p = world.copy()
     ids = np.arange(len(p))
     before = after = 0.0
     for iteration in range(6):
-        distance, normal = _distances(p[ids], carriers, clearance, join)
+        distance, normal = sample(p[ids], carriers, clearance, join)
         after = float(-distance.min(initial=0))
         if iteration == 0:
             before = after
@@ -262,11 +263,11 @@ def _push(world, carriers, clearance, join, faces=None):
     if faces is not None and len(faces):
         depths = np.zeros(len(p))
         depths[ids] = -distance
-        p, after = _panels(p, faces, carriers, clearance, join, depths)
+        p, after = _panels(p, faces, carriers, clearance, join, depths, sample)
     return p - world, before, after
 
 
-def _panels(p, faces, carriers, clearance, join, depths):
+def _panels(p, faces, carriers, clearance, join, depths, sample):
     # Fixed barycentric sites and a Jacobi reduction keep opposing panels
     # independent. Distribute the correction across the three corners.
     weights = np.array([[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]])
@@ -274,7 +275,7 @@ def _panels(p, faces, carriers, clearance, join, depths):
     moved = np.zeros(len(p), bool)
     for iteration in range(3):
         points = np.einsum("si,tij->tsj", weights, p[faces]).reshape(-1, 3)
-        d, n = _distances(points, carriers, clearance, join)
+        d, n = sample(points, carriers, clearance, join)
         ids = np.flatnonzero(d < 0)
         if iteration == 2 or not len(ids):
             break
@@ -291,11 +292,19 @@ def _panels(p, faces, carriers, clearance, join, depths):
         mask[changed] = True
         faces = faces[mask[faces].any(axis=1)]
     if moved.any():
-        depths[moved] = -_distances(p[moved], carriers, clearance, join)[0]
+        depths[moved] = -sample(p[moved], carriers, clearance, join)[0]
     return p, float(max(-d.min(initial=0), depths.max(initial=0)))
 
 
-def solve_group(group, *, arrays, settings, maps):
+def solve_group(group, *, arrays, settings, maps, backend="numpy"):
+    if backend == "numba":
+        try:
+            from ..preflight_kernel import skin
+            from .contact_kernel import Field, distances, support
+        except ImportError as exc:
+            raise ValueError("contact backend numba requires the fast extra") from exc
+    else:
+        Field, distances, skin = _Field, _distances, blend
     data = workers.reopen(arrays) if maps else arrays
     bodies, clearance, join, pitch = settings
     carriers = []
@@ -303,6 +312,8 @@ def solve_group(group, *, arrays, settings, maps):
         bone, center, origin, key = bodies[name]
         ids = data.get("s:" + name)
         bind = None if ids is None else tuple(data[k][ids] for k in ("vertices", "joints", "weights"))
+        if bind is not None and backend == "numba":
+            bind = support(*bind)
         carriers.append((bone, center, Grid(origin, data["d:" + name], data["n:" + name], pitch, key), bind))
     vertices, joints, weights = (data[k][group.ids] for k in ("vertices", "joints", "weights"))
     matrices = data["matrices"]
@@ -312,27 +323,27 @@ def solve_group(group, *, arrays, settings, maps):
     faces = np.searchsorted(group.ids, group.faces) if group.panel else None
     for slot, f in enumerate(group.frames):
         pose = matrices[f]
-        fields = [_Field(*c, pose) for c in carriers]
+        fields = [Field(*c, pose) for c in carriers]
         if len(group.bones):
             pose = pose.copy()
             rest = data["rest"][group.bones]
             chain = pose[group.bones]
             world = np.einsum("nij,nj->ni", chain[:, :3, :3], rest) + chain[:, :3, 3]
-            pose[group.bones, :3, 3] += _push(world, fields, clearance, join)[0]
+            pose[group.bones, :3, 3] += _push(world, fields, clearance, join, sample=distances)[0]
             translations[slot] = pose[group.bones, :3, 3]
-        world = blend(vertices, joints, weights, pose)
+        world = skin(vertices, joints, weights, pose)
         if group.panel_axis is None:
-            offsets[slot], before, after = _push(world, fields, clearance, join, faces)
+            offsets[slot], before, after = _push(world, fields, clearance, join, faces, distances)
         else:
             axis = pose[carriers[0][0], :3, :3] @ group.panel_axis
-            guided, before = _guide(world, fields, clearance, join, axis)
-            shift, _, after = _push(guided, fields, clearance, join, faces)
+            guided, before = _guide(world, fields, clearance, join, axis, distances)
+            shift, _, after = _push(guided, fields, clearance, join, faces, distances)
             offsets[slot] = guided - world + shift
         stats.append(dict(frame=f, before_mm=before, after_mm=after))
     return group.name, offsets, translations, stats
 
 
-def _work(jobs, groups, arrays, settings):
+def _work(jobs, groups, arrays, settings, backend):
     # Queue the costliest groups first. Neither membership nor order within a group depends on jobs.
     if not groups:
         return [], workers.worker_count(jobs, 0, 1)
@@ -341,19 +352,35 @@ def _work(jobs, groups, arrays, settings):
         key=lambda g: (-len(g.bones) * len(g.frames), -len(g.ids) * len(g.receivers) * len(g.frames), g.name),
     )
     largest = max(len(g.ids) for g in groups)
-    budget = 220 * 1024**2 + largest * (640 + len(arrays["matrices"]) * 24)
+    # The compiler, its runtime and the refitted boxes are private to each worker.
+    runtime_mb = 480 if backend == "numba" else 220
+    budget = runtime_mb * 1024**2 + largest * (640 + len(arrays["matrices"]) * 24)
+    if backend == "numba":
+        budget += 256 * sum(len(array) for name, array in arrays.items() if name.startswith("s:"))
     count = workers.worker_count(jobs, len(groups), budget)
     if count == 1:
-        results = [solve_group(group, arrays=arrays, settings=settings, maps=False) for group in queue]
+        results = [
+            solve_group(group, arrays=arrays, settings=settings, maps=False, backend=backend) for group in queue
+        ]
     else:
         with TemporaryDirectory() as tmp, workers.pool(count, None) as executor:
             paths = workers.mapped(tmp, arrays)
-            task = partial(solve_group, arrays=paths, settings=settings, maps=True)
+            task = partial(solve_group, arrays=paths, settings=settings, maps=True, backend=backend)
             results = list(executor.map(task, queue))
     return sorted(results, key=lambda r: r[0]), count
 
 
-def contact(take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, motion_fps=None, reuse=None):
+def contact(
+    take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, motion_fps=None, reuse=None, backend="numpy"
+):
+    if backend not in ("numpy", "numba"):
+        raise ValueError("expected contact backend numpy or numba")
+    runtime = None
+    if backend == "numba":
+        try:
+            runtime = dict(numba=version("numba"), llvmlite=version("llvmlite"))
+        except PackageNotFoundError as exc:
+            raise ValueError("contact backend numba requires the fast extra") from exc
     inputs = Inputs(take)
     if motion is not None and poses is not None:
         raise ValueError("use either poses or motion")
@@ -383,7 +410,7 @@ def contact(take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, 
     arrays = {k: track.mesh[k] for k in ("vertices", "joints", "weights")}
     if reuse is not None and cache is not None and Path(cache).resolve().is_relative_to(Path(reuse).resolve()):
         raise ValueError("cache must be outside the previous run")
-    ledger = Ledger(reuse, target, inputs)
+    ledger = Ledger(reuse, target, inputs, backend=runtime)
     dynamic, integrators = [], 1
     bodies = {}
     with destination(target) as folder:
@@ -407,7 +434,7 @@ def contact(take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, 
                 used = np.unique(faces)
                 arrays["s:" + name] = used[_bind(arrays["vertices"][used], item["skin_step_mm"])]
             bodies[name] = (bone, center, grid.origin, grid.key)
-        results, count = _work(jobs, pending, arrays, (bodies, clearance, join, pitch))
+        results, count = _work(jobs, pending, arrays, (bodies, clearance, join, pitch), backend)
         ids = np.concatenate([g.ids for g in groups])
         matrices, offsets, metrics = assemble(groups, results, cached, track.matrices)
         np.savez(folder / "poses.npz", matrices=matrices, names=track.names, fps=clock)
@@ -422,6 +449,7 @@ def contact(take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, 
                 grids=keys,
                 relay=ledger.report(dynamic, static, motion_hashes),
                 groups=metrics,
+                **({"backend": backend, "runtime": runtime} if runtime else {}),
             ),
         )
         write(folder / "manifest.json", dict(accepted=False, files=hashes(folder)))
@@ -431,6 +459,7 @@ def contact(take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, 
         vertices=len(ids),
         groups=len(groups),
         workers=max(count, integrators),
+        backend=backend,
         reused_chunks=ledger.hits,
         computed_chunks=ledger.work,
     )

@@ -141,6 +141,7 @@ only-include = [
     "src/daedalus/physics/__init__.py",
     "src/daedalus/physics/body_distance.py",
     "src/daedalus/physics/contact.py",
+    "src/daedalus/physics/contact_kernel.py",
     "src/daedalus/physics/contact_relay.py",
     "src/daedalus/physics/ledger.py",
     "src/daedalus/physics/motion_relay.py",

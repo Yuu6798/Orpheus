@@ -21,15 +21,25 @@ _ENVIRONMENT = threading.RLock()
 
 
 @contextmanager
-def single_thread():
+def single_thread(*, spawning=False):
     # Spawn inherits the environment *before* importing the interpreter entry point.
     # Setting these in the initializer would be too late for numpy and numba.
     with _ENVIRONMENT:
         before = {k: os.environ.get(k) for k in VARIABLES}
+        # Embedded calls can enter after Numba has started its immutable
+        # thread pool. Mask it temporarily. New processes inherit the limit.
+        numba = None if spawning else sys.modules.get("numba")
+        old_threads = numba.get_num_threads() if numba is not None else None
         try:
-            os.environ.update(dict.fromkeys(VARIABLES, "1"))
+            if numba is not None:
+                numba.set_num_threads(1)
+            for key in VARIABLES:
+                if key != "NUMBA_NUM_THREADS" or numba is None:
+                    os.environ[key] = "1"
             yield
         finally:
+            if numba is not None:
+                numba.set_num_threads(old_threads)
             for k, value in before.items():
                 if value is None:
                     os.environ.pop(k, None)
@@ -88,7 +98,7 @@ def reopen(paths):
 @contextmanager
 def pool(count, start, *args):
     with (
-        single_thread(),
+        single_thread(spawning=True),
         ProcessPoolExecutor(
             max_workers=count, mp_context=multiprocessing.get_context("spawn"), initializer=start, initargs=args
         ) as executor,
