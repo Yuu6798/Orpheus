@@ -118,11 +118,17 @@ class Sitter:
         Figure.pose."""
         f = self.f
         rest = f.shape(face or {})
+        cloth = getattr(f, "cloth", None)
         self.bones = f.pose(at, shot)
         self.skin(rest, self.bones, self.middle, self.N)
+        if cloth is not None:
+            cloth.place(self.middle, at, shot, self.N)
         if shutter:
             self.skin(rest, f.pose(at - shutter / 2, shot), self.open, self.trash)
             self.skin(rest, f.pose(at + shutter / 2, shot), self.shut, self.trash)
+            if cloth is not None:
+                cloth.place(self.open, at - shutter / 2, shot)
+                cloth.place(self.shut, at + shutter / 2, shot)
         else:
             self.open[:], self.shut[:] = self.middle, self.middle
         kernels.rooms(self.open, self.shut, f.faces, self.rooms)
@@ -329,12 +335,15 @@ def touches(figure, first, last, cuts=(), ground=0.0, near=0.012):
     across = np.sort(p[:, 0])
     left = p[:, 0] <= across[np.diff(across, append=across[-1]).argmax()]  # the widest gap lies between the feet
     feet = [foot for foot in (left, ~left) if foot.any()]
+    cloth = getattr(figure, "cloth", None)
     rows, was = [], {}
     for k in range(max(first, 0), min(last, len(figure.bones))):
         if k in cuts:
             was.clear()
         m = np.asarray(figure.bones[k])[figure.joints[low]]
         at = np.einsum("nk,nkij,nj->ni", figure.weights[low], m, p)
+        if cloth is not None:
+            cloth.move(at, low, k)
         for i, foot in enumerate(feet):
             q = at[foot]
             z = q[:, 2].min() - ground
