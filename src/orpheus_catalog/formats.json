@@ -577,6 +577,53 @@
    ]
   },
   {
+   "name": "dance-revision",
+   "role": "record",
+   "summary": "部位と時刻ごとの変更、競合、出所と再確認範囲",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/dance/revisions.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/revision_data.py"
+   ]
+  },
+  {
+   "name": "dance-revision-blame",
+   "role": "record",
+   "summary": "動作の指定した範囲と上流入力の出所",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/dance/revisions.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "dance-revision-plan",
+   "role": "input",
+   "summary": "動作の統合、部分取り込み、版の変更、出所照会の計画",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/dance/revisions.py"
+   ]
+  },
+  {
    "name": "dance-rows",
    "role": "data",
    "summary": "踊り手の足もとの行の測定",
@@ -2119,6 +2166,7 @@
    ],
    "readers": [
     "src/mv_pipeline/dance/passes_scene.py",
+    "src/mv_pipeline/dance/revision_data.py",
     "tools/daedalus/src/daedalus/inbetween/projection.py",
     "tools/daedalus/src/daedalus/preflight.py",
     "tools/model3d/src/model3d/ops/check_ops.py",

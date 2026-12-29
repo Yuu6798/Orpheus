@@ -79,7 +79,7 @@ _DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
     **{("fx", action): {} for action in ("accept", "demo", "guides", "masks", "points")},
     ("fx", "timeline", "demo"): {"external_process": "always", "tools": ["ffmpeg"],
                                  "external_process_note": "つなぎの見本に使う合成動画を書き出す"},
-    **{("dance", action): {} for action in ("accept", "plan")},
+    **{("dance", action): {} for action in ("accept", "plan", "revisions")},
     **{("export", action): {} for action in ("remotion-props", "subtitles")},
     ("handoff", "check"): {},
     ("demo",): {"external_process": "always", "tools": ["ffmpeg"],

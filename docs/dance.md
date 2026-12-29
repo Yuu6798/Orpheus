@@ -618,3 +618,67 @@ run の形・manifest・キャッシュ・`technical_pass`・`accept` は fx と
 - **`mv dance plan`・`mv dance stills`**: 歌詞・拍・実音源・緑背景の人物動画・実舞台画像を備えた実プロジェクト（32 秒・30 fps）へ実行。`dance plan` は解決済みのクリップ・拍・歌詞・つなぎ一覧（53 行）を出力し、`dance stills --times 1.5 5.0 16.5 --scale 0.5 --layers` は 3 時刻 × 4 列（合成・舞台・人物マスク・歌詞層）の静止画シートを生成し、クロマキー輪郭と文字配置を目視確認した。
 - **`mv dance accept`**: 実ダンス描画 run（`dance.mp4`）へ `accepted` を記録し、`acceptance.jsonl` に出力 MP4 の正確な `video_sha256` が結び付くこと、および `dance.mp4` を 1 バイト改変した複製に対しては終了コード 1 で拒否されることを確認した。
 - **`mv dance render`**: 実プロジェクト由来の 6 秒部分描画と、4 秒版の全尺・原寸描画を行い、`dance.mp4`・`timeline.json`・`manifest.json`・`technical_pass: true` を確認した。歌詞付きの通し再生・人の試聴確認が残るため、この時点では `mv dance render` を実験的とした。2026-12-22 に[別編集での全尺描画と試聴](production-checks.md#ダンス編集)を行い、この範囲を実制作検証済みに更新した。
+
+## 動作と衣装とカメラの変更を統合する
+
+`mv dance revisions` は、共通の元データと 2 つの変更を、撮影時刻と部位の組ごとに照合する。
+合成素材で確認した実験機能。元ファイルには書き込まない。取り込んだ動作の物理的な妥当性や
+絵の採否は判定しない。結果の `accepted` は常に false。終了後は改めて描画前検査を行う。
+
+```sh
+uv run --extra fx mv dance revisions edit.json merged
+```
+
+計画を置いたフォルダー内に、同じリグと同じ長さの入力を用意する。
+
+```json
+{
+  "schema_version": "dance-revision-plan/0.1",
+  "operation": "merge",
+  "fps": [24, 1],
+  "base": {"poses":"base/poses.npz","cloth":"base/cloth.npz","camera":"base/cameras.json"},
+  "ours": {"poses":"steps/poses.npz","cloth":"steps/cloth.npz","camera":"steps/cameras.json"},
+  "theirs": {"poses":"arms/poses.npz","cloth":"arms/cloth.npz","camera":"arms/cameras.json"},
+  "parts": {"leg":{"bones":[0]}, "sleeve":{"bones":[1],"vertices":[7]}},
+  "dependencies": [{"source":"leg","target":"sleeve","before":2,"after":1}]
+}
+```
+
+- 各入力には、`poses`（変換行列）、`motion`（関節位置と回転）、`target`（関節位置と
+  変換行列）のうち最大 1 つと、必要な `cloth`（疎な頂点変位）や `camera`
+  （`model3d-cameras/0.1`）を渡す。前の出力を `"ours":"merged/revision.json"` としてもよい。
+  そのときは記録と実ファイルの SHA-256 を照合し、元の変更者に対応する入力ハッシュを引き継ぐ。
+  骨順、頂点番号、型、時刻、その他の固定配列が異なるときは統合できない。
+- `parts` は重複のない部位。骨は 0 始まりの列番号または配列に入っている名前、
+  頂点は `cloth.npz` の `ids` にある番号を使う。ひとつの部位に属する変換と変位は一緒に扱う。
+  動作の支持・高さは同じ側の足、握りは同じ側の手に付ける。変換先の付随配列も関節名で対応する。
+  余った列は `remaining`、カメラの 1 コマの全設定は `camera` にまとめる。
+- `merge` では片側だけの変更、または両側で一致する変更を採用する。同じ時刻の同じ部位を
+  両側が別の値に変えた場合は終了コード 1。競合した時刻と部位、3 つの照合値だけを含む
+  検査記録とマニフェストを残す。混在した動作ファイルは出力しない。
+- `cherry-pick` では計画に `"select":[{"first":2,"last":4,"parts":["sleeve"]}]` のように
+  取り込む範囲を追加する。時刻は 1 始まり、両端を含む。選択外は `ours` を保つ。
+- `rebase` では各入力に `engine_sha256`（実行系を特定する 64 桁の小文字の照合値）を指定する。
+  旧版の基準 `base` と旧版での変更 `ours` の差を、新版で生成済みの基準 `theirs` に移す。
+  同じ箇所が変わっていれば競合として止まる。旧版のキャッシュは使わない。
+  新版のビルドと基準データの再生成は事前に行う。
+- 成功時は、新しい入力一式と `manifest.json`、`revision.json` に元の版、出所、`changed`
+  （値の変化）、`affected`（依存先を含む再確認範囲）を残す。後段の差分処理にはこの入力を
+  渡し、再利用の可否は各段で改めてハッシュ照合する。
+
+### ある時刻の変更元と参照範囲を調べる
+
+```json
+{
+  "schema_version":"dance-revision-plan/0.1",
+  "operation":"blame",
+  "fps":[24,1],
+  "revision":"merged/revision.json",
+  "select":[{"first":3,"last":3,"parts":["sleeve"]}]
+}
+```
+
+この計画を別の出力先で実行すると、`blame.json` に指定部位と上流部位の出所、各時刻の
+SHA-256 が残る。参照範囲は計画に記載した `dependencies` から逆にたどる。上の例では袖の
+時刻 3 が脚の時刻 1〜4 を参照する。単位はコマ。循環する指定は拒否する。依存を省略すると
+直接の出所だけが分かる。宣言のない物理結合や、実際にどの変更が画質に寄与したかは推定しない。

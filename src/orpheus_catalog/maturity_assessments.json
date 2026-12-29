@@ -1543,6 +1543,21 @@
       "promotion_criteria": ["複数工程と別ツールの計画・実行照合を追加し、確認項目の互換性を固定する。"]
     },
     {
+      "ids": ["mv.dance.revisions"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "同じ骨順と頂点番号を持つ合成配列を使い、CLI から統合と照合失敗を検査した。",
+      "next_review": "実制作での確認時、入出力を変更する時、次回リリース前のうち最初の時点。",
+      "reason": "合成の時間窓と部位の組で確認した。複数の制作担当者による運用は未確認。",
+      "scope": "骨格、頂点変位、カメラの統合と部分取り込み、変更元の照会、再生成済みの新版への変更の移行。",
+      "evidence": [
+        {"path": "docs/dance.md", "section": "## 動作と衣装とカメラの変更を統合する", "summary": "変更の単位と競合時の停止、依存範囲を説明する。"},
+        {"path": "tests/test_dance_revisions.py", "section": "def test_disjoint_parts_and_camera_are_merged_bit_for_bit", "summary": "合成配列で部位ごとの変更と出力の完全一致を照合する。"}
+      ],
+      "limitations": ["異なる骨順には移行できない。宣言のない依存や物理の妥当性、画質は判定しない。"],
+      "promotion_criteria": ["異なる担当者による同一カットの編集と実行系の更新を通し、競合処理と再検査範囲を検証する。"]
+    },
+    {
       "ids": ["mv.dance.render"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",
