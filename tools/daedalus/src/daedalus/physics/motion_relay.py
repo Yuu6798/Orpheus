@@ -116,7 +116,8 @@ def _integrate(item, *, sk, fps, arrays, mapped):
 
 
 def actor(track, inputs, motion, clock):
-    sk = skeleton(track.skeleton)
+    # A rigid take omits sway entirely in the normal build format.
+    sk = skeleton({"sway": {}, **track.skeleton})
     path = inputs.record("motion", motion)
     base, fps, source = read_npz(sk, path, clock)
     with np.load(path, allow_pickle=False) as z:
@@ -131,7 +132,8 @@ def integrate(track, inputs, fps, ledger, jobs, folder):
         return track, [], 1
     if not track.recast:
         raise ValueError("motion with secondary bones requires a numerical recast rig")
-    sk = skeleton(track.skeleton)
+    # A rigid take omits sway entirely in the normal build format.
+    sk = skeleton({"sway": {}, **track.skeleton})
     sway = restore(inputs.folder, track.skeleton, {}, None)
     matrices = track.matrices.copy()
     missing = []

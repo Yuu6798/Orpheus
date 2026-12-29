@@ -424,10 +424,18 @@ def test_target_relay_selects_connected_components_without_shared_mutable_state(
         assert np.array_equal(before["matrices"][:, -4:-2], new["matrices"][:, -4:-2])
 
 
-def test_actor_reader_and_cli_exclusive_inputs(tmp_path):
+@pytest.mark.parametrize("rigid", [False, True])
+def test_actor_reader_and_cli_exclusive_inputs(tmp_path, rigid):
     from daedalus.physics.motion import ACTOR
 
     sk, take, plan = numeric_rig(tmp_path)
+    if rigid:
+        rig = read(take / "skeleton.json")
+        rig.pop("sway")
+        write(take / "skeleton.json", rig)
+        (take / "recast.json").unlink()
+        (take / "manifest.json").unlink()
+        write(take / "manifest.json", dict(schema_version=MANIFEST, files=hashes(take), accepted=False))
     rest = np.array([sk.rest[sk.index(n)] for n in ACTOR])
     source = tmp_path / "motion.npz"
     np.savez(
@@ -444,3 +452,4 @@ def test_actor_reader_and_cli_exclusive_inputs(tmp_path):
     assert cli.main([*argv, "--poses", str(source)]) != 0
     assert cli.main(argv) == 0
     assert len(read(target / "contact.json")["relay"]["motion_frame_sha256"]) == 4
+    assert (target / "integration.npz").exists() is not rigid
