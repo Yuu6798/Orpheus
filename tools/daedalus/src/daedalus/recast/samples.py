@@ -187,6 +187,20 @@ def covered_by(target, face, obstacles, *, size, samples=8, origin=(0.0, 0.0)):
     counts = dict.fromkeys(parts, 0)
     if any((t[:, :, 2] <= 0).any() for t in (iris, shell, *parts.values())):
         raise ValueError("clip triangles before checking visibility")
+    visible = hidden = 0
+    for samples_xy, depth in visible_rays(iris, shell, size=size, samples=samples, origin=origin):
+        visible += len(depth)
+        any_front = np.zeros(len(depth), bool)
+        for name, tri in parts.items():
+            blocked = _inverse_depth(samples_xy, tri) > depth
+            any_front |= blocked
+            counts[name] += int(blocked.sum())
+        hidden += int(any_front.sum())
+    return visible, hidden, counts
+
+
+def visible_rays(iris, shell, *, size, samples, origin):
+    """Yield eye samples and inverse depths on a common camera lattice."""
     if len(size) != 2 or any(type(x) is not int or x < 1 for x in (*size, samples)):
         raise ValueError("positive image dimensions and samples per axis required")
     offset = np.asarray(origin, float)
@@ -196,11 +210,10 @@ def covered_by(target, face, obstacles, *, size, samples=8, origin=(0.0, 0.0)):
     low = np.maximum(0.0, iris[:, :, :2].min((0, 1)))
     high = np.minimum(size, iris[:, :, :2].max((0, 1)))
     if np.any(high <= low):
-        return 0, 0, counts
+        return
     first = np.ceil((low - offset) * samples - 0.5).astype(np.int64)
     stop = np.floor((high - offset) * samples - 0.5).astype(np.int64) + 1
     width, height = map(int, stop - first)
-    visible = hidden = 0
     for start in range(0, int(width * height), BATCH):
         k = np.arange(start, min(width * height, start + BATCH))
         p = (np.column_stack((k % width, k // width)) + first + 0.5) / samples + offset
@@ -209,13 +222,5 @@ def covered_by(target, face, obstacles, *, size, samples=8, origin=(0.0, 0.0)):
             continue
         eye = _inverse_depth(p, iris)
         keep = (eye > 0) & (eye >= _inverse_depth(p, shell))
-        visible += int(keep.sum())
         if keep.any():
-            samples_xy, depth = p[keep], eye[keep]
-            any_front = np.zeros(len(depth), bool)
-            for name, tri in parts.items():
-                blocked = _inverse_depth(samples_xy, tri) > depth
-                any_front |= blocked
-                counts[name] += int(blocked.sum())
-            hidden += int(any_front.sum())
-    return visible, hidden, counts
+            yield p[keep], eye[keep]

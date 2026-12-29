@@ -1,7 +1,6 @@
 """A figure as this renderer needs it, read from a Daedalus take or put together by hand."""
 
 import json
-import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,6 +8,8 @@ import numpy as np
 from PIL import Image
 from scipy.spatial import KDTree
 
+from ..cloth import MeshOffsets, samples
+from ..contract import load_npz, relative
 from ..deform import load_poses
 from ..skin import LEVELS, validate_skin
 from .kernels import BUNDLE, order
@@ -69,6 +70,7 @@ class Figure:
     moves: dict = field(default_factory=dict)  # name: (points, metres)
     coarse: np.ndarray | None = None
     face_bone: int | None = None
+    cloth: MeshOffsets | None = None
 
     def __post_init__(self):
         for key in ("rest", "normal", "tangent", "uv", "ao", "weights", "slope", "extra", "line", "sink"):
@@ -109,11 +111,7 @@ class Figure:
         """Bones at any moment, at counts frames from 0. They go straight on from frame to frame, and so for up to half
         a frame before the first and after the last one. shot: these two, if not those of the whole take: over a cut,
         a figure may be somewhere else."""
-        first, last = shot or (0, len(self.bones) - 1)
-        i = min(max(math.floor(at), first), last)
-        j, k = (i + 1, max(at - i, -0.5)) if i < last else (max(i - 1, first), max(i - at, -0.5))
-        a = self.bones[i].astype(np.float32)
-        return a if k == 0 else a + (self.bones[j].astype(np.float32) - a) * np.float32(k)
+        return samples(self.bones, at, shot)
 
     def shape(self, weights):
         """The figure at rest with some of its moves, for example of a face."""
@@ -172,11 +170,10 @@ def _crop(image, rect):
     return image[y:b, x:r]
 
 
-def take(folder, poses="poses.npz"):
+def take(folder, poses="poses.npz", *, cloth=None):
     """A Daedalus take: model.npz, materials.json, look.json, its pictures and its bones."""
     folder = Path(folder)
-    with np.load(folder / "model.npz", allow_pickle=False) as z:
-        m = {k: z[k] for k in z.files}
+    m = load_npz(folder / "model.npz")
     validate_skin(m, len(m["vertices"]), source=True)
     mats, look, skeleton = (read(folder / f) for f in ("materials.json", "look.json", "skeleton.json"))
     finish = look.get("finish") or {}
@@ -237,7 +234,7 @@ def take(folder, poses="poses.npz"):
             a, b = m["move_index"][i : i + 2]
             moves[name] = m["move_vertex"][a:b], m["move_offset"][a:b].astype(np.float32)
     bone = skeleton["names"].index("Head") if "Head" in skeleton["names"] else None
-    return Figure(
+    result = Figure(
         rest=m["vertices"],
         normal=m["normals"],
         tangent=m["tangent"],
@@ -267,3 +264,7 @@ def take(folder, poses="poses.npz"):
         moves=moves,
         face_bone=bone,
     )
+    if cloth is not None:
+        table = load_npz(folder / relative(cloth))
+        result.cloth = MeshOffsets(table, len(result.rest), result.faces, len(bones))
+    return result
