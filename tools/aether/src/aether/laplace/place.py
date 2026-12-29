@@ -133,7 +133,15 @@ def whereabouts(figure, frames):
     some = np.linspace(0, len(figure.rest) - 1, 400).astype(int)
     p = np.concatenate([figure.rest[some], np.ones((len(some), 1))], 1)
     joints, weights = figure.joints[some], figure.weights[some]
-    return np.array([np.median(np.einsum("nk,nkij,nj->ni", weights, figure.pose(k)[joints], p), 0) for k in frames])
+    cloth = getattr(figure, "cloth", None)
+
+    def middle(k):
+        xyz = np.einsum("nk,nkij,nj->ni", weights, figure.pose(k)[joints], p)
+        if cloth is not None:
+            cloth.move(xyz, some, k)
+        return np.median(xyz, 0)
+
+    return np.array([middle(k) for k in frames])
 
 
 class Clearing:
