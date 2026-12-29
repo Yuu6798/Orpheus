@@ -198,3 +198,39 @@ def test_refuse_incompatible_or_ambiguous_inputs(tmp_path, why):
         assert (tmp_path / "out/keep").read_bytes() == b"original"
     else:
         assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("kind", ["motion", "target"])
+def test_pick_associated_joint_samples_by_name_and_side(tmp_path, kind):
+    spec = request(tmp_path, kind=kind, arm=0.125, cloth=0.375)
+    names = ["Foot.R", "Hand.L"]
+    spec.update(
+        operation="cherry-pick",
+        parts=dict(foot=dict(bones=[0]), hand=dict(bones=[1])),
+        select=[dict(first=3, last=3, parts=["hand"])],
+        dependencies=[],
+    )
+    for folder in ("base", "left", "right"):
+        path = tmp_path / folder / "track.npz"
+        with np.load(path) as a:
+            data = dict(a)
+        data["names"] = names
+        if kind == "motion":
+            data["fist"] = np.zeros((7, 2))
+            data["support"] = np.zeros((7, 2), np.int32)
+            if folder == "right":
+                data["fist"][2, 1] = 1
+                data["support"][2, 0] = 42
+            elif folder == "left":
+                data["support"][2, 0] = 11
+        else:
+            data["snames"] = names[::-1]
+            data["src"] = data["points"][:, ::-1, :]
+        np.savez(path, **data)
+    run(tmp_path, spec)
+    with np.load(tmp_path / "out" / f"{kind}.npz") as result:
+        if kind == "motion":
+            assert result["fist"][2].tolist() == [0, 1]
+            assert result["support"][2].tolist() == [11, 0]
+        else:
+            assert result["src"][2, :, 0].tolist() == [0.125, 0.25]

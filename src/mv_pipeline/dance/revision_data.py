@@ -183,6 +183,31 @@ def snapshot(root, ref, fps):
     return Snapshot(content, engine, identity([engine, files]), counts.pop(), previous)
 
 
+def _attachments(kind, arrays):
+    """Auxiliary paired channels travel with the joint they describe."""
+    if kind == "motion":
+        for key, joint in (("support", "Foot"), ("height", "Foot"), ("fist", "Hand"), ("support_error_m", "Foot")):
+            if key not in arrays:
+                continue
+            values = arrays[key]
+            if values.dtype.kind not in "fibu" or values.shape[:2] != (len(arrays["points"]), 2):
+                raise ValueError(f"invalid side channels: {key}")
+            if key == "support" and (values.dtype.kind not in "iu" or np.any(values < 0)):
+                raise ValueError("invalid support identifiers")
+            yield key, [joint + ".R", joint + ".L"]
+    if kind == "target" and "src" in arrays:
+        names = arrays["snames"]
+        if (
+            names.ndim != 1
+            or names.dtype.kind != "U"
+            or len(set(names.tolist())) != len(names)
+            or arrays["src"].shape != (len(arrays["mat"]), len(names), 3)
+            or arrays["src"].dtype.kind != "f"
+        ):
+            raise ValueError("invalid target source joints")
+        yield "src", names.tolist()
+
+
 def compatible(base, branch):
     if branch.frames != base.frames or set(branch.content) != set(base.content):
         raise ValueError("source sets or durations differ")
@@ -196,11 +221,12 @@ def compatible(base, branch):
             continue
         if set(original) != set(other):
             raise ValueError("array sets differ")
+        changing = {*DYNAMIC[kind], *dict(_attachments(kind, original))}
         for name, value in original.items():
             new = other[name]
             if new.shape != value.shape or new.dtype != value.dtype:
                 raise ValueError(f"layout differs: {kind}.{name}")
-            if name not in DYNAMIC[kind] and value.tobytes() != new.tobytes():
+            if name not in changing and value.tobytes() != new.tobytes():
                 raise ValueError(f"immutable field differs: {kind}.{name}")
 
 
@@ -240,6 +266,12 @@ def partition(snapshot, spec):
         result[group] = part
     if any(free.values()):
         result["remaining"] = {rig if k == "bones" else "cloth": sorted(v) for k, v in free.items() if v}
+    if rig:
+        owner = {index: group for group, entry in result.items() for index in entry.get(rig, [])}
+        for label, names in _attachments(rig, content[rig]):
+            for col, name in enumerate(names):
+                group = owner.get(lookup.get(name), "remaining")
+                result.setdefault(group, {}).setdefault(f"{rig}/{label}", []).append(col)
     if "camera" in content:
         result["camera"] = {"camera": []}
     return result
@@ -247,12 +279,13 @@ def partition(snapshot, spec):
 
 def cell(snapshot, part, frame):
     h = hashlib.sha256()
-    for kind, indices in sorted(part.items()):
+    for channel, indices in sorted(part.items()):
+        kind, _, aux = channel.partition("/")
         data = snapshot.content[kind]
         if kind == "camera":
             h.update(canonical(data["frames"][frame]))
         else:
-            for field in DYNAMIC[kind]:
+            for field in (aux,) if aux else DYNAMIC[kind]:
                 value = data[field][frame, indices]
                 h.update(canonical([kind, field, value.dtype.str, value.shape]))
                 h.update(value.tobytes())
@@ -260,10 +293,11 @@ def cell(snapshot, part, frame):
 
 
 def copy_cell(dest, source, part, frame):
-    for kind, indices in part.items():
+    for channel, indices in part.items():
+        kind, _, aux = channel.partition("/")
         data = source.content[kind]
         if kind == "camera":
             dest[kind]["frames"][frame] = data["frames"][frame]
         else:
-            for name in DYNAMIC[kind]:
+            for name in (aux,) if aux else DYNAMIC[kind]:
                 dest[kind][name][frame, indices] = data[name][frame, indices]
