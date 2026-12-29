@@ -51,12 +51,13 @@ class Job:
     take: Path
     poses: str
     shots: list
+    cloth: str | None = None
 
     @classmethod
     def load(cls, spec):
         path = Path(spec).resolve(strict=True)
         data = read(path)
-        keys(data, ("schema_version", "accepted", "take", "poses", "cameras", *TABLES), "spec")
+        keys(data, ("schema_version", "accepted", "take", "poses", "cloth", "cameras", *TABLES), "spec")
         if data.get("schema_version") != SPEC or data.get("accepted", False) is not False:
             raise ValueError(f"expected {SPEC} with no acceptance")
         values = {key: place.settled(table, data.get(key, {}), key) for key, table in TABLES.items()}
@@ -68,8 +69,14 @@ class Job:
         names += sorted({f"{take}/{relative(row.get('image', 'paint.png')).as_posix()}" for row in table.values()})
         if (base / take / "acting.npz").is_file():
             names.append(f"{take}/acting.npz")
+        cloth = None
+        if "cloth" in data:
+            cloth = relative(data["cloth"]).as_posix()
+            if f"{take}/{cloth}".casefold() in {n.casefold() for n in names}:
+                raise ValueError("expected a separate cloth sidecar")
+            names.append(f"{take}/{cloth}")
         files = {"spec.json": path, **{name: _file(base, name) for name in names}}
-        return cls(values, files, base / take, poses, cameras(files[data["cameras"]]))
+        return cls(values, files, base / take, poses, cameras(files[data["cameras"]]), cloth)
 
     def inputs(self):
         return {name: digest(path) for name, path in self.files.items()}
@@ -111,7 +118,7 @@ class Film:
 
     def __init__(self, job):
         values, rows = job.values, job.shots
-        self.figure = f = figures.take(job.take, job.poses)
+        self.figure = f = figures.take(job.take, job.poses, cloth=job.cloth)
         if not math.isclose(rows[0].fps, f.fps, rel_tol=1e-5):
             raise ValueError("cameras and poses must have the same frame rate")
         if rows[-1].T > len(f.bones):

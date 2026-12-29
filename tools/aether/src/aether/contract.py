@@ -182,7 +182,7 @@ def validate(data):
         from .closeup25d import sources
 
         if set(data) & {"take", "bake", "splats_static", "morph_weights", "cloth"}:
-            raise ValueError("closeup25d replaces take, bake, splats_static and morph_weights")
+            raise ValueError("closeup25d replaces take, bake, splats_static, morph_weights and cloth")
         for name in sources(data["closeup25d"]):
             relative(name)
 
@@ -317,6 +317,10 @@ class Design:
             names.extend(_character_files(path.parent, data, command))
         if command == "render" and "wind" in data and (preview is None or "film" in preview["layers"]):
             names.append(data["wind"])
+        if "cloth" in data and command == "render":
+            slot = data["cloth"].casefold()
+            if sum(name.casefold() == slot for name in names) != 1:
+                raise ValueError("expected a separate cloth sidecar")
         for name in names:
             if preview is not None and relative(name).parts[0].casefold() == "aether-overlays":
                 raise ValueError("input name collision with preview overlays")
