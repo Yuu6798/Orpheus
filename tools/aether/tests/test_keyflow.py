@@ -1,0 +1,140 @@
+"""Small, synthetic key pairs exercise the actual CLI, PNG codec and spawned workers."""
+
+import json
+import os
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from aether import cli, contract, workers
+
+numba = pytest.importorskip("numba")
+
+
+def example(folder):
+    times = [3, 5, 7, 8]
+    samples = []
+    points = []
+    for f in range(3, 9):
+        x = 43 + 7 * (f - 3)
+        y = 41 if f % 2 == 0 else 60
+        points.append([[x + dx, y + dy, 2.0] for dx in (-5, 5) for dy in (-5, 5)])
+        if f not in times:
+            continue
+        rgb = np.zeros((79, 101, 3), np.uint8)
+        z = np.zeros(rgb.shape[:2], np.uint16)
+        rgb[y - 8 : y + 8, x - 8 : x + 8] = [100, 120, 240]
+        z[y - 8 : y + 8, x - 8 : x + 8] = 32768
+        row = dict(T=f, file=f"{f}.png", depth=f"{f}z.png")
+        for name, pixels in ((row["file"], rgb), (row["depth"], z)):
+            Image.fromarray(pixels).save(folder / name)
+        samples.append(row)
+    np.savez(folder / "points.npz", anchors=points)
+    contract.write(
+        folder / "keys.json",
+        dict(
+            schema_version="aether-render/0.1",
+            resolution=[101, 79],
+            fps=24,
+            depth_range_m=[1, 3],
+            accepted=False,
+            samples=samples,
+        ),
+    )
+    spec = folder / "flow.json"
+    contract.write(
+        spec, dict(schema_version="aether-keyflow/0.1", render="keys.json", keys=times, anchors="points.npz")
+    )
+    return spec
+
+
+def run(spec, target, jobs):
+    return cli.main(["keyflow", str(spec), str(target), "--jobs", str(jobs)])
+
+
+def test_all_files_match_across_workers(tmp_path, monkeypatch, capsys):
+    spec = example(tmp_path)
+    serial, spawned = tmp_path / "s", tmp_path / "p"
+    monkeypatch.setattr(workers, "available_memory", lambda: 4 * 1024**3)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "9")
+    original_threads = numba.get_num_threads()
+    assert run(spec, serial, 1) == 0
+    assert run(spec, spawned, 2) == 0
+    results = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["workers"] for r in results] == [1, 2]
+    assert os.environ["OPENBLAS_NUM_THREADS"] == "9"
+    assert numba.get_num_threads() == original_threads
+    assert contract.hashes(serial) == contract.hashes(spawned)
+    manifest = contract.read(serial / "manifest.json")
+    assert manifest["accepted"] is False
+    assert manifest["files"] == {k: v for k, v in contract.hashes(serial).items() if k != "manifest.json"}
+    frames = contract.read(serial / "frames.json")
+    assert [r["T"] for r in frames["frames"]] == list(range(3, 9))
+    for f in (3, 5, 7, 8):
+        assert (serial / f"frames_beauty/{f:04}.png").read_bytes() == (tmp_path / f"{f}.png").read_bytes()
+        assert (serial / f"frames_depth/{f:04}.png").read_bytes() == (tmp_path / f"{f}z.png").read_bytes()
+    with Image.open(serial / "frames_beauty/0006.png") as image:
+        rgb = np.array(image)
+    with Image.open(serial / "frames_depth/0006.png") as image:
+        z = np.array(image)
+    assert np.all(rgb[33:49, 56:72] == [100, 120, 240])
+    assert np.count_nonzero(z) == np.count_nonzero(rgb[:, :, 2]) == 16 * 16
+    assert np.all(z[33:49, 56:72] == 32768)
+
+
+def test_nearer_endpoint_wins_and_cracks_use_a_snapshot():
+    from aether.laplace.keyflow import between
+
+    rgb = np.zeros((9, 9, 3), np.uint8)
+    depth = np.full((9, 9), 30000, np.uint16)
+    depth[4, 4] = 0
+    rgb[:] = [245, 32, 16]
+    points = np.broadcast_to(np.array([4, 4, 1.0]), (3, 1, 3))
+    image, z = next(between((rgb, depth), (255 - rgb, depth // 2), points, (0.1, 2.1), np.zeros(3)))
+    assert np.all(image == rgb)
+    assert np.all(z == 30000)
+
+
+@pytest.mark.parametrize("fault", ["bad depth", "key order", "missing key", "nonfinite", "escape", "bad hash"])
+def test_invalid_input_never_publishes(tmp_path, fault):
+    spec = example(tmp_path)
+    data = contract.read(spec)
+    if fault == "bad depth":
+        Image.new("L", (101, 79)).save(tmp_path / "7z.png")
+    elif fault == "key order":
+        data["keys"] = [5, 3]
+    elif fault == "missing key":
+        data["keys"] = [3, 4, 8]
+    elif fault == "escape":
+        data["anchors"] = "../points.npz"
+    elif fault == "bad hash":
+        record = contract.read(tmp_path / "keys.json")
+        record["samples"][0]["sha256"] = "0" * 64
+        contract.write(tmp_path / "keys.json", record)
+    else:
+        np.savez(tmp_path / "points.npz", anchors=np.full((6, 1, 3), np.nan))
+    contract.write(spec, data)
+    assert run(spec, tmp_path / "out", 1) == 2
+    assert not (tmp_path / "out").exists()
+    assert not list(tmp_path.glob("*.aether-tmp"))
+
+
+def _environment(_):
+    return [os.getenv(k) for k in workers.VARIABLES]
+
+
+def test_worker_budget_thread_limits_and_readonly_mapping(tmp_path, monkeypatch):
+    monkeypatch.setattr(workers, "available_memory", lambda: 5000)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 8)
+    assert workers.worker_count(8, 7, 1000) == 3
+    assert workers.worker_count(4, 2, 1000) == 2
+    with pytest.raises(ValueError, match="jobs"):
+        workers.worker_count(0, 7, 100)
+    mapped = workers.reopen(workers.mapped(tmp_path, {"a": np.arange(4)}))
+    assert not mapped["a"].flags.writeable
+    monkeypatch.setenv("MKL_NUM_THREADS", "8")
+    with workers.pool(2, None) as pool:
+        assert list(pool.map(_environment, (1, 2))) == [["1"] * 6] * 2
+    assert os.environ["MKL_NUM_THREADS"] == "8"
