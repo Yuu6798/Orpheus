@@ -86,7 +86,7 @@ uv run mv gate check gate.json [--out DIR] [--strict] [--require lyric_time,flas
 | 顔の見切れ（`face_cut` を書いたときだけ） | `faces`（`mv gate faces` の `faces.json`。`visible` つき）と `face_cut`（`{"min_visible", "roles"}`） | `roles`（既定 main）の枠の `min_visible`（既定 1.0）以上が画面に入る。切れたコマは役と label ごとにまとめて**要確認**（不合格にしない）。`visible` の無い faces では未実施。下の「顔の見切れを数える」 |
 | 重ねの字と顔（`overlay` を書いたときだけ） | `overlay`（`{"layers", "alpha", "roles"}`）と `faces` | `mv overlay` で重ねる透過の字（アルファ × 不透明度が `alpha` より大きい画素）が枠の中に無い。実測の主役の顔に重なれば**不合格**、推定の枠とほかの枠（手・扇など）は**要確認**。下の「重ねの字と顔」 |
 | 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。動画を読めず明滅を測れないときは不合格の行にし、ほかの検査の結果は残す。hooks で足した、timeline に載らない光も数える |
-| 描画前の骨格・物理（`preflight` を書いたときだけ） | 数値検査の報告。任意で姿勢と予定キー | 報告の 4 行と、指定した入力の SHA-256 を照合。未実施を含むときは未実施の行を残す |
+| 描画前の骨格・物理（`preflight` を書いたときだけ） | 数値検査の報告。任意で姿勢・予定キー・布・接触計画 | 通常は 4 行、実表面の検査では 5 行。指定した入力の SHA-256 を照合し、未実施の行を残す |
 
 任意の検査を一つも書かない gate.json では、検査の行は上の 9 つのまま（合否も同じ）。
 
@@ -242,9 +242,11 @@ uv run mv gate preflight projects/check/preflight.json --poses projects/probe/ta
 uv run mv gate preflight projects/check/preflight.json --strict --fail-on-warn
 ```
 
-4 つの検査行と全体の整合を確認し、`--poses` と `--keys` を指定すると、それぞれのファイルの SHA-256 を報告の `inputs` と照合します。
+通常は 4 項目、実表面の検査では 5 項目と全体の整合を確認します。
+`--poses`、`--keys`、`--cloth`、`--surface-plan` で渡したファイルの SHA-256 を報告の `inputs` と照合します。
 同名のまま内容を変えても、古い報告は `fail` です。元の照合値がない場合は `not_recorded` とします。明示したファイルだけが照合の対象です。
 報告自身に書かれたパスを開くことはありません。毎回の照合に必要な入力は毎回指定します。
+[動作の差し替えから中割りまでの実行順](parallel-rendering.md) も参照してください。
 
 出力は `preflight_report.json`（`gate-preflight-report/0.1`）です。`--out` を省くと入力の隣に `<入力の拡張子を除いた名前>_gate_report` を作ります。
 未実施は合格に数えません。絵の好みや作品の採否は判定しません。`accepted` は常に `false` です。

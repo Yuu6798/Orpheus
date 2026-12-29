@@ -11167,6 +11167,165 @@
         "実制作の速度、異なる機種での一致、4ワーカー以上の効率"
       ],
       "source": "docs/evaluations.md の「隣り合う原画の計算と並列数」"
+    },
+    {
+      "id": "eval.aether.relay.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "描画前の検査と入力の照合を通過した合成動作を、1・2ワーカーで同じ動画に仕上げられるか。",
+      "targets": [
+        "mv.dance.revisions",
+        "daedalus.contact",
+        "daedalus.inbetween",
+        "daedalus.preflight",
+        "mv.gate.preflight",
+        "aether.render",
+        "aether.keyflow",
+        "mv.dance.finish"
+      ],
+      "design": "体格に合わせた合成人形の8拍、120コマを192×224、30 fpsで処理。両袖の方向を指定し、透視投影で原画を確定。検査後に3層で描画し輪郭補正を使って補間した。再利用なしで2ワーカー、1ワーカーの順に出力先を分け、SHA-256を比較した。続いて左前腕の30コマとカメラの別の10コマを統合し、修正前の結果を再利用する場合と全計算の出力も比較した。修正の前後で全コマを直接描画し、先に決めた原画時刻で単層、3層、3層と輪郭補正を比較した。",
+      "results": [
+        {
+          "metric": "keys",
+          "label": "直接描画した原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 28
+        },
+        {
+          "metric": "generated",
+          "label": "中割りしたコマ",
+          "stat": "single",
+          "unit": "frames",
+          "value": 92
+        },
+        {
+          "metric": "contact",
+          "label": "腕まわりの布と胴の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 4.417011
+        },
+        {
+          "metric": "matched_files",
+          "label": "物理から中割りまでで一致した全ファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 491
+        },
+        {
+          "metric": "matched_movies",
+          "label": "バイト列が一致した動画",
+          "stat": "single",
+          "unit": "files",
+          "value": 1
+        },
+        {
+          "metric": "reused_keys",
+          "label": "修正後も使えた原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 16
+        },
+        {
+          "metric": "redrawn_keys",
+          "label": "修正後に描き直した原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 12
+        },
+        {
+          "metric": "matched_after_edit",
+          "label": "修正後の全計算と再利用で一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 491
+        },
+        {
+          "metric": "fresh_two",
+          "label": "2ワーカー指定の全計算",
+          "stat": "mean",
+          "unit": "s",
+          "value": 35.57
+        },
+        {
+          "metric": "reuse_two",
+          "label": "2ワーカー指定の再利用",
+          "stat": "mean",
+          "unit": "s",
+          "value": 34.45
+        },
+        {
+          "metric": "fresh_one",
+          "label": "1ワーカーの全計算",
+          "stat": "mean",
+          "unit": "s",
+          "value": 27.93
+        },
+        {
+          "metric": "reuse_one",
+          "label": "1ワーカーの再利用",
+          "stat": "mean",
+          "unit": "s",
+          "value": 28.88
+        },
+        {
+          "metric": "original_single_error",
+          "label": "修正前の単層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.587844
+        },
+        {
+          "metric": "original_layered_error",
+          "label": "修正前の3層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.848369
+        },
+        {
+          "metric": "original_sharp_error",
+          "label": "修正前の3層と輪郭補正で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.757572
+        },
+        {
+          "metric": "edited_single_error",
+          "label": "修正後の単層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.592339
+        },
+        {
+          "metric": "edited_layered_error",
+          "label": "修正後の3層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.848524
+        },
+        {
+          "metric": "edited_sharp_error",
+          "label": "修正後の3層と輪郭補正で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.757223
+        }
+      ],
+      "headline": "合成120コマの5検査と4入力の照合を通過。原画28枚と中割り92枚で、1・2ワーカーの全491ファイルと完成動画が一致した。",
+      "limitations": [
+        "同じWindows環境と固定した依存での試験。仕上げの実行時刻、作業ログ、実行番号を含む記録は比較対象外。",
+        "既定の実表面検査は頂点と重心。すべての三角形の連続的な距離を保証しない。",
+        "差分の試験は同じ原画時刻の合成例。変更範囲や計画によって再利用できる枚数は変わる。",
+        "修正後の通し時間は同じPCの別の試験の負荷も受けた。並列数ごとに実行順を変え、各2回を平均した。",
+        "時間は依存の版を統一する前の計測。統一後も同じ環境内では全件一致。依存の版をまたぐと姿勢・投影点・照合値など15ファイルが異なり、画像と動画は一致した。",
+        "画素の差はRGBを各軸σ=2 pxでぼかし、いずれかの絶対差が32を超えた面積の全画面比。単層と3層は深度の許容幅も異なる。"
+      ],
+      "not_measured": [
+        "複雑な衣装での交差の見え方、実制作の所要時間、別の機種での一致"
+      ],
+      "source": "docs/evaluations.md の「接触補正から動画までの照合」"
     }
   ]
 }
