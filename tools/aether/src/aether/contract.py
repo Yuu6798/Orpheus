@@ -244,6 +244,21 @@ def _file(base, name):
     return path
 
 
+def projected_members(data, seals):
+    """Minimal key lists may have no rig. Projected plans also bind the rest positions and chain tips."""
+    if "take" not in data:
+        return {}
+    take = data["take"]
+    members = {}
+    if "model" in seals or "take" in seals:
+        members["model"] = f"{take}/model.npz"
+    if seals.keys() & {"take", "skeleton", "rig"}:
+        members["skeleton"] = f"{take}/skeleton.json"
+        if "rig" in seals:
+            members["rig"] = f"{take}/recast.json"
+    return members
+
+
 def _character_files(base, data, command):
     take = data["take"]
     names = []
@@ -320,8 +335,14 @@ class Design:
                 raise ValueError("invalid key_plan seals")
             anchor_name = relative(spec_name).parent / relative(plan["anchors"])
             names.append(anchor_name.as_posix())
-            if "model" in plan["sha256"] and "take" in data:
-                names.append(data["take"] + "/model.npz")
+            members = projected_members(data, plan["sha256"])
+            if (
+                "skeleton" in members
+                and "rig" not in members
+                and (path.parent / data["take"] / "recast.json").exists()
+            ):
+                raise ValueError("stale key plan: rig")
+            names.extend(members.values())
         if command == "render" and "closeup25d" in data:
             from .closeup25d import sources
 

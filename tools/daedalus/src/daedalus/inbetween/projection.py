@@ -279,8 +279,11 @@ def sealed_frames(inputs, filename, plan, camera):
         raise ValueError("invalid sealed camera times")
     path = _file(Path(filename).resolve(strict=True).parent, plan["anchors"])
     inputs.record("anchors", path)
-    for field in ("camera", "model", "poses", "anchors"):
-        if not inputs.records.get(field) or plan["sha256"].get(field) != inputs.records[field]["sha256"]:
+    seals = object_field(plan["sha256"], "key plan hashes")
+    for field in ("camera", "model", "poses", "anchors", "skeleton", "rig"):
+        if field == "rig" and field not in inputs.records and field not in seals:
+            continue
+        if not inputs.records.get(field) or seals.get(field) != inputs.records[field]["sha256"]:
             raise ValueError(f"stale key plan: {field}")
     return [t - 1 for t in keys]
 

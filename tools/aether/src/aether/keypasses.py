@@ -4,7 +4,7 @@ from copy import copy
 
 import numpy as np
 
-from .contract import digest, keys, read, relative
+from .contract import digest, keys, projected_members, read, relative
 from .raster import project, rasterize
 from .stage import save_frame
 
@@ -44,8 +44,7 @@ def selection(design, shots):
         raise ValueError("key plan must cover the first and last camera and only available times")
     anchor_name = (relative(data["key_plan"]).parent / relative(plan["anchors"])).as_posix()
     sources = {"camera": data["cameras"], "anchors": anchor_name}
-    if "take" in data and "model" in plan["sha256"]:
-        sources["model"] = data["take"] + "/model.npz"
+    sources.update(projected_members(data, plan["sha256"]))
     if "closeup25d" not in data:
         sources["poses"] = data.get("poses", data["take"] + "/poses.npz")
     for key, name in sources.items():
