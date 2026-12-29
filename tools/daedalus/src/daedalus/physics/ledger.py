@@ -66,7 +66,7 @@ def identities(matrices, drivers, clock, common, dynamic):
 class Ledger:
     """Only use a previous numerical run after authenticating its entire payload."""
 
-    def __init__(self, previous, output, inputs):
+    def __init__(self, previous, output, inputs, *, backend=None):
         self.cloth = self.poses = self.dynamic = None
         self.entries = {}
         self.hits = 0
@@ -76,6 +76,8 @@ class Ledger:
             contract.environment(),
             {k: inputs.records[k] for k in ("model", "rig", "skeleton") if k in inputs.records},
         )
+        if backend is not None:
+            self.common = fingerprint(self.common, backend)
         if previous is None:
             return
         folder = Path(previous).resolve(strict=True)

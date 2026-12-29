@@ -24,6 +24,9 @@ def parser():
     )
     command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
     contact = command("contact", "take plan target", "ボーンに追従する距離場で揺れ鎖と衣装の接触を補正する")
+    contact.add_argument(
+        "--backend", choices=("numpy", "numba"), default="numpy", help="面補正の計算方法（numba は fast が必要）"
+    )
     contact.add_argument("--poses", type=Path, help="補正前の骨行列（既定は TAKE/poses.npz）")
     contact.add_argument("--motion", type=Path, help="姿勢の代わりに使う motion.npz または target.npz")
     contact.add_argument(

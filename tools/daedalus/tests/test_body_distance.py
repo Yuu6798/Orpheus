@@ -594,3 +594,100 @@ def test_projected_index_caps_the_working_set_when_many_triangles_span_the_grid(
     n, _, _, _, indices = surface.grid(0)
     assert n < int(np.sqrt(len(mesh))) and len(indices) <= max(32768, 16 * len(mesh))
     assert surface.inside_mm(np.array([[0.002, 0.0, 0.0]]))[0] == pytest.approx(18.0)
+
+
+def test_refitted_support_matches_exhaustive_distances_and_resolves_ties():
+    from daedalus.physics.contact_kernel import _boxes, _closest, support
+
+    # Cross two limbs after building the rest-space permutation.
+    i = np.arange(117)
+    rest = np.column_stack((i % 13, i // 13, i % 5 / 3)).astype(float)
+    indices = support(rest, np.ones((len(rest), 1), int), np.ones((len(rest), 1)))[-1]
+    points = rest.copy()
+    points[::2, 0] *= -1
+    points[17] = points[2]
+    boxes = _boxes(points, indices)
+    assert np.array_equal(boxes[1, 0], points.min(axis=0))
+    assert np.array_equal(boxes[1, 1], points.max(axis=0))
+    stack, bounds = np.empty(64, np.int64), np.empty(64)
+    for query in np.vstack([points[2], points + np.array([0.01, -0.017, 0.004])]):
+        nearest = np.argmin(np.sum((points - query) ** 2, axis=1))
+        for seed in (0, 17, 102):
+            assert _closest(query, points, indices, boxes, stack, bounds, seed) == nearest
+
+
+@pytest.mark.parametrize("join", [0.0, 2.0])
+def test_compiled_grid_retains_finite_bounds_and_smooth_union(join):
+    from daedalus.physics.contact import _distances, _Field
+    from daedalus.physics.contact_kernel import Field, distances, support
+
+    grid = Grid.build(BOX[FACES] * 1000, 2)
+    pose = np.tile(np.eye(4), (2, 1, 1))
+    c, s = np.cos(0.34), np.sin(0.34)
+    pose[1, :2, :2] = [[c, -s], [s, c]]
+    pose[1, :3, 3] = [0.01, 0.002, -0.003]
+    joints = np.tile([0, 1], (len(BOX), 1))
+    weights = np.tile([0.25, 0.75], (len(BOX), 1))
+    bind = BOX, joints, weights
+    center = np.zeros(3)
+    standard = [_Field(0, center, grid, b, pose) for b in (None, bind)]
+    fast = [Field(0, center, grid, b, pose) for b in (None, support(*bind))]
+    p = np.linspace(-0.05, 0.05, 153)
+    world = np.column_stack((p, 0.021 * np.cos(32 * p), 0.011 * np.sin(40 * p)))
+    before = _distances(world, standard, 1.0, join)
+    after = distances(world, fast, 1.0, join)
+    assert np.isinf(after[0][0]) and np.isinf(after[0][-1])
+    assert np.any(after[0] < 0)
+    for a, b in zip(before, after, strict=True):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-10)
+
+
+def test_contact_backend_workers_and_reuse_are_isolated(scene, tmp_path, monkeypatch, capsys):
+    import numba
+
+    mask = numba.get_num_threads()
+    root, plan = scene
+    config = read(plan)
+    config["receivers"]["a"]["skin_step_mm"] = 3
+    config["groups"]["panel1"].update(panel=True, panel_axis=[1, 0, 0])
+    write(plan, config)
+    monkeypatch.setattr(workers, "available_memory", lambda: 4 * 1024**3)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    reference, first, second, hot = (tmp_path / name for name in ("reference", "first", "second", "hot"))
+    contact(root, plan, reference)
+    assert (
+        cli.main(["contact", str(root), str(plan), str(first), "--backend", "numba", "--reuse", str(reference)])
+        == 0
+    )
+    assert numba.get_num_threads() == mask
+    stats = json.loads(capsys.readouterr().out)
+    assert stats["computed_chunks"] == 5 and stats["reused_chunks"] == 0
+    audit = read(first / "contact.json")
+    assert audit["accepted"] is False and audit["backend"] == "numba"
+    assert set(audit["runtime"]) == {"numba", "llvmlite"}
+    assert contact(root, plan, second, backend="numba", jobs=2)["workers"] == 2
+    assert contact(root, plan, hot, backend="numba", reuse=first)["reused_chunks"] == 5
+    assert hashes(first) == hashes(second) == hashes(hot)
+    for name in ("poses.npz", "cloth.npz"):
+        with np.load(reference / name) as a, np.load(first / name) as b:
+            for key in a.files:
+                if a[key].dtype.kind == "f":
+                    np.testing.assert_allclose(a[key], b[key], rtol=0, atol=1e-9)
+                else:
+                    assert np.array_equal(a[key], b[key])
+
+
+def test_missing_accelerator_never_runs_a_different_backend(scene, tmp_path, monkeypatch):
+    from importlib.metadata import PackageNotFoundError
+
+    from daedalus.physics import contact as solver
+
+    def missing(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr(solver, "version", missing)
+    with pytest.raises(ValueError, match="fast extra"):
+        contact(*scene, tmp_path / "out", backend="numba")
+    assert not (tmp_path / "out").exists()
+    with pytest.raises(ValueError, match="backend"):
+        contact(*scene, tmp_path / "other", backend="unknown")
