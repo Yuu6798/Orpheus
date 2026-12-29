@@ -10795,6 +10795,50 @@
         "見た目の自然さや作品としての採否"
       ],
       "source": "docs/evaluations.md の「旋回中の衣装と左右の瞳の局所検査」"
+    },
+    {
+      "id": "eval.aether.keyflow.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "原画区間の割り当てを変えても、全出力は一致するか。プロセス起動を含めてどの程度速くなるか。",
+      "targets": [
+        "aether.keyflow"
+      ],
+      "design": "Windows の同一環境で、画面内を往復する模様付きの楕円を 1280×720、24 fps、121 コマで合成。3 コマごとの原画 41 枚と全時刻の格子点を使い、短い試運転後に CLI を 1、2、2、1 ワーカーの順で起動した。",
+      "results": [
+        {
+          "metric": "single_seconds",
+          "label": "1 ワーカーの経過時間",
+          "unit": "s",
+          "stat": "mean",
+          "value": 26.24923
+        },
+        {
+          "metric": "two_seconds",
+          "label": "2 ワーカーの経過時間",
+          "unit": "s",
+          "stat": "mean",
+          "value": 18.14567
+        },
+        {
+          "metric": "matched_files",
+          "label": "各出力で SHA-256 が一致したファイル数",
+          "unit": "files",
+          "stat": "single",
+          "value": 246
+        }
+      ],
+      "headline": "合成121コマで全246ファイルが一致した。1ワーカー平均26.25秒、2ワーカー平均18.15秒で1.45倍だった。",
+      "limitations": [
+        "同一機で他の処理が並行していた。各条件は2回で、初回のコンパイルは計測外。",
+        "別の2組の試行ではメモリ制限で要求した並列数に達しない回があった。"
+      ],
+      "not_measured": [
+        "実制作の画質と時間短縮",
+        "他のOSでの実行時間と4ワーカー以上での再現性"
+      ],
+      "source": "docs/evaluations.md の「合成原画を区間ごとに並列で中割りする」"
     }
   ]
 }

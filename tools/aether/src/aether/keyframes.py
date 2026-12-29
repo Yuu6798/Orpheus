@@ -65,7 +65,7 @@ def _input(spec):
     if not isinstance(size, list) or len(size) != 2 or any(type(n) is not int or n < 1 for n in size):
         raise ValueError("invalid resolution")
     fps = number(record["fps"], "fps", positive=True)
-    limits = vector(record["depth_range_m"], 2, "depth_range_m", positive=True)
+    limits = vector(record["depth_range_m"], 2, "depth_range_m", lower=0)
     if limits[1] <= limits[0]:
         raise ValueError("invalid depth range")
     keys = _keys(record, source.parent, data["keys"])
