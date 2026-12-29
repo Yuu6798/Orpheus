@@ -41,8 +41,9 @@ def branch(folder, name, *, leg=0.0, arm=0.0, cloth=0.0, camera=0.0, at=2, engin
     offsets = np.zeros((7, 1, 3), np.float32)
     offsets[at, 0, 1] = cloth
     np.savez(root / "fabric.npz", ids=[7], offsets=offsets)
-    rows = [dict(T=i + 1, focal_px=100, matrix=np.eye(4).tolist()) for i in range(7)]
-    rows[at]["matrix"][1][3] = camera
+    cameras = np.tile(np.eye(4), (7, 1, 1))
+    cameras[at, 1, 3] = camera
+    rows = [dict(T=i + 1, focal_px=100, matrix=matrix.tolist()) for i, matrix in enumerate(cameras)]
     write(
         root / "cameras.json", dict(schema_version="model3d-cameras/0.1", frames=rows, fps=24, resolution=[80, 64])
     )
