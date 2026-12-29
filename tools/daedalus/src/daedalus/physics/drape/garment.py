@@ -14,9 +14,10 @@ from ...rig import quaternion as Q
 from .skin_contact import submesh
 
 
-def angles(e, aim, d, roll):
-    q = Q.multiply(Q.arc(Q.rotate(aim, e.d0), d), aim)
-    spin = np.concatenate((e.d0 * np.sin(roll[..., None] * 0.5), np.cos(roll[..., None] * 0.5)), axis=-1)
+def angles(e, aim, d, roll, *, links=None):
+    axis = e.d0 if links is None else e.d0[links]
+    q = Q.multiply(Q.arc(Q.rotate(aim, axis), d), aim)
+    spin = np.concatenate((axis * np.sin(roll[..., None] * 0.5), np.cos(roll[..., None] * 0.5)), axis=-1)
     return Q.matrix(Q.multiply(q, spin))
 
 

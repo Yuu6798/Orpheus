@@ -11,8 +11,12 @@ from daedalus.coords import Coords
 from daedalus.craft.sway import Feel, Sway
 from daedalus.films import Film
 from daedalus.physics.drape import Plan, Profile, Side, drape
+from daedalus.physics.drape.ops import build
+from daedalus.physics.drape.partition import Partition
+from daedalus.physics.drape.partition_gaze import gaze, observed
 from daedalus.physics.drape.skin_contact import submesh
 from daedalus.physics.drape.sleeve import ring_cells
+from daedalus.physics.lookahead import Options
 from daedalus.recast.probes import BoundPart, IrisPair
 from daedalus.rig.skeleton import Skeleton
 
@@ -216,3 +220,40 @@ def test_offsets_and_fast_iris_queries_obey_the_same_rays():
     assert fast(shifted)[1]["iris_right"] == 0
     with pytest.raises(ValueError):
         probe.at(pose, offsets=([10, 11, 10], move))
+
+
+@pytest.mark.parametrize("twist", [-0.3, 0.0, 0.3])
+def test_gaze_scores_the_rolled_fringe_that_it_actually_emits(twist):
+    sk, sw, track, rig, model = mannequin()
+    p = Partition(sk, sw, track, (30, 1), Options(), rig, model, None, (0,), build())
+    p.roll = np.zeros(p.rest.shape[:2])
+    p.roll[0, p.links["A"][-1]] = twist
+    tip = sk.index("fringe.01")
+    matrix = p.matrices(p.rest)[0, tip]
+
+    # Fit the lock over the left pupil in its rolled pose. Dropping the
+    # twist makes a small lateral shift appear to clear the pupil too early.
+    eye = np.array([[0.036, -0.08, 1.61], [0.042, -0.08, 1.61], [0.036, -0.08, 1.616]])
+    lock = (eye - [0.0, 0.01, 0.0] - matrix[:3, 3]) @ matrix[:3, :3]
+    joints = np.repeat([0, 0, 0, tip], 3)[:, None]
+    mesh = dict(
+        vertices=np.vstack((eye, eye - [0.072, 0.0, 0.0], eye + [0.0, 0.01, 0.0], lock)),
+        joints=joints,
+        weights=np.full_like(joints, 4095),
+        part=np.repeat(np.arange(4), 3),
+        part_names=list("abcd"),
+        faces=np.arange(12).reshape(4, 3),
+    )
+
+    def project(vertices):
+        x, y, z = vertices.T
+        return np.column_stack((50 + 1000 * x, 1650 - 1000 * z, 1 + y))
+
+    left, right, face, fringe = (BoundPart(mesh, [key]) for key in mesh["part_names"])
+    p.camera = IrisPair(left, right, face, dict(fringe=fringe), project, size=(100, 60), samples=2)
+    result = gaze(p, p.rest.copy())
+    row = p.records["iris"]["observations"][0]
+    assert row["initial"]["front"][1] > 0
+    choice = next(c for c in row["candidates"] if [c["fan_mm"], c["lift_mm"], c["mode"]] == row["chosen"])
+    actual = observed(*p.camera.at(p.matrices(result)[0]))
+    assert choice["obscured"] == actual["obscured"] == [0, 0, 0]

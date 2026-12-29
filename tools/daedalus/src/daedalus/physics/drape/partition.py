@@ -28,8 +28,10 @@ def transform(M, v):
 
 
 class Partition:
+    roll: np.ndarray  # Set by solve_surface before the iris search.
+
     def __init__(self, sk, sw, body, fps, options, rig, model, camera, beats, ops):
-        self.records = {}
+        self.records: dict = {}
         from .profile import validate
 
         validate(rig, sk, sw, model)

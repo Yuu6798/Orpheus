@@ -4,6 +4,7 @@ import hashlib
 
 import numpy as np
 
+from .garment import angles
 from .partition import unit
 
 
@@ -91,15 +92,14 @@ def gaze(p, d):
         best = (sum(initial["coverage"]), 0.0)
         for dx, lift, mode in candidates:
             temp = propose(d, f, dx, lift, mode)
-            from ...rig import quaternion as Q
-
             guide = p.aim[f, group]
             e = p.e
             head = p.root[f, group].copy()
             child = e.above[group] >= 0
 
             head[child] = p.root[f, e.above[group[child]]] + temp[np.searchsorted(group, e.above[group[child]])]
-            R = Q.matrix(Q.multiply(Q.arc(Q.rotate(guide, e.d0[group]), temp), guide))
+            # Surface contact may have twisted a lock around its own axis.
+            R = angles(e, guide, temp, p.roll[f, group], links=group)
             test = before[f].copy()
             test[(len(p.names) - p.nlink) + group, :3, :3] = R
             test[(len(p.names) - p.nlink) + group, :3, 3] = head - np.einsum("nij,nj->ni", R, e.head0[group])
