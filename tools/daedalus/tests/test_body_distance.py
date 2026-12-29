@@ -453,3 +453,64 @@ def test_actor_reader_and_cli_exclusive_inputs(tmp_path, rigid):
     assert cli.main(argv) == 0
     assert len(read(target / "contact.json")["relay"]["motion_frame_sha256"]) == 4
     assert (target / "integration.npz").exists() is not rigid
+
+
+def test_directed_panel_follows_rotating_receiver_and_invalidates_just_one_group(scene, tmp_path):
+    root, plan = scene
+    raw = read(plan)
+    with np.load(root / "model.npz") as z:
+        model = dict(z)
+    # Two edges straddle the centre of a closed receiver. Independent
+    # nearest normals will send them to opposite sides of the box.
+    local = np.flatnonzero(model["part"] == model["part_names"].tolist().index("panel3"))
+    model["vertices"][local, :2] = [[-0.008, -0.002], [0.008, -0.002], [0.008, 0.002], [-0.008, 0.002]]
+    np.savez(root / "model.npz", **model)
+    with np.load(root / "poses.npz") as z:
+        poses = dict(z)
+    poses["matrices"][-1, :3, :2, :2] = [[0, -1], [1, 0]]
+    np.savez(root / "poses.npz", **poses)
+    manifest = read(root / "manifest.json")
+    manifest["files"] = {k: v for k, v in hashes(root).items() if k != "manifest.json"}
+    write(root / "manifest.json", manifest)
+    raw["groups"]["panel3"]["panel"] = True
+    write(plan, raw)
+    before, after = tmp_path / "local", tmp_path / "guided"
+    contact(root, plan, before)
+
+    def measure(folder):
+        report = preflight(
+            root,
+            tmp_path / ("measure-" + folder.name),
+            poses=folder / "poses.npz",
+            cloth=folder / "cloth.npz",
+            surface_plan=plan,
+            sample_mm=2,
+        )
+        return report["checks"][0]["metrics"]["max_mm"]
+
+    assert measure(before) > 5
+    raw["groups"]["panel3"]["panel_axis"] = [2, 0, 0]
+    write(plan, raw)
+    summary = contact(root, plan, after, reuse=before)
+    assert summary["computed_chunks"] == 1 and summary["reused_chunks"] == 4
+    assert measure(after) < 1.0
+    with np.load(after / "cloth.npz") as cloth:
+        shifts = cloth["offsets"][:, np.isin(cloth["ids"], local)]
+    assert np.all(shifts[0, :, 0] > 0) and np.all(shifts[-1, :, 1] > 0)
+    assert np.allclose(shifts[-1, :, 0], 0, atol=1e-6)
+    assert read(after / "contact.json")["groups"]["panel3"]["samples"][0]["before_mm"] > 5
+    cold = tmp_path / "cold"
+    contact(root, plan, cold)
+    assert hashes(after) == hashes(cold)
+
+
+@pytest.mark.parametrize(
+    ("panel", "axis"), [(False, [1, 0, 0]), (True, [0, 0, 0]), (True, [1, 2]), (True, [True, 0, 0])]
+)
+def test_panel_axis_requires_a_direction_and_surface_correction(scene, tmp_path, panel, axis):
+    root, plan = scene
+    raw = read(plan)
+    raw["groups"]["panel3"].update(panel=panel, panel_axis=axis)
+    write(plan, raw)
+    with pytest.raises(ValueError, match="panel_axis"):
+        contact(root, plan, tmp_path / "rejected")
