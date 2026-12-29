@@ -11065,6 +11065,20 @@
           "value": 0.625349
         },
         {
+          "metric": "cover_error",
+          "label": "同条件で原画の集合を使った場合の平均誤差面積率（12枚）",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.695064
+        },
+        {
+          "metric": "adjacent_error",
+          "label": "同条件で隣接する原画を使った場合の平均誤差面積率（11枚）",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.770864
+        },
+        {
           "metric": "panel_normal",
           "label": "通常の補正後に残る両袖と胴の最大貫通",
           "stat": "single",
