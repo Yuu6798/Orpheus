@@ -10,6 +10,8 @@ from ..coords import Coords
 from .bridge import drawing, project_pins, sealed, soft_offsets, trajectory
 from .gaps import PLAN, adaptive
 from .motion import spline
+from .projection import PLAN as PROJECTED
+from .projection import projected
 from .warp import mix, resolve
 
 
@@ -66,6 +68,10 @@ def inbetween(take, plan, target, drawings=None):
     """Version 0.1 bends the drawings that the plan names. Version 0.2 decides which ones it needs."""
     take = Path(take)
     request = read(plan)
+    if request["schema_version"] == PROJECTED:
+        if drawings is not None:
+            raise ValueError("projection must not use artwork")
+        return projected(take, plan, request, target)
     if request["schema_version"] == PLAN:
         return adaptive(take, request, target, drawings)
     if drawings is not None:

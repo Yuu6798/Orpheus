@@ -113,6 +113,7 @@ only-include = [
     "src/daedalus/inbetween/bridge.py",
     "src/daedalus/inbetween/gaps.py",
     "src/daedalus/inbetween/motion.py",
+    "src/daedalus/inbetween/projection.py",
     "src/daedalus/inbetween/surface.py",
     "src/daedalus/inbetween/warp.py",
     "src/daedalus/layers.py",

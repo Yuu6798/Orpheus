@@ -271,6 +271,53 @@ uv run --no-sync --project tools/daedalus daedalus inbetween walk gaps.json pain
 面の外にはみ出した毛先や飾りは、間のコマに残らない。表情と視線は take の姿勢に入らないので動かない。正投影だけで、遠近の付いたカメラには対応しない。
 [枚数と画素差の測定](evaluations.md#原画を頼むコマをエンジンが決めたときの枚数と画素差)も参照。
 
+### 透視投影の原画計画を描画前に決める
+
+`daedalus-inbetween/0.3` は 3D 描画に渡す撮影時刻と投影点を作る。絵や見本映像を読まず、
+`--drawings` を受け付けない。合成リグでの検証段階で、画質や採否を判定しない。
+
+```json
+{
+  "schema_version": "daedalus-inbetween/0.3",
+  "camera": "cameras.json",
+  "poses": "simulation/poses.npz",
+  "keys": [],
+  "reach_px": 60,
+  "view_deg": 20,
+  "bend_px": 4,
+  "turn_deg": 25
+}
+```
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus inbetween take project.json curve
+```
+
+- 入力は計画のフォルダー内に置く。`poses` を省くと take 内の `poses.npz` を照合する。
+  カメラは `model3d-cameras/0.1`、単位は m。撮影時刻 `T` は 1 始まりで、姿勢と同じ
+  毎秒コマ数の連続した 2〜901 コマ。先頭と末尾、`shot_id` または `x_shot_id` の変わり目の
+  両側、任意の必須時刻 `keys` は必ず残す。カメラの後方に投影点がある場合は中止する。
+- 体幹や頭が 1 コマで `turn_deg` 以上回る区間の両端を固定する。残りを最長
+  `max_gap`（既定 2.5 秒の切り上げ、上限 120 コマ）に区切る。
+  各関節が `reach_px` 以内で、カメラから見た向きが `view_deg` 以内なら近い原画で
+  覆えるとみなす。0.2 と同じ選択と間引きで全体の 97% 以上と頭・首を覆う。
+  投影点の軌道が両端の直線から `bend_px` を超えて離れる箇所を分割し、速度・静定・
+  奥行き逆転の検査が求める時刻も加える。頂点の可視面積や生成画像の誤差は測らない。
+- `curve/keys.json`（`aether-key-plan/0.1`）に撮影時刻、寸法、毎秒コマ数、入力と投影点の
+  SHA-256 を残す。`curve/anchors.npz` の `anchors` は各コマの各点の画面 x・y（px）と
+  正の奥行き（m）。`bones` は各点の骨番号で、関節のほか、数値リグの鎖の先端や
+  頭・胴の回転を追う補助点を含む。補間には途中の全コマの軌跡を渡す。
+  全姿勢に対応するカメラを使う場合、描画前検査にも同じカメラとこのキー計画を渡せる。
+  カメラ・モデル・姿勢・投影点の照合値を確認した上で、先頭を 0 とする検査番号に変換する。
+  従来の番号一覧は引き続き 0 始まり。
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus preflight take checks --poses simulation/poses.npz --camera cameras.json --keys curve/keys.json --strict-keys
+uv run mv gate preflight checks/preflight.json --poses simulation/poses.npz --keys curve/keys.json
+```
+
+描画側の使い方は [部位の重なりと線の太さを保つ](aether.md#部位の重なりと線の太さを保つ) にある。
+
 ## 多方向の設定画で演技する
 
 `uv run --no-sync --project tools/daedalus daedalus perform plan.json out` で

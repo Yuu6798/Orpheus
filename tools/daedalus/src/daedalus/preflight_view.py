@@ -57,6 +57,9 @@ class Camera:
         if self.origin.shape != (2,) or not np.isfinite(self.origin).all():
             raise ValueError("invalid camera origin")
 
+    def project_frame(self, points, frame):
+        return self.project(points)
+
     def project(self, xyz):
         xy, z = np.split(np.einsum("...i,ji->...j", xyz - self.eye, self.axes), [2], axis=-1)
         if self.perspective:
@@ -144,7 +147,7 @@ def _visible(tri, bounds, iris, blockers, camera):
     first, last = bounds
     eye = tri[iris]
     low = np.maximum(0, np.floor(first[iris, :2].min(0) * SUB))
-    high = np.minimum(camera.size * SUB, np.ceil(last[iris, :2].max(0) * SUB))
+    high = np.minimum(np.asarray(camera.size) * SUB, np.ceil(last[iris, :2].max(0) * SUB))
     exposed = hidden = 0
     if np.all(high > low):
         # No candidate beyond the farthest iris vertex can obscure this eye.
@@ -177,7 +180,7 @@ def iris_occlusion(track, camera, accents):
     eyes, blockers = parts
     records, problems, skipped = [], [], []
     for frame in accents:
-        screen = camera.project(track.vertices(frame))
+        screen = camera.project_frame(track.vertices(frame), frame)
         if screen is None:
             skipped.append(dict(frame=frame, reason="geometry at or behind camera"))
             continue

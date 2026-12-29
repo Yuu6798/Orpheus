@@ -2,6 +2,23 @@
  "schema_version": "orpheus-formats/0.1",
  "formats": [
   {
+   "name": "aether-key-plan",
+   "role": "record",
+   "summary": "原画の撮影時刻、透視投影軌道と数値入力の照合値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/inbetween/projection.py"
+   ],
+   "readers": [
+    "tools/daedalus/src/daedalus/preflight.py"
+   ]
+  },
+  {
    "name": "aether-manifest",
    "role": "record",
    "summary": "Aether が描画したコマや深度と、入力・出力のハッシュの記録",
@@ -341,12 +358,13 @@
   {
    "name": "daedalus-inbetween",
    "role": "input",
-   "summary": "中割りの原画番号とばねの設定、または区間と検算の上限。どちらも投影窓を持つ",
+   "summary": "原画とばね、区間と面の検算、または透視投影による描画前の原画計画",
    "versions": [
     "0.1",
-    "0.2"
+    "0.2",
+    "0.3"
    ],
-   "current": "0.2",
+   "current": "0.3",
    "key": "schema_version",
    "schemas": {},
    "writers": [],
@@ -2101,6 +2119,8 @@
    ],
    "readers": [
     "src/mv_pipeline/dance/passes_scene.py",
+    "tools/daedalus/src/daedalus/inbetween/projection.py",
+    "tools/daedalus/src/daedalus/preflight.py",
     "tools/model3d/src/model3d/ops/check_ops.py",
     "tools/model3d/src/model3d/ops/event_ops.py",
     "tools/model3d/src/model3d/ops/hand_turn_ops.py",
