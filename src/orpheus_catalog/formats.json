@@ -272,7 +272,9 @@
    "writers": [
     "tools/daedalus/src/daedalus/physics/contact.py"
    ],
-   "readers": []
+   "readers": [
+    "tools/daedalus/src/daedalus/physics/ledger.py"
+   ]
   },
   {
    "name": "daedalus-drawings",

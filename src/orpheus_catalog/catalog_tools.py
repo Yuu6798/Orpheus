@@ -264,7 +264,7 @@ ITEMS: list[dict[str, Any]] = [
     _daedalus("recast", "別衣装の鎖を動かして衣装の面と人体を検査し、接写の塗膜と描画用の姿勢を出力します。",
               outputs=["poses.npz", "physical.npz", "cameras.json", "recast.json"]),
     _daedalus("contact", "動くボーンの周囲に距離場を作り、独立した揺れ鎖と衣装の貫入を部位ごとに補正します。",
-              outputs=["poses.npz", "cloth.npz", "contact.json", "manifest.json"]),
+              outputs=["poses.npz", "cloth.npz", "contact.json", "manifest.json", "integration.npz"]),
     _daedalus("preflight", "描画前に骨格と揺れ鎖の衝突・虹彩遮蔽・接地・中割りリスクを調べ、直接描画するコマを提案します。",
               outputs=["preflight.json"]),
     _daedalus("measure", "設定画と試写を重ねて輪郭と横顔の修正位置を記録し、指定した部品の貫通を調べます。", outputs=["notes.json"],

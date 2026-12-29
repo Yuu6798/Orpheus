@@ -13,7 +13,10 @@ from .. import workers
 from ..contract import destination, hashes, write
 from ..preflight_data import Inputs, number, object_field
 from ..rig.skinning import blend
-from .body_distance import Grid, normalize, receiver, smooth_min
+from .body_distance import Grid, grid_identity, normalize, receiver, smooth_min
+from .contact_relay import assemble, prepare_jobs
+from .ledger import Ledger
+from .motion_relay import actor, integrate
 
 
 def _names(names, keys, field):
@@ -50,6 +53,7 @@ class Group:
     receivers: list[str]
     dependencies: np.ndarray
     panel: bool
+    frames: tuple[int, ...] = ()
 
 
 def layout(track, plan):
@@ -252,28 +256,34 @@ def solve_group(group, *, arrays, settings, maps):
         carriers.append((bone, center, Grid(origin, data["d:" + name], data["n:" + name], pitch, key), bind))
     vertices, joints, weights = (data[k][group.ids] for k in ("vertices", "joints", "weights"))
     matrices = data["matrices"]
-    offsets = np.empty((len(matrices), len(vertices), 3), np.float32)
-    shifts = np.zeros((len(matrices), len(group.bones), 3))
+    offsets = np.empty((len(group.frames), len(vertices), 3), np.float32)
+    translations = np.zeros((len(group.frames), len(group.bones), 3))
     stats = []
     faces = np.searchsorted(group.ids, group.faces) if group.panel else None
-    for f, pose in enumerate(matrices):
+    for slot, f in enumerate(group.frames):
+        pose = matrices[f]
         fields = [_Field(*c, pose) for c in carriers]
         if len(group.bones):
             pose = pose.copy()
             rest = data["rest"][group.bones]
             chain = pose[group.bones]
             world = np.einsum("nij,nj->ni", chain[:, :3, :3], rest) + chain[:, :3, 3]
-            shifts[f] = _push(world, fields, clearance, join)[0]
-            pose[group.bones, :3, 3] += shifts[f]
+            pose[group.bones, :3, 3] += _push(world, fields, clearance, join)[0]
+            translations[slot] = pose[group.bones, :3, 3]
         world = blend(vertices, joints, weights, pose)
-        offsets[f], before, after = _push(world, fields, clearance, join, faces)
+        offsets[slot], before, after = _push(world, fields, clearance, join, faces)
         stats.append(dict(frame=f, before_mm=before, after_mm=after))
-    return group.name, offsets, shifts, stats
+    return group.name, offsets, translations, stats
 
 
 def _work(jobs, groups, arrays, settings):
     # Queue the costliest groups first. Neither membership nor order within a group depends on jobs.
-    queue = sorted(groups, key=lambda g: (-len(g.bones), -len(g.ids) * len(g.receivers), g.name))
+    if not groups:
+        return [], workers.worker_count(jobs, 0, 1)
+    queue = sorted(
+        groups,
+        key=lambda g: (-len(g.bones) * len(g.frames), -len(g.ids) * len(g.receivers) * len(g.frames), g.name),
+    )
     largest = max(len(g.ids) for g in groups)
     budget = 220 * 1024**2 + largest * (640 + len(arrays["matrices"]) * 24)
     count = workers.worker_count(jobs, len(groups), budget)
@@ -287,9 +297,19 @@ def _work(jobs, groups, arrays, settings):
     return sorted(results, key=lambda r: r[0]), count
 
 
-def contact(take, plan, target, *, poses=None, cache=None, jobs=1):
+def contact(take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, motion_fps=None, reuse=None):
     inputs = Inputs(take)
-    track = inputs.track(poses, None)
+    if motion is not None and poses is not None:
+        raise ValueError("use either poses or motion")
+    if motion is None and motion_fps is not None:
+        raise ValueError("motion-fps requires motion")
+    track = inputs.track(poses, None, use_default=motion is None)
+    motion_hashes = []
+    if motion is not None:
+        track, clock, motion_hashes = actor(track, inputs, motion, motion_fps)
+    else:
+        rate = Fraction(track.fps).limit_denominator(1_000_000)
+        clock = (rate.numerator, rate.denominator)
     config = inputs.optional("plan", plan)
     receivers, groups = layout(track, config)
     pitch = number(config.get("grid_mm", 2), "grid_mm", 1)
@@ -305,35 +325,36 @@ def contact(take, plan, target, *, poses=None, cache=None, jobs=1):
     ):
         raise ValueError("cache must be separate from take and output")
     arrays = {k: track.mesh[k] for k in ("vertices", "joints", "weights")}
-    arrays.update(matrices=track.matrices, rest=track.rest)
+    if reuse is not None and cache is not None and Path(cache).resolve().is_relative_to(Path(reuse).resolve()):
+        raise ValueError("cache must be outside the previous run")
+    ledger = Ledger(reuse, target, inputs)
+    dynamic, integrators = [], 1
     bodies = {}
     with destination(target) as folder:
+        if motion is not None:
+            track, dynamic, integrators = integrate(track, inputs, clock, ledger, jobs, folder)
+        arrays.update(matrices=track.matrices, rest=track.rest)
+        pending, cached, static = prepare_jobs(groups, track.matrices, config, ledger, clock)
+        needed = {n for g in pending for n in g.receivers}
+        keys = {}
         for name, (bone, faces) in sorted(receivers.items()):
             center = track.rest[bone]
-            grid = Grid.build(
-                (arrays["vertices"][faces] - center) * 1000,
-                pitch,
-                cache,
-                enclosure=config["receivers"][name].get("enclosure", "closed"),
-            )
+            triangles = (arrays["vertices"][faces] - center) * 1000
+            enclosure = config["receivers"][name].get("enclosure", "closed")
+            keys[name] = grid_identity(triangles, pitch, enclosure)
+            if name not in needed:
+                continue
+            grid = Grid.build(triangles, pitch, cache, enclosure=enclosure)
             arrays["d:" + name], arrays["n:" + name] = grid.distance, grid.gradient
             item = config["receivers"][name]
             if "skin_step_mm" in item:
                 used = np.unique(faces)
                 arrays["s:" + name] = used[_bind(arrays["vertices"][used], item["skin_step_mm"])]
             bodies[name] = (bone, center, grid.origin, grid.key)
-        results, count = _work(jobs, groups, arrays, (bodies, clearance, join, pitch))
+        results, count = _work(jobs, pending, arrays, (bodies, clearance, join, pitch))
         ids = np.concatenate([g.ids for g in groups])
-        offsets = np.concatenate([r[1] for r in results], axis=1)
-        matrices = track.matrices.copy()
-        metrics = {}
-        for group, (name, _, shifts, stats) in zip(groups, results, strict=True):
-            if name != group.name:
-                raise RuntimeError("inconsistent group merge")
-            matrices[:, :, :3, 3][:, group.bones] += shifts
-            metrics[name] = dict(vertices=len(group.ids), bones=len(group.bones), samples=stats)
-        rate = Fraction(track.fps).limit_denominator(1_000_000)
-        np.savez(folder / "poses.npz", matrices=matrices, names=track.names, fps=[rate.numerator, rate.denominator])
+        matrices, offsets, metrics = assemble(groups, results, cached, track.matrices)
+        np.savez(folder / "poses.npz", matrices=matrices, names=track.names, fps=clock)
         np.savez(folder / "cloth.npz", ids=ids, offsets=offsets)
         write(
             folder / "contact.json",
@@ -342,9 +363,18 @@ def contact(take, plan, target, *, poses=None, cache=None, jobs=1):
                 accepted=False,
                 inputs=inputs.records,
                 grid_mm=pitch,
-                grids={k: v[3] for k, v in bodies.items()},
+                grids=keys,
+                relay=ledger.report(dynamic, static, motion_hashes),
                 groups=metrics,
             ),
         )
         write(folder / "manifest.json", dict(accepted=False, files=hashes(folder)))
-    return dict(accepted=False, frames=track.frames, vertices=len(ids), groups=len(groups), workers=count)
+    return dict(
+        accepted=False,
+        frames=track.frames,
+        vertices=len(ids),
+        groups=len(groups),
+        workers=max(count, integrators),
+        reused_chunks=ledger.hits,
+        computed_chunks=ledger.work,
+    )
