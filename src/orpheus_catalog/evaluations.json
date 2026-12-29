@@ -11167,6 +11167,69 @@
         "実制作の速度、異なる機種での一致、4ワーカー以上の効率"
       ],
       "source": "docs/evaluations.md の「隣り合う原画の計算と並列数」"
+    },
+    {
+      "id": "eval.aether.relay.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "描画前の検査と入力の照合を通過した合成動作を、1・2ワーカーで同じ動画に仕上げられるか。",
+      "targets": [
+        "daedalus.contact",
+        "daedalus.inbetween",
+        "daedalus.preflight",
+        "mv.gate.preflight",
+        "aether.render",
+        "aether.keyflow",
+        "mv.dance.finish"
+      ],
+      "design": "体格に合わせた合成人形の8拍、120コマを192×224、30 fpsで処理。両袖の方向を指定し、透視投影で原画を確定。検査後に3層で描画し輪郭補正を使って補間した。再利用なしで2ワーカー、1ワーカーの順に出力先を分け、SHA-256を比較した。",
+      "results": [
+        {
+          "metric": "keys",
+          "label": "直接描画した原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 28
+        },
+        {
+          "metric": "generated",
+          "label": "中割りしたコマ",
+          "stat": "single",
+          "unit": "frames",
+          "value": 92
+        },
+        {
+          "metric": "contact",
+          "label": "腕まわりの布と胴の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 4.417011
+        },
+        {
+          "metric": "matched_files",
+          "label": "物理から中割りまでで一致した全ファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 491
+        },
+        {
+          "metric": "matched_movies",
+          "label": "バイト列が一致した動画",
+          "stat": "single",
+          "unit": "files",
+          "value": 1
+        }
+      ],
+      "headline": "合成120コマの5検査と4入力の照合を通過。原画28枚と中割り92枚で、1・2ワーカーの全491ファイルと完成動画が一致した。",
+      "limitations": [
+        "同じWindows環境と固定した依存での試験。仕上げの実行時刻、作業ログ、実行番号を含む記録は比較対象外。",
+        "既定の実表面検査は頂点と重心。すべての三角形の連続的な距離を保証しない。"
+      ],
+      "not_measured": [
+        "複雑な衣装での交差の見え方、実制作の所要時間、別の機種での一致"
+      ],
+      "source": "docs/evaluations.md の「接触補正から動画までの照合」"
     }
   ]
 }
