@@ -45,6 +45,7 @@ class Assembly:
     cast: Any = None
     chains: Any = None
     _clearance: Any = None
+    _drape: Any = None
     _digests: dict = field(default_factory=dict)
 
     @property
@@ -72,11 +73,25 @@ class Assembly:
         evaluate(skeleton, sway, bound_mesh, fps) supplies the checks and
         windows for recast.adjust.fit. It is never invoked on viewer loops.
         """
+        if self._drape is not None:
+            raise ValueError("choose one sway solver")
         if self._clearance is not None or not callable(evaluate):
             raise ValueError("expected one clearance evaluator")
         if self.chains is None or self.chains.laps != 1:
             raise ValueError("sway_clearance requires a non-looping sway declaration")
         self._clearance = evaluate, budget
+
+    def sway_drape(self, evaluate, *, kernels=None):
+        """Fit a two-sleeve rig on the main shot and save sparse vertex offsets.
+
+        evaluate(skeleton, sway, bound_mesh, fps) returns a physics.drape.Plan.
+        This solver replaces the ordinary sway integrator on the main shot.
+        """
+        if self._clearance is not None or self._drape is not None or not callable(evaluate):
+            raise ValueError("expected a single main-shot sway solver")
+        if self.chains is None or self.chains.laps != 1:
+            raise ValueError("sway_drape requires a non-looping sway declaration")
+        self._drape = evaluate, kernels
 
     def picture(self, name, pixels):
         """Keep a picture painted by the recipe. Materials name it: {"picture": "hair", "group": "hair"}."""
@@ -213,6 +228,24 @@ class Assembly:
         return path
 
 
+def _motion(assembly, film, skeleton, mesh, coords, config, folder):
+    if assembly._drape is None:
+        return film.swing(skeleton, coords, config, assembly.chains)
+    from .physics.drape import drape
+
+    if film.way is not None or np.any(np.asarray(film.air) != 0):
+        raise ValueError("sway_drape requires a single shot without gait wind")
+    # Keep rig.chains drivers, skip the redundant main-shot sway integration.
+    body, points, _ = film.swing(skeleton, coords, config, None)
+    evaluate, kernels = assembly._drape
+    plan = evaluate(skeleton, assembly.chains, mesh, film.fps)
+    take = drape(skeleton, assembly.chains, mesh, film.fps, body, plan, kernels=kernels)
+    film.swayed = take.matrices[:, -len(assembly.chains.bones) :]
+    np.savez(folder / "cloth.npz", ids=take.ids, offsets=take.offsets)
+    write(folder / "drape.json", take.audit)
+    return take.matrices, points, None
+
+
 def construct(design, folder):
     spec = design.data
     coords = Coords(**spec["coords"])
@@ -248,7 +281,7 @@ def construct(design, folder):
         surface_plan(check, mesh["part_names"], len(film.base))
     played = dict(source=film.source, fps=film.fps, frames=len(film.base), soles=soles, accepted=False)
     write(folder / "playback.json", played | (dict(marks=film.marks) if film.marks else {}))
-    transforms, points, report = film.swing(skeleton, coords, config, assembly.chains)
+    transforms, points, report = _motion(assembly, film, skeleton, mesh, coords, config, folder)
     if assembly._clearance is not None:
         from .recast.adjust import fit
 

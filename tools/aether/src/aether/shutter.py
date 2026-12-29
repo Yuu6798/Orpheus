@@ -11,6 +11,12 @@ from .fields import field
 from .raster import Camera
 
 
+def _centres(static, track, t):
+    mu = positions_only(static, *track.at(t))
+    cloth = getattr(track, "cloth", None)
+    return mu if cloth is None else cloth.positions(mu, t - 1)
+
+
 class CharacterShutter:
     """Resolve adjacent poses lazily, after the frame reuse check."""
 
@@ -25,7 +31,7 @@ class CharacterShutter:
         # Bounded per render. Adjacent three-frame windows share one sample.
         @lru_cache(maxsize=3)
         def positions(t):
-            return positions_only(static, *track.at(t))
+            return _centres(static, track, t)
 
         self.positions = positions
 
@@ -61,7 +67,7 @@ class Exposure:
         def centers(camera):
             if camera.T == self.current.T:
                 return cloud.mu
-            return positions_only(static, *track.at(camera.T))
+            return _centres(static, track, camera.T)
 
         return self.blur(cloud, centers(self.before), centers(self.after))
 

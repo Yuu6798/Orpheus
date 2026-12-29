@@ -37,13 +37,15 @@ def _camera(camera):
 class FrameInputs:
     """Resolve files before hashing. A change to one row must not evict an entire clip."""
 
-    def __init__(self, data, static, shots, backend, *, wind=None):
+    def __init__(self, data, static, shots, backend, *, wind=None, cloth=None):
         # These are consumed by the loaders. Hash their resolved values below.
-        resolved = {"take", "bake", "splats_static", "morph_weights", "stage", "transform", "cameras"}
+        resolved = {"take", "bake", "splats_static", "morph_weights", "stage", "transform", "cameras", "cloth"}
         settings = {k: v for k, v in data.items() if k not in resolved}
         if wind is not None:
             settings["wind"] = wind
         trail = any(isinstance(f, dict) and f.get("kind") == "ribbon_trail" for f in data.get("fields", []))
+        if cloth is not None:
+            settings["cloth"] = _arrays(cloth.binding)
         self.common = _key(
             dict(
                 code=engine(),
@@ -66,7 +68,10 @@ class FrameInputs:
 
         def pose(t):
             matrices, morph = track.at(t)
-            return _arrays(dict(matrices=matrices, morph=morph))
+            values = dict(matrices=matrices, morph=morph)
+            if (cloth := getattr(track, "cloth", None)) is not None:
+                values["cloth"] = cloth.offsets[t - 1]
+            return _arrays(values)
 
         frame = [self.common, _camera(camera), pose(camera.T), self._stage_key]
         if curve_open:

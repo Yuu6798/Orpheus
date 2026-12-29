@@ -300,3 +300,8 @@ uv run --no-sync python tests/webgl_check.py
 ```
 
 最後のコマンドは合成例だけをループバックで公開します。表示された `/check` で GPU の頂点と法線の CPU との差が読めます。`--terpsichore`、`--model3d` と `--executable` も指定すると振付と EEVEE の比較画面 `/compare` が加わります。確認後は Ctrl+C で終了します。
+
+## 足裏と両袖の調整を含む主カット
+
+無風の 240 Hz で部位ごとの先読みと衣装の補正を使うときは、組立側で `sway_drape` を登録する。
+対応する鎖の配列、瞳の指定、`cloth.npz` の座標と検査の限界は [両袖と足裏を合わせる](../../docs/daedalus.md#両袖と足裏を合わせる) を参照。

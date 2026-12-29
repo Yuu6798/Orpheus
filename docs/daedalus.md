@@ -319,3 +319,48 @@ Daedalus のモデルから点や輪郭を自動投影する場合は `inbetween
   出力は 1 始まりの `frames/*.png`、最後の原画までの位置と遅れ `anchors.npz`、
   入力と全出力のハッシュ、コマと原画番号の対応、両側とも届かず補った画素数を含む
   `drawings.json` です。`accepted` は人による採否の確認まで `false` です。
+
+## 両袖と足裏を合わせる
+
+旋回を含む一つのカットを扱う実験用の経路。まず振付側で `daedalus.physics.drape` の
+`turn_patch` と `free_elbow` を必要な側に使う。前者は太腿から爪先までのローカル回転を
+接地中の足裏に合わせ、後者は肘が胸の前を横切る時に鎖骨と腕を動かして手首の位置を保つ。
+回転は xyzw、距離は m。支持する足の裏の点・爪先の重み・回転区間や関節の位置は振付側で渡す。
+足先が届かない場合は動作を見直す。勝手に脚の長さを変えない。
+
+次に主カットの `ctx.sway(...)` の後で、役割を割り当てる関数を登録する。
+`profile` は下記の `Profile`、`probes` は同じメッシュから作った
+`daedalus.recast.probes.IrisPair`（前髪の障害物名は `fringe`）。
+`beats` は両目を検査する 0 始まりのコマ番号を重複なしの昇順で渡す。
+
+```python
+from daedalus.physics.drape import Plan
+
+def fit(skeleton, sway, mesh, fps):
+    return Plan(profile, camera=probes, beats=tuple(beats))
+
+ctx.sway_drape(fit)
+```
+
+- `Profile` の左右には `Side` を 1 件ずつ置く。袖の鎖は片側 8 列、根元から各 4 リンクを骨順に連続させる。
+  表・裏の袖と、腕・上腕の面を分ける。片側に 3 リンク以上の横髪を 2 束、こめかみに 1 束を割り当てる。
+  前髪は 1 束 2 リンクまで。後ろ髪、裾、脚、胴の担当名も指定する。異なる部品にまたがる三角形は使えない。
+  配列の順と部品の対応は `tools/daedalus/src/daedalus/physics/drape/profile.py` にある。
+- 無風、1 周、物理 240 Hz、1 コマが物理の整数ステップ、主カットは 2 コマ以上。
+  歩行の風、髪の波、`sway_clearance` との併用はできない。初めに指定した身体の動作を固定し、
+  前髪、左右の袖、長髪、下半身の候補を部位ごとに絞る。体の動作も固定したまま補正したい場合は、
+  振付側の足裏・肘の変更を省く。別の体格には関節と表面の対応を合わせ直す。
+- `poses.npz` には骨の動きが入る。表面の補正は `cloth.npz` の整数頂点番号 `ids` と
+  `offsets[コマ, 番号の位置, 3]`。スキニング後の世界座標に m 単位で 1 回だけ足す。
+  GLB や骨だけではこの差は表現できない。試行と補正後の瞳の測定は `drape.json`
+  （`sway-drape/0.1`）に残る。`accepted` は常に `false`。
+- 同じ処理を配列で使う入口は `drape(sk, sw, model, fps, body, plan)`。
+  数値ループは通常の Python でも動く。`build(specialize)` で手元の数値コンパイラを指定する場合は
+  演算の並べ替えを切り、同じ環境で再生成を照合する。大きいメッシュは時間がかかる。
+  `daedalus.recast.lattice.Lattice(mesh, garment, shell)` に調べる側と相手の部品名の組を渡す。
+  `sample(matrices[t], offsets=(ids, offsets[t]))` で各コマの動いた三角形を標準 5.5 mm 間隔で調べ、
+  0.3 mm を超えた箇所の周りを 1 mm に細分する。開いた面、検査点の間、コマの間にある交差は見逃し得る。
+
+顔の寄りを別に作るには `daedalus.drawings.frontal.insert` に正面の原画、マスク、顔・髪・胴の投影点、
+`fps`、出力の `size` とコマごとの閉眼量 `closure`（0 から 1）を渡す。投影点の先頭 1 行は位置合わせ用。
+明るい肌と暗いまつ毛を使ったほぼ水平な両目を想定している。向きを大きく変えるカットは 3D で確認する。

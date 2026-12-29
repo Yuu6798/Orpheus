@@ -5356,6 +5356,21 @@
    "readers": []
   },
   {
+   "name": "sway-drape",
+   "role": "record",
+   "summary": "部位別の先読み、両袖と髪の接触補正、補正後の瞳の測定記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/physics/drape/take.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "terpsichore-blender",
    "role": "record",
    "summary": "骨の動きを Blender へ書き出した記録",

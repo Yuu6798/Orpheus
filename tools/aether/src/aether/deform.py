@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .bake import STATIC
+from .cloth import ContactField
 from .contract import keys, load_npz, number, read
 from .lighting import unit
 from .materials import base_rgb, validate_ink, validate_matcaps
@@ -85,6 +86,7 @@ class Motion:
     weights: np.ndarray
     fps: float
     source: str
+    cloth: ContactField | None = None
 
     def at(self, t):
         if not 1 <= t <= len(self.poses):
@@ -117,7 +119,12 @@ def motion(design, static):
     else:
         weights = np.zeros((len(poses), len(names)))
         source = "zero"
-    return Motion(poses, weights, fps, source)
+    cloth = None
+    if "cloth" in design.data:
+        model = load_npz(design.files[f"{take}/model.npz"])
+        table = load_npz(design.files[f"{take}/{design.data['cloth']}"])
+        cloth = ContactField(model, static, table, frames=len(poses))
+    return Motion(poses, weights, fps, source, cloth)
 
 
 @dataclass(frozen=True)

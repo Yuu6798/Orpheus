@@ -55,6 +55,9 @@ def _scene(
     if not ("film" in layers or "materials" in layers):
         return Layers(scene=room)
     surface = deform(static, *track.at(camera.T), backend=backend)
+    if (cloth := getattr(track, "cloth", None)) is not None:
+        extra = cloth.apply(surface, camera.T - 1)
+        surface = replace(surface, collapsed=surface.collapsed + extra)
     materials = None
     if "materials" in layers:
         materials = Gaussians(surface.mu, surface.cov, base_rgb(static, surface.normal, camera), static["opacity"])
@@ -116,7 +119,9 @@ def render(design, folder, *, previous=None, backend="numpy"):
         raise ValueError("render needs contiguous camera frames for dance finish")
     source = StageSource(design)
     scene_motion = SceneMotion(design, static, track, shots)
-    frame_inputs = FrameInputs(data, static, shots, backend, wind=scene_motion.wind_data)
+    frame_inputs = FrameInputs(
+        data, static, shots, backend, wind=scene_motion.wind_data, cloth=getattr(track, "cloth", None)
+    )
     rows, beauty = [], []
     for index, camera in enumerate(shots):
         stage = source.at(camera.T)
