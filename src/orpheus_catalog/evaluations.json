@@ -10971,6 +10971,310 @@
         "別の機種とOSの間の一致"
       ],
       "source": "docs/evaluations.md の「合成した五枚の布の接触と並列数」"
+    },
+    {
+      "id": "eval.daedalus.fitted_sleeves.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "前髪と袖を別々に先読みしたカットで、布の接触と旋回後の原画を補うと、表面の貫入と試写の誤差はどれだけ残るか。",
+      "targets": [
+        "workflow.daedalus",
+        "aether.render"
+      ],
+      "design": "実キャラクター1体、固定カメラ、640×816、30 fps、5秒。振付で支持脚と腕を調整し、240 Hzの物理と表面補正を適用した。直接描画150枚を参照に、48枚からの中割りと、画像を開く前に動きで原画を追加した72枚からの中割りを比較した。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "対象コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 150
+        },
+        {
+          "metric": "bar_violations",
+          "label": "衝突バーで0.5 mmを超えたコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "probes",
+          "label": "実表面7組で検査した延べ点数",
+          "unit": "samples",
+          "stat": "single",
+          "value": 224012114
+        },
+        {
+          "metric": "large_depth",
+          "label": "追加格子を含め5 mmを超えた組とコマの数",
+          "unit": "pairs",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "sleeve_arm",
+          "label": "袖と腕の最大貫入",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.442671
+        },
+        {
+          "metric": "sleeve_torso",
+          "label": "袖と胴の最大貫入",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.201547
+        },
+        {
+          "metric": "hair_torso",
+          "label": "後ろ髪と胴・帯の最大貫入",
+          "unit": "mm",
+          "stat": "single",
+          "value": 1.372996
+        },
+        {
+          "metric": "pivot",
+          "label": "旋回中に支持足の靴底がこすれた距離",
+          "unit": "mm",
+          "stat": "single",
+          "value": 68.131724
+        },
+        {
+          "metric": "landings",
+          "label": "指定時点での接地",
+          "unit": "events",
+          "stat": "single",
+          "value": 8
+        },
+        {
+          "metric": "unsupported",
+          "label": "支持がないコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "iris",
+          "label": "指定した3コマで遮られた瞳の検査点",
+          "unit": "samples",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "initial",
+          "label": "初めに指定した原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 48
+        },
+        {
+          "metric": "selected",
+          "label": "動きの検算後の原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 72
+        },
+        {
+          "metric": "baseline_outside_turn",
+          "label": "48枚での回転外の平均誤差率",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.124934
+        },
+        {
+          "metric": "selected_outside_turn",
+          "label": "72枚での回転外の平均誤差率",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.05924
+        },
+        {
+          "metric": "selected_max_fg",
+          "label": "72枚での前景内最大誤差率",
+          "unit": "%",
+          "stat": "single",
+          "value": 1.338454
+        },
+        {
+          "metric": "heldout",
+          "label": "72枚の条件で中割りしたコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 78
+        },
+        {
+          "metric": "raw8",
+          "label": "中割りで前景の色差が8を超えた割合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 21.872939
+        },
+        {
+          "metric": "raw24",
+          "label": "中割りで前景の色差が24を超えた割合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 9.276384
+        },
+        {
+          "metric": "rgb",
+          "label": "独立版と一致したカラーのコマ数の合計",
+          "unit": "frames",
+          "stat": "single",
+          "value": 450
+        },
+        {
+          "metric": "z16",
+          "label": "独立版と一致した直接描画の16bit深度の合計",
+          "unit": "frames",
+          "stat": "single",
+          "value": 270
+        },
+        {
+          "metric": "physics",
+          "label": "共通の物理と表面補正",
+          "unit": "s",
+          "stat": "single",
+          "value": 195.494
+        },
+        {
+          "metric": "full",
+          "label": "直接描画150枚",
+          "unit": "s",
+          "stat": "single",
+          "value": 501.257
+        },
+        {
+          "metric": "plan",
+          "label": "原画の計画と投影点の準備",
+          "unit": "s",
+          "stat": "single",
+          "value": 12.353
+        },
+        {
+          "metric": "direct",
+          "label": "選んだ72枚の直接描画",
+          "unit": "s",
+          "stat": "single",
+          "value": 233.264
+        },
+        {
+          "metric": "between",
+          "label": "78枚の中割りを含む試写の組立",
+          "unit": "s",
+          "stat": "single",
+          "value": 12.745
+        },
+        {
+          "metric": "end_to_end",
+          "label": "共通の物理から描画までの時間の比（全コマ直接描画を試写で割る）",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 1.535183
+        }
+      ],
+      "headline": "7組の最大貫入は2.443 mm。72枚から作った中割りは、回転外でぼかした全画面の誤差が平均0.059%でも、中割りだけの前景で生の色差が8を超えた割合は平均21.87%だった。",
+      "limitations": [
+        "動きとカメラが同じ1カットで調整し、同じ素材で評価した。衣装の形、骨の配列と肌の配色に制約がある。",
+        "実表面は各コマの離散点で調べた。貫入が完全に消えたわけではない。",
+        "所要時間は数値ループを手元でコンパイルしたWindows機での1回分。検査専用の格子、動画の圧縮、配布の時間は含めない。"
+      ],
+      "not_measured": [
+        "別の衣装での成績とカットをまたぐ連続性",
+        "他環境での計算速度と再生成",
+        "試写の中割りの深度や作品としての採否"
+      ],
+      "source": "docs/evaluations.md の「両袖の接触と旋回後の原画の追加」"
+    },
+    {
+      "id": "eval.aether.draped_light.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "布を反映した実キャラクターで、30 fps の光の予測は全計算とどれだけ違うか。布だけを差し替えたとき、必要なコマだけを描き直せるか。",
+      "targets": [
+        "aether.laplace",
+        "aether.render"
+      ],
+      "design": "固定カメラ、640×816、30 fps、150 コマ。夜景では面を毎コマ描き、4 コマ間隔で光を全計算し、間の 111 コマをそれぞれ同じ時刻で光を全計算した結果と比較。別に、簡易背景の 5 コマで 1 コマ分の布の変位を交換し、前の描画を再利用した結果と全再描画を照合した。",
+      "results": [
+        {
+          "metric": "lighting_frames",
+          "label": "光を予測して比較したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 111
+        },
+        {
+          "metric": "lighting_mean",
+          "label": "人物の画素の RGB 最大成分差のコマ平均",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 0.126674
+        },
+        {
+          "metric": "lighting_over_8",
+          "label": "人物内で差が 8/255 を超えた割合のコマ平均",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.047782
+        },
+        {
+          "metric": "lighting_over_8_peak",
+          "label": "人物内で差が 8/255 を超えた割合が最大のコマ",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.4637
+        },
+        {
+          "metric": "lighting_over_24",
+          "label": "人物内で差が 24/255 を超えた割合のコマ平均",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.001342
+        },
+        {
+          "metric": "lighting_over_24_peak",
+          "label": "人物内で差が 24/255 を超えた割合が最大のコマ",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.0802
+        },
+        {
+          "metric": "continuous_dirty",
+          "label": "連続カットで描き直したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 3
+        },
+        {
+          "metric": "cut_dirty",
+          "label": "途中でカットを変えた場合に描き直したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 2
+        },
+        {
+          "metric": "mismatch",
+          "label": "色か 16bit 深度が全再描画と異なるコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "光を予測した111枚では人物内で色差8超が平均0.0478%。別の5枚で布だけを替えると連続時3枚、カット境界ありで2枚を描き直し、色と深度は全再描画と一致した。",
+      "limitations": [
+        "評価したのは同一の姿勢・布を使う 1 人の固定カメラ映像。夜景は既存の固定シード処理を使用。",
+        "光の誤差は人物が見える画素についてコマ別に測った。絵の中割りの誤差とは対象と分母が違う。",
+        "再描画は 5 コマの小区間で、同一の実行環境内でのバイト照合。"
+      ],
+      "not_measured": [
+        "動くカメラや他の衣装での画質",
+        "異なる機種間での再現性",
+        "主観的な品質の判定"
+      ],
+      "source": "docs/evaluations.md の「布の変位を反映した光の予測と再描画の範囲」"
     }
   ]
 }

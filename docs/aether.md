@@ -434,3 +434,37 @@ uv run --no-sync --project tools/aether aether freeze projects/aether-demo/spec.
 `hidden_by_face_pixels`、`suppressed_samples`、`remaining_samples` を残す。
 粒子と画素の組の数と画素数は別の指標。瞳のない背面や閉眼もあり、残数ゼロだけでは
 表情や構図の良さは決められない。未登録の衣装部品は検査しない。
+
+## 袖の表面補正と旋回の試写
+
+Daedalus の主カットで `sway_drape` を使った場合、`render` または `laplace` の設計書に
+`"cloth": "cloth.npz"` を指定する。`take` からの相対パス。別の頂点順や別の長さの動きと混ぜない。
+`closeup25d` との併用はできない。`render` は頂点の補正を面の重みで粒子に配り、向きと広がりにも反映する。
+接触する部品は `feather_steps=0` でベイクする。`laplace` は頂点に適用し、露光の両端も同じカットに収める。
+布を省くと従来どおり骨だけで描く。布の入力を変えたら直前の結果をそのまま使わず、再描画で確認する。
+
+直接描画を減らした試写には、別に Python から `aether.keyflow` を使える。カットごとに初期化する。
+`anchors` は 0 と最終コマを含む昇順の原画番号、`turn_end` はその中の回転終了コマ。
+`sensors` は手首、袖先などをそれぞれ `[コマ, 点, 3]` の列にした辞書。
+各点は画面の x, y（px）と正の奥行き（m）。`targets` は頭や胸の中心の列と横・縦半径（m）の組を名前ごとに渡す。
+
+```python
+from aether.keyflow.reserve import reserve
+from aether.keyflow.preview import preview
+
+keys, stamp = reserve("keys.json", anchors, sensors, width=width,
+                      focal=focal_px, fps=fps, last_turn=turn_end, targets=targets)
+for drawing in preview(keys, read, tracks, face, parts,
+                       background=background, near=near_m, far=far_m):
+    save_rgb(drawing.frame, drawing.rgb)
+```
+
+`reserve` は回転直後の揺れの収まり、速度の山、次の原画までの移動量と前後関係の逆転を調べる。
+描画前に原画の一覧、理由と入力列の照合値を `aether-exposures/0.1` に記録し、既存ファイルとの違いはエラーにする。
+理由はコマ番号と種類、同じ種類では内容を表す JSON の順で記録する。辞書の挿入順を変えても同じ記録になる。
+別の実行で `expected=stamp` を渡すと記録そのものの SHA-256 も照合する。
+`read(i)` は選んだコマだけを直接描き、不透明 RGB8 と背景 0、近いほど大きい線形深度 uint16 を返す。
+`tracks` は全追跡点の投影列、`parts` は点ごとの部位番号、`face` は保護する顔の 6 点の画面座標。
+中割りは色だけで、`z16` は `None` になる。新しい面や細い線が崩れることがあるため、
+深度合成、納品、誤差の参照には全コマを直接描く。接写用の `aether.portrait.Details` は
+`Binding` で渡した顔の部品と `Landmarks` の位置に合わせ、輪郭、髪、装飾などを描き分ける試作である。
