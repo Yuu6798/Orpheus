@@ -97,7 +97,7 @@ class Eye:
         p, u = np.array(skin, float), self.k
         q, ring = p.reshape(-1, 3), resample(self.opening, 240, closed=True)
         at = np.stack([self.side * q[:, 0], q[:, 2]], axis=1)
-        near = ((at > ring.min(0)) & (at < ring.max(0))).all(axis=1)
+        near = np.asarray(((at > ring.min(0)) & (at < ring.max(0))).all(axis=1), dtype=bool)
         near[near] = np.abs(q[near, 1] - self.depth(q[near, 0], q[near, 2])) < 8 * u  # not the back of the head
         i = np.flatnonzero(near)[inside(ring, at[near])]
         d = KDTree(ring, leafsize=16).query(at[i])[0]
