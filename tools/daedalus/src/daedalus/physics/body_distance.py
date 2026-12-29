@@ -133,6 +133,10 @@ def receiver(triangles, enclosure):
     return tri
 
 
+def grid_identity(tri, pitch, enclosure):
+    return _hash(np.asarray(tri, dtype=np.float64), np.asarray([float(pitch)]), np.asarray(enclosure))
+
+
 def _bake(tri, pitch, enclosure):
     # Unequal sub-voxel phases avoid aligning all three axes with common seams.
     origin = tri.min((0, 1)) - pitch * np.array([3.27, 3.41, 3.53])
@@ -193,7 +197,7 @@ class Grid:
         if type(pitch_mm) not in (int, float) or not 1.0 <= pitch_mm <= 2.0:
             raise ValueError("grid_mm must be between 1 and 2")
         pitch = float(pitch_mm)
-        key = _hash(tri, np.asarray([pitch]), np.asarray(enclosure))
+        key = grid_identity(tri, pitch, enclosure)
         if cache is None:
             return cls(*_bake(tri, pitch, enclosure), pitch, key)
         directory = Path(cache)

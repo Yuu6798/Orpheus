@@ -419,3 +419,28 @@ Daedalus のモデルから点や輪郭を自動投影する場合は `inbetween
   出力は 1 始まりの `frames/*.png`、最後の原画までの位置と遅れ `anchors.npz`、
   入力と全出力のハッシュ、コマと原画番号の対応、両側とも届かず補った画素数を含む
   `drawings.json` です。`accepted` は人による採否の確認まで `false` です。
+
+### 動作の差し替えと時間窓ごとの再計算
+
+動作ファイルを差し替える場合は、モデルと接触計画を固定して前回の出力を参照する。
+姿勢を直接渡す `--poses` と `--motion` は同時には使えない。
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus contact take contact.json first --motion motion.npz --cache fields --jobs 2
+uv run --no-sync --project tools/daedalus daedalus contact take contact.json revised --motion changed.npz --reuse first --cache fields --jobs 2
+uv run --no-sync --project tools/daedalus daedalus contact take contact.json bound --motion target.npz --motion-fps 24 1 --jobs 2
+```
+
+- 動作側が持つ毎秒コマ数を使う。時刻情報のない `target.npz` には分子と分母を渡す。
+  揺れ骨がある場合は、数値で再構成できる `recast.json` が必要。動作の修正やリターゲットは上流で済ませる。
+- 結び目、同じ布、髪と布の間の拘束でつながる鎖は同じ群にする。群ごとに 1 秒の出力に対して
+  3 秒の助走と後続 1 秒を読む。先読みは各区間でリセットし、上限を超えた群だけで候補を調べる。
+  直前の窓の補正を持ち越さないため、連続通しの揺れと同じ結果は保証しない。
+  身体→揺れ→面補正の順で計算し、面補正はその区間の姿勢と受け側が変わった群に限る。
+- `contact.json` の `relay` に動作の各コマ、各群が読む骨の変換と時間窓の SHA-256 を記録する。
+  区間は先頭を 0 として、助走開始 `warm`、出力 `[first, stop)`、参照終了 `end` で表す。
+  再積分があるときは `integration.npz` に面補正前の行列も保存する。
+  前回の出力はマニフェストと照合し、不一致なら処理を中止する。
+  実装、動作環境、モデル、骨の定義が変わると全計算に戻る。再利用した区間数は標準出力だけに表示する。
+- 変更のたびに描画前の検査を新しい姿勢と頂点補正で行い、時間窓の継ぎ目も確認する。
+  自動採否は行わない。

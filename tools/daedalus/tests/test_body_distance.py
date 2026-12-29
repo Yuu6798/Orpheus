@@ -280,3 +280,176 @@ def test_skinned_two_pass_cache_and_panel_are_order_invariant(scene, tmp_path, m
     write(plan, config)
     with pytest.raises(ValueError, match="skin_step_mm"):
         contact(take, plan, tmp_path / "invalid")
+
+
+def test_reuse_requires_verified_bytes_and_skips_grid_bakes(scene, tmp_path, monkeypatch):
+    take, plan = scene
+    ref = tmp_path / "first"
+    initial = contact(take, plan, ref)
+    assert initial["computed_chunks"] == 5
+
+    def unexpected(*args, **kw):
+        pytest.fail("cache hit baked a receiver")
+
+    monkeypatch.setattr(Grid, "build", unexpected)
+    hot = tmp_path / "hot"
+    result = contact(take, plan, hot, reuse=ref)
+    assert result["computed_chunks"] == 0 and result["reused_chunks"] == 5
+    assert hashes(hot) == hashes(ref)
+    path = ref / "cloth.npz"
+    path.write_bytes(path.read_bytes() + b"stale")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        contact(take, plan, tmp_path / "stale", reuse=ref)
+
+
+def test_resolved_driver_windows_cover_lead_and_preroll_only():
+    from daedalus.physics.ledger import identities, windows
+
+    fps = (30000, 1001)
+    track = np.tile(np.eye(4), (330, 3, 1, 1))
+
+    def index(joint, dynamic):
+        return {span.first: key for span, key in identities(track, np.array([joint]), fps, "test", dynamic)}
+
+    reference = index(1, True)
+    stat = index(1, False)
+    track[151, 1, 0, 3] = 0.03
+    assert [f for f, k in index(1, True).items() if reference[f] != k] == [120, 150, 180, 210, 240]
+    assert [f for f, k in index(1, False).items() if stat[f] != k] == [150]
+    fixed = index(2, True)
+    track[151, 1, 0, 3] = 0.0
+    assert index(2, True) == fixed
+    cuts = list(windows(3040, fps, dynamic=True))
+    assert (cuts[100].warm, cuts[100].first, cuts[100].stop, cuts[100].end) == (2908, 2998, 3027, 3040)
+
+
+def test_partial_contact_hits_match_clean_output_and_untouched_group(scene, tmp_path, monkeypatch):
+    root, plan = scene
+    with np.load(root / "poses.npz") as z:
+        m = np.tile(z["matrices"], (4, 1, 1, 1))
+    path = tmp_path / "pose.npz"
+    np.savez(path, matrices=m, fps=[8, 1])
+    ref = tmp_path / "first"
+    assert contact(root, plan, ref, poses=path)["computed_chunks"] == 15
+    m[10, 1, 0, 3] += 0.009
+    np.savez(path, matrices=m, fps=[8, 1])
+    monkeypatch.setattr(workers, "available_memory", lambda: 2**32)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    result = contact(root, plan, tmp_path / "second", poses=path, reuse=ref, jobs=2)
+    assert (result["reused_chunks"], result["computed_chunks"]) == (13, 2)
+    contact(root, plan, tmp_path / "clean", poses=path)
+    assert hashes(tmp_path / "second") == hashes(tmp_path / "clean")
+
+
+def numeric_rig(tmp_path):
+    from daedalus.coords import Coords
+    from daedalus.craft.pieces import Frame
+    from daedalus.craft.sway import LONG_HAIR, Sway
+    from daedalus.recast.rig import snapshot
+    from daedalus.rig.skeleton import humanoid
+
+    coords = Coords(0.005, 346)
+    sway = Sway(Frame(coords), settle=0, rate=240)
+    for i, n in enumerate(("Head", "Hand.L")):
+        sway.chain(
+            f"spring{i}", [[i * 12.0, 30, 25], [i * 12.0, 32, 60], [i * 12.0, 36, 100]], n, LONG_HAIR, follow=n
+        )
+    sway.bar("body", "Head", (0, 0, 156), (0, 0, 145), 3.0)
+    sk = sway.grow(humanoid(coords, {}))
+    take = tmp_path / "numeric"
+    take.mkdir()
+    write(take / "skeleton.json", sk.record())
+    snapshot(take, sk, sway)
+    points = np.vstack([BOX, [[0.014, 0, 0], [0.012, 0.006, 0], [0.011, 0, 0.006]]])
+    joints = np.array([sk.index("Hips")] * 8 + [sk.index("Hand.L")] * 3)
+    np.savez(
+        take / "model.npz",
+        vertices=points,
+        part=np.array([0] * 8 + [1] * 3),
+        part_names=["box", "panel"],
+        joints=joints[:, None],
+        weights=np.ones((11, 1)),
+        faces=np.vstack([FACES, [8, 9, 10]]),
+    )
+    write(take / "manifest.json", dict(schema_version=MANIFEST, files=hashes(take), accepted=False))
+    plan = tmp_path / "plan.json"
+    write(
+        plan,
+        dict(
+            schema_version="daedalus-contact/0.1",
+            receivers={"box": dict(parts=["box"], bone="Hips")},
+            groups={"cloth": dict(parts=["panel"], receivers=["box"])},
+        ),
+    )
+    return sk, take, plan
+
+
+def test_target_relay_selects_connected_components_without_shared_mutable_state(tmp_path, monkeypatch):
+    from daedalus.exporters.terpsichore import TARGET
+
+    sk, take, plan = numeric_rig(tmp_path)
+    rest = np.vstack([np.zeros(3), [sk.rest[sk.index(n)] for n in TARGET[1:]]])
+    points = np.tile(rest, (8, 1, 1))
+    mat = np.tile(np.eye(4), (8, len(TARGET), 1, 1))
+    source = tmp_path / "target.npz"
+    np.savez(source, names=TARGET, points=points, mat=mat)
+    with pytest.raises(ValueError, match="clock"):
+        contact(take, plan, tmp_path / "err", motion=source)
+    monkeypatch.setattr(workers, "available_memory", lambda: 2**32)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    kw = dict(motion=source, motion_fps=[24, 1])
+    first = tmp_path / "first"
+    assert contact(take, plan, first, jobs=2, **kw)["computed_chunks"] == 3
+    old = read(first / "contact.json")["relay"]
+    assert len(old["motion"]) == 2
+    assert contact(take, plan, tmp_path / "identical", reuse=first, **kw)["reused_chunks"] == 3
+    assert hashes(first) == hashes(tmp_path / "identical")
+    j = TARGET.index("Hand.L")
+    mat[4, j, 1, 3] += 0.012
+    points[4, j, 1] += 0.012
+    np.savez(source, names=TARGET, points=points, mat=mat)
+    after = tmp_path / "after"
+    edited = contact(take, plan, after, reuse=first, **kw)
+    assert edited["computed_chunks"] == 2 and edited["reused_chunks"] == 1
+    fresh = read(after / "contact.json")["relay"]
+    assert [
+        i
+        for i, (a, b) in enumerate(zip(old["motion_frame_sha256"], fresh["motion_frame_sha256"], strict=True))
+        if a != b
+    ] == [4]
+    contact(take, plan, tmp_path / "reference", jobs=2, **kw)
+    assert hashes(after) == hashes(tmp_path / "reference")
+    with np.load(first / "integration.npz") as before, np.load(after / "integration.npz") as new:
+        assert not np.array_equal(before["matrices"][:, -2:], new["matrices"][:, -2:])
+        assert np.array_equal(before["matrices"][:, -4:-2], new["matrices"][:, -4:-2])
+
+
+@pytest.mark.parametrize("rigid", [False, True])
+def test_actor_reader_and_cli_exclusive_inputs(tmp_path, rigid):
+    from daedalus.physics.motion import ACTOR
+
+    sk, take, plan = numeric_rig(tmp_path)
+    if rigid:
+        rig = read(take / "skeleton.json")
+        rig.pop("sway")
+        write(take / "skeleton.json", rig)
+        (take / "recast.json").unlink()
+        (take / "manifest.json").unlink()
+        write(take / "manifest.json", dict(schema_version=MANIFEST, files=hashes(take), accepted=False))
+    rest = np.array([sk.rest[sk.index(n)] for n in ACTOR])
+    source = tmp_path / "motion.npz"
+    np.savez(
+        source,
+        names=ACTOR,
+        points=np.tile(rest, (4, 1, 1)),
+        rest=rest,
+        parent=[-1] + [0] * (len(ACTOR) - 1),
+        rotations=np.tile(np.eye(3), (4, len(ACTOR), 1, 1)),
+        fps=[24, 1],
+    )
+    target = tmp_path / "out"
+    argv = ["contact", str(take), str(plan), str(target), "--motion", str(source)]
+    assert cli.main([*argv, "--poses", str(source)]) != 0
+    assert cli.main(argv) == 0
+    assert len(read(target / "contact.json")["relay"]["motion_frame_sha256"]) == 4
+    assert (target / "integration.npz").exists() is not rigid

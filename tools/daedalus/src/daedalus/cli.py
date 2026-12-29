@@ -25,6 +25,11 @@ def parser():
     command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
     contact = command("contact", "take plan target", "ボーンに追従する距離場で揺れ鎖と衣装の接触を補正する")
     contact.add_argument("--poses", type=Path, help="補正前の骨行列（既定は TAKE/poses.npz）")
+    contact.add_argument("--motion", type=Path, help="姿勢の代わりに使う motion.npz または target.npz")
+    contact.add_argument(
+        "--motion-fps", type=int, nargs=2, metavar=("NUM", "DEN"), help="入力動作の毎秒コマ数の分子と分母"
+    )
+    contact.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="変更のない鎖と時間窓を検証して引き継ぐ")
     contact.add_argument("--cache", type=Path, help="ボーンごとの距離場を再利用するディレクトリ")
     contact.add_argument("--jobs", type=int, default=1, help="独立した物理群を処理する並列数（既定 1）")
     pre = command("preflight", "take out", "描画前に衝突・虹彩・接地・中割りのリスクを調べる")

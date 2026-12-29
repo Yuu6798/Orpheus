@@ -232,7 +232,7 @@ class Inputs:
             return None
         return read(self.record(key, path))
 
-    def track(self, poses, fps):
+    def track(self, poses, fps, *, use_default=True):
         sk = object_field(read(self.member("skeleton", "skeleton.json")), "skeleton")
         spec = {}
         if "source/spec.json" in self.files:
@@ -244,7 +244,7 @@ class Inputs:
                 raise ValueError("invalid numerical rig")
         if poses is not None and Path(poses).resolve() != self.folder / "poses.npz":
             path = self.record("poses", poses)
-        elif poses is not None or "poses.npz" in self.files:
+        elif poses is not None or (use_default and "poses.npz" in self.files):
             path = self.member("poses", "poses.npz")
         else:
             path = self.record("poses", None)

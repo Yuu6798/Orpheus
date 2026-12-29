@@ -1240,15 +1240,16 @@
       "ids": ["daedalus.contact"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-29",
-      "review_basis": "合成の剛体と衣装で、距離場の再利用、複数群の並列実行、変形後の三角形との距離を確認した。",
+      "review_basis": "合成の剛体と衣装で、距離場の再利用、複数群の並列実行、変形後の三角形との距離を確認した。動作の局所修正後に差分計算と全計算も照合した。",
       "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
       "reason": "受け側の剛体近似とサンプリングに誤差がある。変形後の見た目は人が確認する。",
       "scope": "有限な受け側をボーンに固定し、相互作用しない衣装の頂点と鎖を押し出す。",
       "evidence": [
         {"path": "docs/daedalus.md", "section": "## ボーンごとの距離場で接触を補正する", "summary": "接触計画の条件と実表面での検査方法。"},
-        {"path": "tools/daedalus/tests/test_body_distance.py", "section": "def test_contact_determinism_and_independent_surface_check", "summary": "合成の剛体と衣装で直列と並列の全ファイルを照合し、別の方法で貫入を測る。"}
+        {"path": "tools/daedalus/tests/test_body_distance.py", "section": "def test_contact_determinism_and_independent_surface_check", "summary": "合成の剛体と衣装で直列と並列の全ファイルを照合し、別の方法で貫入を測る。"},
+        {"path": "tools/daedalus/tests/test_body_distance.py", "section": "def test_target_relay_selects_connected_components_without_shared_mutable_state", "summary": "片手の修正が依存する群にだけ伝わり、再実行が全計算と一致することを確認する。"}
       ],
-      "limitations": ["開口部を持つ立体の内外は二方向以上で面に挟まれるかで近似する。互いに依存する鎖、布同士の衝突は対象外。変形の連続性と見た目は保証しない。"],
+      "limitations": ["開口部を持つ立体の内外は二方向以上で面に挟まれるかで近似する。結合した鎖は同一群として再積分する。布同士の衝突は対象外。時間窓の境界での連続性と見た目は保証しない。"],
       "promotion_criteria": ["異なる衣装と動作で高密度の実表面距離と計算時間を記録し、変形品質を確認する。"]
     },
     {
