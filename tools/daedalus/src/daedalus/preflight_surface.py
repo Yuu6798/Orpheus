@@ -28,7 +28,30 @@ def samples(vertices, faces, step_mm):
             yield np.einsum("ij,bjk->bik", weights, subset[start : start + batch]).reshape(-1, 3)
 
 
-def surface_contacts(track, plan, step_mm):
+def _measure(track, group, targets, step_mm, sampler):
+    local_faces = np.searchsorted(group.ids, group.faces)
+    peaks = {name: np.zeros(track.frames) for name in targets}
+    count = 0
+    for f in range(track.frames):
+        posed = {k: track.vertices(f, ids)[faces] for k, (ids, faces) in targets.items()}
+        for points in sampler(track.vertices(f, group.ids), local_faces, step_mm):
+            count += len(points)
+            for name, body in posed.items():
+                value = inside_mm(points, body)
+                peaks[name][f] = max(peaks[name][f], value.max(initial=0))
+    return peaks, count
+
+
+def surface_contacts(track, plan, step_mm, backend="numpy"):
+    if backend not in ("numpy", "numba"):
+        raise ValueError("expected surface backend numpy or numba")
+    measure = _measure
+    if backend == "numba":
+        try:
+            from . import preflight_kernel
+        except ImportError as exc:
+            raise ValueError("surface backend numba requires the fast extra") from exc
+        measure = preflight_kernel.measure
     step_mm = number(step_mm, "sample_mm")
     key = "surface_contacts"
     if not all(k in track.mesh for k in ("part", "part_names", "faces")):
@@ -37,20 +60,11 @@ def surface_contacts(track, plan, step_mm):
     pairs = []
     problems = []
     for group in groups:
-        local_faces = np.searchsorted(group.ids, group.faces)
         targets = {}
         for name in group.receivers:
             ids, inverse = np.unique(receivers[name][1], return_inverse=True)
             targets[name] = ids, inverse.reshape(-1, 3)
-        peaks = {name: np.zeros(track.frames) for name in targets}
-        count = 0
-        for f in range(track.frames):
-            posed = {k: track.vertices(f, ids)[faces] for k, (ids, faces) in targets.items()}
-            for points in samples(track.vertices(f, group.ids), local_faces, step_mm):
-                count += len(points)
-                for name, body in posed.items():
-                    value = inside_mm(points, body)
-                    peaks[name][f] = max(peaks[name][f], value.max(initial=0))
+        peaks, count = measure(track, group, targets, step_mm, samples)
         for name, depths in peaks.items():
             maximum = float(depths.max())
             failed = np.flatnonzero(depths > 5.0 + 1e-9).tolist()
@@ -70,7 +84,14 @@ def surface_contacts(track, plan, step_mm):
         key,
         "fail" if problems else "pass",
         f"{len(pairs)} surface pairs, maximum {worst:.6g} mm",
-        dict(pairs=pairs, max_mm=worst, limit_mm=5.0, sample_mm=step_mm, method="posed_triangle_samples"),
+        dict(
+            pairs=pairs,
+            max_mm=worst,
+            limit_mm=5.0,
+            sample_mm=step_mm,
+            method="posed_triangle_samples",
+            backend=backend,
+        ),
         problems,
     )
 

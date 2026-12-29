@@ -133,6 +133,13 @@ uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --clo
 点が有限な面に囲まれるかを調べて最近接三角形までの距離を測る。5 mm 超の貫入は失敗とする。
 既定では頂点と面中心を調べ、`--sample-mm` で三角形の最長辺に応じて標本を追加できる。
 標本の間は未検査で、密にすると所要時間が増える。
+
+既定の `--surface-backend numpy` は追加依存を使わない。大きなメッシュでは
+`uv sync --locked --project tools/daedalus --extra fast` の後に
+`--surface-backend numba` を指定できる。三方向への面の投影を格子で索引化し、
+同じ標本の内外と最近接面を単一スレッドで調べる。初回はコンパイルの時間がかかる。
+指定した高速版がない場合は中止する。使用した方式は `surface_contacts.metrics.backend` に記録する。
+
 このモードでは無支持が 1 コマでもある場合と、死に時間も失敗とする。
 関節の局所角速度（`--max-deg-s`、既定 2160 度/秒）と、関節位置の速度の二乗平均の半分
 （`--max-energy`、既定 50 J/kg）を調べる。各関節を等質量とした指標なので筋力や実際の体重は推定しない。
