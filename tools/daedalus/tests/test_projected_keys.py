@@ -161,6 +161,50 @@ def test_camera_schedule_is_checked_at_the_preflight_boundary(tmp_path, monkeypa
         preflight(take, tmp_path / "stale", camera=path, keys=filename)
 
 
+@pytest.mark.parametrize("change", ["skeleton", "tail", "add", "remove"])
+def test_rebuilt_take_must_match_the_landmarks_used_to_seal_the_plan(tmp_path, change):
+    from daedalus.preflight import preflight
+
+    take, plan, _ = case(tmp_path)
+    camera = tmp_path / "cameras.json"
+    tail = [0.3, 0.15, 0.0]
+    rig = dict(
+        schema_version="daedalus-recast-rig/0.1",
+        accepted=False,
+        bones=[dict(name="Hand.L", head=[0.3, 0.1, 0], tail=tail)],
+    )
+    landmark = take / "recast.json"
+    manifest = take / "manifest.json"
+
+    def reseal_take():
+        files = hashes(take)
+        files.pop("manifest.json")
+        write(manifest, dict(schema_version=MANIFEST, accepted=False, files=files))
+
+    if change in ("remove", "tail"):
+        write(landmark, rig)
+        reseal_take()
+    inbetween(take, plan, tmp_path / "curve")
+    keys = tmp_path / "curve/keys.json"
+    preflight(take, tmp_path / "valid", camera=camera, keys=keys)
+    if change == "skeleton":
+        sk = read(take / "skeleton.json")
+        sk["rest"][2][0] += 0.1
+        write(take / "skeleton.json", sk)
+    elif change == "remove":
+        landmark.unlink()
+    else:
+        tail[0] += 0.1
+        write(landmark, rig)
+    reseal_take()
+    key = "skeleton" if change == "skeleton" else "rig"
+    with pytest.raises(ValueError, match=f"stale key plan: {key}"):
+        preflight(take, tmp_path / "invalid", camera=camera, keys=keys)
+    assert not (tmp_path / "invalid").exists()
+    inbetween(take, plan, tmp_path / "new")
+    preflight(take, tmp_path / "updated", camera=camera, keys=tmp_path / "new/keys.json")
+
+
 def test_adjacent_protects_head_and_takes_the_named_curve_limits(tmp_path):
     take, plan, poses = case(tmp_path, n=7)
     poses[:, 2, 0, 3] = [0, 0.04, 0.12, 0.08, 0.12, 0.08, 0]

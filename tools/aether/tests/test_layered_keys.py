@@ -104,6 +104,32 @@ def test_key_plan_rejects_stale_poses_before_any_drawing(character, tmp_path, mo
     assert not (tmp_path / "stale").exists()
 
 
+@pytest.mark.parametrize("change", ["skeleton", "tail", "add", "remove"])
+def test_render_checks_projected_landmarks_even_with_the_same_poses(character, tmp_path, change, monkeypatch):
+    _spec(character)
+    path = tmp_path / "curve/keys.json"
+    plan = contract.read(path)
+    skeleton = tmp_path / "take/skeleton.json"
+    rig = tmp_path / "take/recast.json"
+    contract.write(skeleton, dict(rest=[[0, 0, 0]]))
+    plan["sha256"]["skeleton"] = contract.digest(skeleton)
+    if change in ("tail", "remove"):
+        contract.write(rig, dict(bones=[dict(tail=[0, 1, 0])]))
+        plan["sha256"]["rig"] = contract.digest(rig)
+    contract.write(path, plan)
+    assert _render(character, tmp_path / "valid") == 0
+    assert contract.verify(tmp_path / "valid", character)["technical_pass"]
+    if change == "skeleton":
+        contract.write(skeleton, dict(rest=[[0.1, 0, 0]]))
+    elif change == "remove":
+        rig.unlink()
+    else:
+        contract.write(rig, dict(bones=[dict(tail=[0.1, 1, 0])]))
+    monkeypatch.setattr(keypasses, "draw_layers", lambda *args: pytest.fail("drew a stale frame"))
+    assert _render(character, tmp_path / "stale") != 0
+    assert not (tmp_path / "stale").exists()
+
+
 def test_disjoint_partition():
     static = dict(part_names=np.array(["a", "b", "c"]), part=np.array([2, 1, 0, 2]))
     assert keypasses.membership(dict(back=["a"], front=["b"]), static).tolist() == [1, 2, 0, 1]
