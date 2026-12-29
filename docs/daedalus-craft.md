@@ -310,6 +310,59 @@ sway = ctx.sway(frame, rate=240, lookahead=dict(limit_mm=0.5, lead_s=1.0, warmup
 
 髪や布の設定を 0.2 秒かけて移し、後続区間の助走も含めて再計算します。体や足のキーは変えません。改善しないときや、窓の外でしきい値を超える問題を増やすときは元の設定を使います。出力の `lookahead_audit.json` に、最大深さの前後（mm）、各山のコマ番号（1 始まり）と設定、残った山（`remaining`）を記録します。鎖の間の面や顔の隠れは絵でも確認してください。指定を省くと従来どおり通しで解き、先読みの記録は作りません。
 
+#### 衣装と瞳を別々に調べてから鎖を補正する
+
+動きの計算が済んだ主動作で、鎖の間から膝が出る、前髪が瞳を覆う、といった問題を扱います。`assemble(ctx)` で `ctx.sway(..., laps=1)` に鎖を登録した後に、次の例を足します。棒と接触する設定がある服を想定しています。部品名と鎖の名前、回転軸、向き、上限はモデルとカットに合わせます。
+
+```python
+from daedalus.recast.adjust import Check, Excursions, MotionBudget, Tilt
+from daedalus.recast.links import LinkSpacing
+from daedalus.recast.probes import Contacts, SurfacePair
+
+def evaluate(sk, sway, mesh, fps):
+    hem = SurfacePair(mesh, ("hem", "lining"), ("leg_L", "leg_R"))
+    contacts = Contacts(sk, sway, fps)
+    seams = LinkSpacing(sway, ("centre", "side"), individual=True)
+    def intrusion(poses):
+        depths = [hem.depths(pose) for pose in poses]
+        return {
+            "hem_mm": [d.max() for d in depths],
+            "hem_points": [(d > 0.5).sum() for d in depths],
+        }
+
+    checks = [
+        Check({name: 0.5 for name in contacts.names}, contacts),
+        Check(seams.limits, seams),
+        Check({"hem_mm": 0.5, "hem_points": 0}, intrusion),
+    ]
+    moves = tuple(
+        Tilt({"centre": 1.0, "side": 0.5}, (1, 0, 0), deg, link_passes=12)
+        for deg in (2, 4, 6)
+    )
+    return checks, [Excursions("hem_mm", 5, moves)]
+
+ctx.sway_clearance(evaluate, budget=MotionBudget(offset_mm=100, speed_m_s=1.5, accel_m_s2=40))
+```
+
+- `Contacts` は棒と凹凸面の当たりを mm で読み直します。第 4 引数の関数で、種別（`bar` または `relief`）、鎖名、当たる骨名から集計先の名前の組を返すと、袖と腕、髪と胴などを別々に追えます。空の組を返すとその点を除きます。
+- `LinkSpacing` は `sway.sheet` で結んだ鎖に使います。片側だけが選ばれたつなぎ目も含め、上限からの開き（mm）と許容値を超える本数を測ります。`individual=True` で 1 本ごとにも比較します。`prefix` を変えれば複数の布を区別でき、床の高さを `floor`（m）で渡せば先端の沈み込みも測ります。つなぎ目がない束にはこの検査を省きます。
+- `SurfacePair` は服の頂点と三角形の重心（`centroids=False` で頂点のみ）を使います。外向きに張った相手の面で、直交 3 軸のうち 2 軸以上の両側から囲まれる点について、一番近い三角形までの距離を測ります。各点で静止形の深さを引き、増加分だけを数えます。開いた面や検査点の間の衝突には見逃しがあります。
+- `Check` の関数は渡されたポーズの順に、コマごとに有限の非負値を 1 個ずつ返します。評価の途中では短い区間だけが渡ります。左右の瞳を測るなら `Check({"left": 0, "right": 0}, eyes, frames=(12, 36))` のように、観測できるコマを 1 始まりで指定できます。左右を足した値だけでは片方の悪化を見落とします。
+- 瞳には `daedalus.recast.samples.covered(iris, face, obstacles, size=(width, height))` を使えます。手前のクリップ面で切った各三角形の頂点を、画素の x、y とカメラからの正の奥行きで渡します。既定では 1 画素を縦横 8 分割し、奥行きの逆数で前後を比べます。顔で隠れず画面内にある瞳の点数と、うち髪や袖などで隠れた点数を返します。前者が 0 なら測れません。透明度、レンズ、残像は別途、最終画で確認します。
+- 左右と遮る部品を固定する場合、`daedalus.recast.probes` の `BoundPart(mesh, ("部品名",))` で瞳・顔・前髪・袖を選びます。`pair = IrisPair(left, right, face, {"bang": bang, "sleeve": sleeve}, project, size=(width, height), follow=True)` は `project` で各頂点を画素座標と正の奥行きに移し、両目の中点に検査の格子を合わせます。`pair.at(pose)` で測れる点数と隠れた点数を取り出せます。`Check(dict.fromkeys(pair.names, 0), pair, frames=(12, 36))` では片目でも観測不能なら停止します。同じ点に髪と袖が重なると、部品別には両方に数え、片目の合計では 1 回だけ数えます。
+
+`Excursions` は初めの測定で上限を超えた連続区間だけを選びます。`Window("hem_mm", 12, 14, 5, moves)` と区間を指定することもできます。指定区間の前後は 5 コマかけて余弦で補正量を 0 に戻します。`Tilt` は鎖の付け根の骨を基準に角度を度で指定します。`Relax(("centre", "side"), 4)` はそのコマの当たりと長さを 4 回解き直し、指定した鎖だけを候補にします。元の計算からの先端のずれと、その一階・二階差分に `budget` をかけます。上限は窓が重なっても累積で守ります。
+
+`Relax` の `strength` は解き直した向きを混ぜる割合です。`Tilt` と `Relax` の `from_level` は動かし始める節の番号です。既定の 0 は根元、3 なら根元の 3 節を元の位置に保ち、4 節目から先を動かします。全ての対象にその節が必要です。
+
+`link_passes` で指定した回数だけ離れた鎖を引き寄せ、根元から長さと曲がりの制限を戻します。指定しなければ 0 回です。`link_recovery` は元から開いていた分を戻す割合です。例えば 0.05 はその 5% の解消を目標にし、新たに開いた分はすべて戻そうとします。回数を増やしても解消できるとは限らないので、必ず結果を測ります。
+
+曲がりに上限を設けた関節があるときは `daedalus.recast.probes` の `bend = BendLimits(sk, sw, fps)` を作り、`Check(bend.limits, bend)` を加えます。静止形での曲がりを足した物理ソルバの上限と、親の節に対する角度を 1 億分の 1 度の分解能で関節別に比べます。もともと制限を超えている場合も、そのコマでさらに折り曲げる候補は通しません。
+
+どの検査でも新たな超過や既存の超過の悪化が 1 コマでもあれば、その候補を使いません。残る候補は対象の最大超過量、超過コマ数、超過量の合計の順に比べ、同点では先のものを残します。最後に全指定コマを測り直します。
+
+補正後の `poses.npz` とともに `clearance.json` に補正前後の測定値、対象コマ、候補を退けた理由を残します。`sway.json` と `lookahead_audit.json` は補正前の物理計算の記録です。最終姿勢の値は `clearance.json` の各検査の `after` で確認します。`observed_clear` は観測した範囲で全項目が上限以内のとき、`all_clear` はさらに全項目が全コマで測れたときだけ真です。どちらも作品の採否は決めません。追加の動作や呼吸のループには適用しません。
+
 #### 空間と同じ風を使う
 
 設計書の `files` に `"air": "wind_field.json"` を加え、造形のコードで `ctx.sway(frame, rate=240, wind_field="air")` と書きます。`lookahead` と併用できます。ファイルの書き方は [Aether の風の例](aether.md#髪や布と同じ風で空間の粒子を動かす) を参照してください。

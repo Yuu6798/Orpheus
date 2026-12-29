@@ -44,6 +44,7 @@ class Assembly:
     pictures: dict = field(default_factory=dict)
     cast: Any = None
     chains: Any = None
+    _clearance: Any = None
     _digests: dict = field(default_factory=dict)
 
     @property
@@ -64,6 +65,18 @@ class Assembly:
             options["wind_field"] = read(self.design.file(key))
         self.chains = Sway(frame, limits, **options)
         return self.chains
+
+    def sway_clearance(self, evaluate, *, budget=None):
+        """Register checks and corrections for the main shot of this recipe.
+
+        evaluate(skeleton, sway, bound_mesh, fps) supplies the checks and
+        windows for recast.adjust.fit. It is never invoked on viewer loops.
+        """
+        if self._clearance is not None or not callable(evaluate):
+            raise ValueError("expected one clearance evaluator")
+        if self.chains is None or self.chains.laps != 1:
+            raise ValueError("sway_clearance requires a non-looping sway declaration")
+        self._clearance = evaluate, budget
 
     def picture(self, name, pixels):
         """Keep a picture painted by the recipe. Materials name it: {"picture": "hair", "group": "hair"}."""
@@ -236,6 +249,16 @@ def construct(design, folder):
     played = dict(source=film.source, fps=film.fps, frames=len(film.base), soles=soles, accepted=False)
     write(folder / "playback.json", played | (dict(marks=film.marks) if film.marks else {}))
     transforms, points, report = film.swing(skeleton, coords, config, assembly.chains)
+    if assembly._clearance is not None:
+        from .recast.adjust import fit
+
+        if not assembly.chains:
+            raise ValueError("sway_clearance needs at least one sway chain")
+        evaluate, budget = assembly._clearance
+        checks, windows = evaluate(skeleton, assembly.chains, mesh, film.fps)
+        transforms, clearance = fit(skeleton, assembly.chains, film.fps, transforms, checks, windows, budget=budget)
+        film.swayed = transforms[:, -len(assembly.chains.bones) :]
+        write(folder / "clearance.json", clearance)
     write(folder / "contact.json", dict(accepted=False, feet=contacts(skeleton, mesh, transforms)))
     if film.drivers:
         write(folder / "swing.json", film.drivers)
