@@ -40,7 +40,8 @@ uv run --no-sync --project tools/aether aether keyflow "$p/flow.json" "$p/filled
 uv run --no-sync --directory "$p/filled" mv dance finish finish.json --out ../movie
 ```
 
-[合成 120 コマの照合結果](evaluations.md#接触補正から動画までの照合) では、動作に `--motion "$p/target.npz" --motion-fps 30 1` を使いました。
+[合成 120 コマの照合結果](evaluations.md#接触補正から動画までの照合) と、
+[背景を分けた後の比較](evaluations.md#背景と動く衣装を分けた場合) では、動作に `--motion "$p/target.npz" --motion-fps 30 1` を使いました。
 
 初回の結果を残し、次の試行は別のフォルダーで行います。動作を直したら、上の順序のまま
 次の 3 コマンドに対応する `--reuse` を追加します。原画計画と検査は毎回新しく作ります。

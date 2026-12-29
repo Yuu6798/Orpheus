@@ -127,22 +127,45 @@ def surface(first, last, anchors, limits, sharp, cutoff, *, focal=(None, None), 
 
 
 @njit(cache=True, fastmath=False)
-def _over(colors, depths, plate, output, depth):
-    # Three-way sorting network. Larger Z16 is nearer. Stable ties keep
-    # the explicit back/body/front order. Use straight, not premultiplied, RGBA.
+def _dissolve(first, last, frame, span, out, depth):
     for y in range(depth.shape[0]):
         for x in range(depth.shape[1]):
-            i, j, k = 0, 1, 2
-            if depths[i][y, x] > depths[j][y, x]:
-                i, j = j, i
-            if depths[j][y, x] > depths[k][y, x]:
-                j, k = k, j
-            if depths[i][y, x] > depths[j][y, x]:
-                i, j = j, i
+            a, b = first[0][y, x], last[0][y, x]
+            za, zb = first[1][y, x], last[1][y, x]
+            wa = (span - frame) * int(a[3]) if za else 0
+            wb = frame * int(b[3]) if zb else 0
+            weight = wa + wb
+            alpha = round(weight / span)
+            out[y, x, 3] = alpha
+            for c in range(3):
+                out[y, x, c] = round((wa * a[c] + wb * b[c]) / weight) if alpha else 0
+            depth[y, x] = round((wa * za + wb * zb) / weight) if alpha else 0
+
+
+def scenery(first, last, span):
+    """Dissolve changing scenery in screen space without borrowing actor motion or ink."""
+    rgba, z = (np.empty_like(a) for a in first)
+    for f in range(1, span):
+        _dissolve(first, last, f, span, rgba, z)
+        yield rgba, z
+
+
+@njit(cache=True, fastmath=False)
+def _over(colors, depths, plate, output, depth):
+    # Stable far-to-near insertion. Equal Z16 keeps scene/back/body/front order.
+    order = np.empty(len(depths), np.int64)
+    for y in range(depth.shape[0]):
+        for x in range(depth.shape[1]):
+            for i in range(len(depths)):
+                j = i
+                while j and depths[order[j - 1]][y, x] > depths[i][y, x]:
+                    order[j] = order[j - 1]
+                    j -= 1
+                order[j] = i
             depth[y, x] = 0
             for c in range(3):
                 value = float(plate[y, x, c])
-                for layer in (i, j, k):
+                for layer in order:
                     z = depths[layer][y, x]
                     rgba = colors[layer][y, x]
                     if z and rgba[3]:

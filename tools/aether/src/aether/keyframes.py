@@ -3,6 +3,7 @@
 import hashlib
 from dataclasses import dataclass
 from functools import partial
+from itertools import repeat
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -14,7 +15,7 @@ from . import contract, workers
 from .contract import digest, number, read, vector, write
 from .keypasses import NAMES, check_plan
 from .laplace.keyflow import Endpoint, between
-from .laplace.outlines import composite, sharpened, surface
+from .laplace.outlines import composite, scenery, sharpened, surface
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class Key:
     layers: tuple["Key", ...] = ()
     plate: Path | None = None
     focal: float | None = None
+    scene: "Key | None" = None
 
 
 @dataclass(frozen=True)
@@ -67,7 +69,10 @@ def _indices(record, arrays, n):
     indices = []
     for i, g in enumerate(groups):
         mask = (labels == i) if labels is not None else np.isin(bones, g["bones"])
-        if g["count"] and not mask.any():
+        if not g["count"]:
+            indices.append(())
+            continue
+        if not mask.any():
             raise ValueError(f"missing anchors for {g['name']}")
         indices.append(tuple(np.flatnonzero(mask).tolist()))
     return tuple(indices)
@@ -94,6 +99,16 @@ def _keys(record, root, times):
             raise ValueError("key layers do not match render")
         layers = tuple(_pair(root, r, frame, required=True) for r in row["layers"])
         hashes = key.sha256 + tuple(sha for part in layers for sha in part.sha256)
+        scene = None
+        if "scene" in row:
+            if row["scene"]["name"] != "scene":
+                raise ValueError("invalid scene pass")
+            scene = _pair(root, row["scene"], frame, required=True)
+            hashes += scene.sha256
+        elif record["key_layers"][0]["count"] and row.get("count", 0) > record.get("character_splats", 0):
+            raise ValueError("render mixed scenery and moving back parts: redraw the keys")
+        if result and (scene is None) != (result[0].scene is None):
+            raise ValueError("inconsistent scene passes")
         plate = None
         if "plate" in row:
             plate = _file(root, row["plate"]["file"])
@@ -102,7 +117,7 @@ def _keys(record, root, times):
                 raise ValueError("key plate hash mismatch")
             hashes += (sha,)
         focal = number(row["focal_px"], "focal_px", positive=True) if "focal_px" in row else None
-        result.append(Key(frame, key.rgb, key.depth, hashes, layers, plate, focal))
+        result.append(Key(frame, key.rgb, key.depth, hashes, layers, plate, focal, scene))
     return result
 
 
@@ -202,14 +217,22 @@ def _layered(left, right, anchors, limits, plate, size, options, shared):
         if left.plate is None or right.plate is None or left.sha256[-1] != right.sha256[-1]:
             raise ValueError("the backdrop must be static between keys")
         plate = _png(left.plate, "RGB", size, left)
+
+    def background(begin, end):
+        first = _load(begin, size, "RGBA")
+        if begin.sha256 == end.sha256:
+            # Match the writable layout of the actor buffers in the compiled compositor.
+            return repeat(tuple(image.copy() for image in first), len(anchors) - 2)
+        return scenery(first, _load(end, size, "RGBA"), len(anchors) - 1)
+
     streams = []
+    if left.scene is not None:
+        streams.append(background(left.scene, right.scene))
     for begin, end, indices, endpoints in zip(left.layers, right.layers, options.indices, shared, strict=True):
-        if indices:
-            points = np.ascontiguousarray(anchors[:, indices])
-        else:
-            # No actor splats in this pass. A stationary background needs
-            # a zero displacement even if the whole skeleton moves.
-            points = np.ones((len(anchors), 1, 3))
+        if not indices:
+            streams.append(background(begin, end))
+            continue
+        points = np.ascontiguousarray(anchors[:, indices])
         streams.append(
             surface(
                 _load(begin, size, "RGBA"),
@@ -380,6 +403,8 @@ def interpolate(spec, target, *, jobs=1, reuse=None):
             if group:
                 pending.append(group)
         bytes_per_pixel = (400 if options.sharp else 224) * (3 if options.indices else 1)
+        if keys[0].scene is not None:
+            bytes_per_pixel += 24  # two RGBA/Z16 inputs, output and decoding scratch
         count = workers.worker_count(jobs, len(pending), 384 * 1024**2 + bytes_per_pixel * size[0] * size[1])
         work = partial(
             _batch, folder=folder, start=times[0], size=size, limits=limits, plate=plate, options=options
