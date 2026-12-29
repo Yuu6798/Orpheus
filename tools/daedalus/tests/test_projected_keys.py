@@ -127,3 +127,33 @@ def test_invalid_projection_fails_without_publishing(tmp_path, change):
     with pytest.raises(ValueError):
         inbetween(take, plan, tmp_path / "out", **args)
     assert not (tmp_path / "out").exists()
+
+
+def test_camera_schedule_is_checked_at_the_preflight_boundary(tmp_path, monkeypatch):
+    from daedalus.preflight import preflight
+
+    take, plan, _ = case(tmp_path)
+    path = tmp_path / "cameras.json"
+    config = read(path)
+    config["frames"][4]["principal_px"] = [180, 70]
+    write(path, config)
+    monkeypatch.setattr(Image, "open", lambda *a, **kw: pytest.fail("opened artwork"))
+    inbetween(take, plan, tmp_path / "scheduled")
+    filename = tmp_path / "scheduled/keys.json"
+    sealed = read(filename)
+    report = preflight(take, tmp_path / "checked", camera=path, keys=filename, strict_keys=True)
+    risk = next(r for r in report["checks"] if r["check"] == "interpolation_risk")
+    assert risk["status"] == "pass"
+    assert risk["metrics"]["planned_keys"] == [t - 1 for t in sealed["keys"]]
+    assert {3, 4, 5}.issubset(report["key_plan"]["recommended_direct_frames"])
+    assert report["inputs"]["keys"]["sha256"] == digest(filename)
+    assert report["inputs"]["anchors"]["sha256"] == sealed["sha256"]["anchors"]
+    assert not report["key_plan"]["unkeyed_risk_frames"]
+    assert not report["images_opened"] and not report["accepted"]
+    write(path, dict(config, frames=config["frames"][:-1]))
+    with pytest.raises(ValueError, match="every pose"):
+        preflight(take, tmp_path / "partial", camera=path, keys=filename)
+    config["frames"][1]["focal_px"] = 155
+    write(path, config)
+    with pytest.raises(ValueError, match="stale key plan: camera"):
+        preflight(take, tmp_path / "stale", camera=path, keys=filename)

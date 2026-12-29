@@ -32,6 +32,8 @@ def _arrays(rows, key, shape):
 
 
 class Cameras:
+    perspective = True
+
     def __init__(self, config, track):
         if config.get("schema_version") != "model3d-cameras/0.1" or config.get("unit", "m") != "m":
             raise ValueError("expected model3d-cameras/0.1 in metres")
@@ -78,6 +80,22 @@ class Cameras:
         if (self.focal <= 0).any():
             raise ValueError("expected positive focal length")
         self.principal = _arrays(rows, "principal_px", (2,))
+
+    @property
+    def scale(self):
+        return self.focal[:, None]
+
+    def project_frame(self, points, frame):
+        # Iris verification needs the camera of this beat, not a projection
+        # of the same posed face against every camera on the timeline.
+        view = np.einsum("ni,ij->nj", points - self.origin[frame], self.basis[frame])
+        if (view[:, 2] <= 0).any():
+            return None
+        view[:, :2] *= self.focal[frame] / view[:, 2:]
+        view[:, :2] += self.principal[frame]
+        if not np.isfinite(view).all():
+            raise ValueError("non-finite projection")
+        return view
 
     def project(self, points):
         relative = points[self.span] - self.origin[:, None, :]
@@ -214,6 +232,36 @@ def schedule(track, camera, anchors, limits, mandatory):
     events = _risks(track, camera, keys)
     keys.update(e["frame"] for e in events)
     return sorted(camera.start + k for k in keys), sorted({camera.start + e["frame"] for e in events})
+
+
+def sealed_frames(inputs, filename, plan, camera):
+    """Authenticate the handoff, then map camera T to zero-based audit frames."""
+    if not isinstance(camera, Cameras):
+        raise ValueError("a sealed plan requires its camera track")
+    if (
+        plan.get("accepted") is not False
+        or type(plan.get("images_opened")) is not int
+        or plan["images_opened"] != 0
+        or plan.get("resolution") != camera.size
+        or plan.get("fps") != camera.fps
+    ):
+        raise ValueError("invalid sealed plan")
+    keys = plan["keys"]
+    if (
+        not isinstance(keys, list)
+        or len(keys) < 2
+        or any(type(i) is not int for i in keys)
+        or sorted(set(keys)) != keys
+        or keys[0] != 1
+        or keys[-1] != len(camera.focal)
+    ):
+        raise ValueError("invalid sealed camera times")
+    path = _file(Path(filename).resolve(strict=True).parent, plan["anchors"])
+    inputs.record("anchors", path)
+    for field in ("camera", "model", "poses", "anchors"):
+        if not inputs.records.get(field) or plan["sha256"].get(field) != inputs.records[field]["sha256"]:
+            raise ValueError(f"stale key plan: {field}")
+    return [t - 1 for t in keys]
 
 
 def projected(take, filename, plan, target):

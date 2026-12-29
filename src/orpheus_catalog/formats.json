@@ -14,7 +14,9 @@
    "writers": [
     "tools/daedalus/src/daedalus/inbetween/projection.py"
    ],
-   "readers": []
+   "readers": [
+    "tools/daedalus/src/daedalus/preflight.py"
+   ]
   },
   {
    "name": "aether-manifest",
@@ -2118,6 +2120,7 @@
    "readers": [
     "src/mv_pipeline/dance/passes_scene.py",
     "tools/daedalus/src/daedalus/inbetween/projection.py",
+    "tools/daedalus/src/daedalus/preflight.py",
     "tools/model3d/src/model3d/ops/check_ops.py",
     "tools/model3d/src/model3d/ops/event_ops.py",
     "tools/model3d/src/model3d/ops/hand_turn_ops.py",

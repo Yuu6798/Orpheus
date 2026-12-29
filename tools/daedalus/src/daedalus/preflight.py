@@ -106,10 +106,22 @@ def preflight(
     if surface_plan is None and (sample_mm != 0 or max_deg_s != 2160 or max_energy != 50):
         raise ValueError("surface limits require --surface-plan")
     view = inputs.optional("camera", camera)
-    lens = Camera(view, track.coords) if camera is not None else None
+    if isinstance(view, dict) and view.get("schema_version") == "model3d-cameras/0.1":
+        from .inbetween.projection import Cameras
+
+        lens = Cameras(view, track)
+        if lens.start != 1 or len(lens.focal) != track.frames:
+            raise ValueError("preflight needs one camera for every pose, starting at T=1")
+    else:
+        lens = Camera(view, track.coords) if camera is not None else None
     hits, accents = _beats(inputs.optional("beats", beats), track)
     scheduled = inputs.optional("keys", keys)
-    direct = _keys(scheduled, track.frames) if keys is not None else None
+    if isinstance(scheduled, dict) and scheduled.get("schema_version") == "aether-key-plan/0.1":
+        from .inbetween.projection import sealed_frames
+
+        direct = sealed_frames(inputs, keys, scheduled, lens)
+    else:
+        direct = _keys(scheduled, track.frames) if keys is not None else None
     risk, plan = interpolation_risk(track, lens, direct, strict_keys)
     if surface_plan is None:
         checks = [collision_bars(track, limit, fail)]

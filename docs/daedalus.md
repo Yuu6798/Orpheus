@@ -307,7 +307,16 @@ uv run --no-sync --project tools/daedalus daedalus inbetween take project.json c
   SHA-256 を残す。`curve/anchors.npz` の `anchors` は各コマの各点の画面 x・y（px）と
   正の奥行き（m）。`bones` は各点の骨番号で、関節のほか、数値リグの鎖の先端や
   頭・胴の回転を追う補助点を含む。補間には途中の全コマの軌跡を渡す。
-  描画側の使い方は [部位の重なりと線の太さを保つ](aether.md#部位の重なりと線の太さを保つ) にある。
+  全姿勢に対応するカメラを使う場合、描画前検査にも同じカメラとこのキー計画を渡せる。
+  カメラ・モデル・姿勢・投影点の照合値を確認した上で、先頭を 0 とする検査番号に変換する。
+  従来の番号一覧は引き続き 0 始まり。
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus preflight take checks --poses simulation/poses.npz --camera cameras.json --keys curve/keys.json --strict-keys
+uv run mv gate preflight checks/preflight.json --poses simulation/poses.npz --keys curve/keys.json
+```
+
+描画側の使い方は [部位の重なりと線の太さを保つ](aether.md#部位の重なりと線の太さを保つ) にある。
 
 ## 多方向の設定画で演技する
 

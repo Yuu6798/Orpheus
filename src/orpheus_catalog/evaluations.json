@@ -11021,6 +11021,81 @@
         "実制作における速度、別のOSでの一致、4ワーカー以上の効率"
       ],
       "source": "docs/evaluations.md の「描画の四コマ分割と検証付き再利用」"
+    },
+    {
+      "id": "eval.daedalus.projected.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "描画前に決めた原画を使い、部位ごとの中割りと局所編集後の再利用を組み合わせたときの誤差と一致数はどうなるか。",
+      "targets": [
+        "daedalus.inbetween",
+        "daedalus.contact",
+        "aether.render",
+        "aether.keyflow"
+      ],
+      "design": "合成人形の60コマで描画前に選んだ15枚を共通の原画にした。192×224、30 fps、98個の投影点。全コマ直接描画と、単層、3層、3層と輪郭補正の3条件を比較した。別に120コマの合成動作の上腕を1コマだけ変更し、再利用実行と全再計算を照合した。",
+      "results": [
+        {
+          "metric": "keys",
+          "label": "選択された原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 15
+        },
+        {
+          "metric": "one_surface",
+          "label": "単層での平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.908901
+        },
+        {
+          "metric": "layers",
+          "label": "3層での平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.676037
+        },
+        {
+          "metric": "layers_with_outlines",
+          "label": "輪郭補正を加えた平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.625349
+        },
+        {
+          "metric": "layers_intermediates",
+          "label": "輪郭補正を加えた中間コマだけの平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.833798
+        },
+        {
+          "metric": "matching_render",
+          "label": "原画出力で一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 133
+        },
+        {
+          "metric": "matching_flow",
+          "label": "中割り出力で一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 124
+        }
+      ],
+      "headline": "合成60コマ中15枚を描画。単層の平均誤差面積率0.91%に対し3層と輪郭補正で0.63%。別の合成120コマでは、部分修正後の再利用と全計算の出力が一致した。",
+      "limitations": [
+        "一つの合成歩行を使った調整と測定。照明や衣装が異なるカットには一般化できない。3層では深度比較の許容幅も変わる。",
+        "120コマは差分処理の一致試験。時刻66を編集した試料では袖と胴の変形面の検査が不合格。最大貫通は91.03 mm。",
+        "出力ごとに同一環境内で照合した。未描画の面の復元や、映像を採用できるかは判定しない。"
+      ],
+      "not_measured": [
+        "実制作の画質、原画数、総時間の短縮率、異なる機械での一致"
+      ],
+      "source": "docs/evaluations.md の「描画前の原画計画と部分編集後の再計算」"
     }
   ]
 }
