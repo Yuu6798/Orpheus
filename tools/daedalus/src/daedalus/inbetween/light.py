@@ -118,18 +118,19 @@ class Shadow:
         side = unit(np.cross([0.0, 1.0, 0.0] if abs(towards[1]) < 0.99 else [0.0, 0.0, 1.0], towards))
         self.axes = np.stack((side, np.cross(towards, side), towards))
         spot = places @ self.axes.T
-        self.low = spot[:, :2].min(0)
-        reach = spot[:, :2].max(0) - self.low
+        self.low = np.array([column.min() for column in spot[:, :2].T])
+        reach = np.array([column.max() for column in spot[:, :2].T]) - self.low
         self.texel = max(texel, reach.max() / 4000)
         self.size = np.ceil(reach / self.texel).astype(int) + 1
         self.top = np.full(self.size.prod(), -np.inf, np.float32)
         flat = (spot[:, :2] - self.low) / self.texel
         if faces is None:
             x, y = flat.astype(int).T
-            np.maximum.at(self.top, y * self.size[0] + x, spot[:, 2])
+            rise = spot[:, 2].astype(np.float32)  # the type of the grid: with another one, `at` is far slower
+            np.maximum.at(self.top, y * self.size[0] + x, rise)
         else:
             for at, face, shares in fragments(flat, faces, *self.size.tolist()):
-                rise = (spot[faces[face], 2] * shares).sum(1)
+                rise = (spot[faces[face], 2] * shares).sum(1).astype(np.float32)
                 np.maximum.at(self.top, at, rise if whole is None else np.where(whole(face, shares), rise, -np.inf))
 
     def open(self, places, normal):
@@ -241,7 +242,7 @@ def settle(seen, lit, rounds, tables=1, prior=None):
         shade = grid @ table
         paint = whose.T @ (seen.weight[:, None] * (seen.tone - shade)) / mass[:, None]
         light = seen.tone - paint[place]
-        miss = abs(light - shade).max(1)
+        miss = np.maximum.reduce(abs(light - shade).T)
         if step == rounds:
             break
         weight = seen.weight / (1 + (miss / 0.25) ** 2)
