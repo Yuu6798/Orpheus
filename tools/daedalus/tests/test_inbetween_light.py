@@ -147,7 +147,7 @@ def test_a_bone_carries_the_light_when_the_camera_is_baked_into_the_take(tmp_pat
     bone = skeleton["names"].index("lamp")
     fixed, carried = (Light(mesh, paint, camera, views, matrices, None, b) for b in (None, bone))
     assert aside(carried.turn, carried.height) < 12
-    assert carried.after < carried.before < fixed.after < fixed.before
+    assert 1.3 * carried.after < fixed.after < fixed.before == carried.before
     told = Light(mesh, paint, camera, views, matrices, (carried.turn, carried.height), bone)
     assert told.after == carried.after
     with pytest.raises(ValueError, match="two drawings"):

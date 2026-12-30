@@ -253,43 +253,59 @@ def settle(seen, lit, rounds, tables=1, prior=None):
 
 
 def find(seen, bodies, finest):
-    """The direction whose shades and shadows leave the drawings least apart. bodies: places over the figure."""
-    known = {}
+    """The direction whose shades and shadows leave the drawings least apart. bodies: places over the figure.
+
+    With fewer rounds, or with one table for all materials, a light on the other side of the figure can win.
+    """
+    known, tables = {}, int(seen.kind.max()) + 1
     cuts = {k: np.flatnonzero(seen.drawing == k) for k in bodies}
     texel = {k: max(np.ptp(body, axis=0).max() / 220, finest) for k, body in bodies.items()}
 
-    def apart(turn, height):
-        turn = (turn + 180) % 360 - 180
-        key = round(turn, 1), round(height, 1)
-        if key not in known:
+    def at(turn, height):
+        return round((turn + 180) % 360 - 180, 1), round(float(np.clip(height, -88, 88)), 1)
+
+    def apart(light):
+        if light not in known:
             lit = np.empty(len(seen.place))
             for k, body in bodies.items():
-                shadow = Shadow(way(*key), body, texel[k])
+                shadow = Shadow(way(*light), body, texel[k])
                 lit[cuts[k]] = shadow.open(seen.where[cuts[k]], seen.normal[cuts[k]])
-            known[key] = settle(seen, lit, 15)[1]  # with fewer rounds, the other side of the figure can win
-        return known[key]
+            known[light] = settle(seen, lit, 15, tables)[1]
+        return known[light]
+
+    def climb(light, steps):
+        for step in steps:
+            better = None
+            while better != light:
+                light = better or light
+                turn, height = light
+                wide = step / max(np.cos(np.deg2rad(height)), 0.3)
+                around = (
+                    at(turn + wide, height),
+                    at(turn - wide, height),
+                    at(turn, height + step),
+                    at(turn, height - step),
+                )
+                better = min((light, *around), key=apart)
+        return light
 
     around, few = range(-150, 151, 50), (-120, 0, 120)
-    for height, turns in ((10, around), (40, around), (70, few), (-20, around), (-50, few)):
-        for turn in turns:
-            apart(turn, height)
-    best = min(known, key=lambda k: known[k])
-    for step in (20, 10, 5, 2.5):
-        while True:
-            turn, height = best
-            wide = step / max(np.cos(np.deg2rad(height)), 0.3)
-            for a, h in (
-                (turn + wide, height),
-                (turn - wide, height),
-                (turn, height + step),
-                (turn, height - step),
-            ):
-                apart(a, float(np.clip(h, -88, 88)))
-            nearest = min(known, key=lambda k: known[k])
-            if nearest == best:
-                break
-            best = nearest
-    return best
+    rows = (10, around), (40, around), (70, few), (-20, around), (-50, few)
+    first = sorted((at(turn, height) for height, turns in rows for turn in turns), key=apart)
+    best = climb(min((climb(light, (20, 10)) for light in first[:3]), key=apart), (5, 2.5))
+    # The scores are rough. The bottom of a bowl through all of them within 10 degrees is closer than the lowest.
+    narrow = np.cos(np.deg2rad(best[1]))
+    near = [((turn - best[0] + 180) % 360 - 180, height - best[1], known[turn, height]) for turn, height in known]
+    u, v, score = np.array(near).T * [[narrow], [1], [1]]
+    weight = np.sqrt(np.clip(1 - (u**2 + v**2) / 100, 0, 1))
+    bowl = np.column_stack((np.ones(len(u)), u, v, u**2, u * v, v**2))
+    _, *slope, uu, uv, vv = np.linalg.lstsq(bowl * weight[:, None], score * weight, rcond=None)[0]
+    bend = np.array([[2 * uu, uv], [uv, 2 * vv]])
+    if np.linalg.eigvalsh(bend).min() <= 0:
+        return best
+    down = -np.linalg.solve(bend, slope)
+    down *= min(1, 5 / max(np.hypot(*down), 1e-9))
+    return at(best[0] + down[0] / narrow, best[1] + down[1])
 
 
 class Light:
@@ -310,7 +326,7 @@ class Light:
         seen = gather(body, drawings, places, turned, self.kind, 100000 // len(drawings))
         if not len(seen.place):
             raise ValueError("the light needs two drawings that show the same places")
-        self.before = settle(seen, np.ones(len(seen.place)), 20)[1]
+        self.before = settle(seen, np.ones(len(seen.place)), 0)[1]
         self.turn, self.height = given or find(seen.thin(1 + len(seen.place) // 90000), figures, self.texel)
         lit, shown = np.empty(len(seen.place)), {}
         for k, drawing in drawings.items():
