@@ -20,6 +20,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 - 髪・目・布・飾りを描き込んだ見本は [設計書](examples/craft_spec.json) と [組立コード](examples/craft_build.py) です。`uv run --no-sync daedalus build examples/craft_spec.json ../../projects/craft-doll` で 40 秒ほどかかります。使っている部品は [作り方の部品](#作り方の部品craft) にあります。
 - 表情 8 つと母音 5 つ、まばたきを付けた粗い頭は [設計書](examples/face_spec.json) と [組立コード](examples/face_build.py) です。`uv run --no-sync daedalus build examples/face_spec.json ../../projects/face-doll` で 10 秒ほどかかります。ビューアーの「表情」の欄で切り替わり、`uv run --no-sync python -m daedalus.craft.stills ../../projects/face-doll ../../projects/face-doll.png` で全部の顔が 1 枚に並びます。
 - 髪と袖と裾を揺らして歩く人形は [設計書](examples/move_spec.json) と [組立コード](examples/move_build.py) です。`uv run --no-sync daedalus build examples/move_spec.json ../../projects/move-doll` で 30 秒ほどかかります。補助の骨を全部付け、光がついて回るビューアーで開きます。
+- 組立コードをブロックに分け、粗い殻で動きを決めてから細部を入れる見本は [設計書](examples/block_spec.json) と [組立コード](examples/block_build.py) です。`uv run --no-sync daedalus look examples/block_spec.json ../../projects/block-look --ledger ../../projects/block-ledger` で影の付いた絵が並び、コードを直して別の出力先でもう一度回すと、変わったブロックだけを作り直します。
 - 設定画をレイヤーに分けた絵から頭を読む見本は [架空のキャラの絵](examples/layers.py) です。`uv run --no-sync python examples/layers.py ../../projects/toy`、`uv run --no-sync daedalus head ../../projects/toy/kit.json ../../projects/toy-design`、`uv run --no-sync daedalus build ../../projects/toy-design/spec.json ../../projects/toy-take` の順で、合わせて 2 分ほどかかります。できた頭は、まばたきをし、髪が揺れます。
 - 実際のキャラの素材と設計、生成物は Orpheus の Git 管理外の `projects/` に置きます。`take/source` と `freeze` は入力一式を含みます。単一 HTML にも設定画の比較枠、モデル、塗膜と動きが入ります。
 
@@ -30,7 +31,8 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | 引数 | 用途 |
 |---|---|
 | `demo DIR [--detailed]` | 合成入力と `DIR/take` を作り、照合して検査する |
-| `build SPEC DIR` | 入力を保存し、設計書の指定に従って `DIR` に組み立てる |
+| `build SPEC DIR [--ledger LEDGER]` | 入力を保存し、設計書の指定に従って `DIR` に組み立てる。`--ledger` を付けると、変わったブロックだけを作り直す（できるファイルは同じ） |
+| `look SPEC DIR [--ledger LEDGER] [--views front …] [--poses rest tour main:40 …] [--height 720]` | 影と輪郭線のある絵を、姿勢ごとに描く。画素ごとの部品名と、設定画からはみ出した所・空いた所にある部品名も出す（[手引き](../../docs/daedalus.md#変わった部位だけ作り直す)） |
 | `crops KIT DIR` | 設定画から正面・横顔・目を切り出し、レイヤー分解の依頼文（`image-job/0.1`）を `DIR` に書く。送信はしない |
 | `head KIT DIR` | レイヤーに分けた絵から頭を読み、設計書・表・確認用の絵を `DIR` に書く。続けて `build DIR/spec.json` で、まばたきと髪の揺れまで付いた頭を組む（[手引き](../../docs/daedalus-drawn.md)） |
 | `inbetween TAKE PLAN DIR [--drawings DIR]` | 少ない原画から間のコマを描く。原画のコマを指定するか、検算が通らない所だけエンジンに頼ませる。`--drawings` で、頼まれたコマに自分で描いた絵を渡せる（[手引き](../../docs/daedalus.md#原画から歩行を中割りする)） |
@@ -188,6 +190,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `moods` | 表情の表。形の組み合わせ、替わる順と速さ、まばたきと母音、頬の赤み。`viewer/faces.js` と同じ計算 |
 | `stills` | 全部の表情と、その途中の形を、ブラウザー無しで 1 枚に並べる（`python -m daedalus.craft.stills`） |
 | `weights` | 行と関節からの重み、下の面からの写し、脇の伸びのならし、束の骨 |
+| `proxy` | 厚みのある粗い殻。揺れの鎖と重みを殻で決めておくと、殻の中へ後から入れた細部が、同じ動きを受け継ぐ |
 | `sway` | 髪・袖・裾・飾りの揺れ。体と床に当たり、となりの鎖とそろい、手足は袖と裾の外へ出ない |
 | `gait`、`steps` | 床を押す力から解く、立つ・歩く・走ると、その間。すべらず、床にもぐらない足 |
 | `breath` | 立っている間の息づかい。胸・肩・頭がわずかに動き、そよ風が吹く。腰と脚は動かない |

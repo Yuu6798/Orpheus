@@ -9,10 +9,11 @@ from scipy.spatial.transform import Rotation
 
 from ..contract import canonical, read
 from ..coords import head_displacement
+from ..crew import together
 from ..geometry.coarse import lighter
 from ..look.finish import gloss_sheet, glosses
-from ..look.npr import SKIN
-from ..look.paint import GROUPS, KINDS, batches
+from ..look.npr import styles
+from ..look.paint import batches
 from ..measure import reference
 
 ROOT = Path(__file__).parent
@@ -74,11 +75,17 @@ def played(sk, film):
     return out
 
 
-def light_mesh(mesh, materials, maps, size):
+def light_mesh(mesh, materials, maps, size, keep):
     """Fewer triangles over the same points, part by part, for shadows and outlines while things move."""
     part = mesh["part"][mesh["faces"][:, 0]]
     points = mesh["vertices"].astype(float)
-    faces = np.concatenate([lighter(points, mesh["faces"][part == i], size) for i in np.unique(part)])
+
+    def one(i):
+        own, faces = np.unique(mesh["faces"][part == i], return_inverse=True)  # its points alone, in the same order
+        given = points[own], faces.reshape(-1, 3), size
+        return own[keep("light", lambda: given, lambda: lighter(*given))]
+
+    faces = np.concatenate(together(one, np.unique(part)))
     draws = [
         [3 * first, 3 * (end - first), maps[path], cutoff]
         for first, end, path, cutoff in batches(dict(mesh, faces=faces), materials)
@@ -86,42 +93,19 @@ def light_mesh(mesh, materials, maps, size):
     return dict(faces=pack(faces, "<u4"), draws=draws)
 
 
-def write_viewer(folder, design, mesh, sk, views, films, breath):
-    """films: the motions that can be chosen, the main one first. breath: what is shown while none is played."""
+def write_viewer(folder, design, mesh, sk, views, films, breath, keep=lambda kind, inputs, make: make()):
+    """films: the motions that can be chosen, the main one first. breath: what is shown while none is played.
+    keep: `blocks.Ledger.keep`."""
     mats = read(folder / "materials.json")
     look = read(folder / "look.json")
-    props = []
-    rects = []
-    skin, tones, inks = [], [], []
     finished = look.get("finish")
     gloss = glosses(mesh["materials"], mats, finished)
     glossy, places = gloss_sheet(gloss, folder, mats)
-    lit = look["lit"]
-    outline = look["toon"]["outline"]
     from PIL import Image
 
     with Image.open(folder / "paint.png") as im:
-        w, h = im.size
-    rows = zip(mesh["part_names"], mesh["materials"], look["shadow_masks"], gloss, strict=True)
-    for name, material, mask, shine in rows:
-        info = mats[material]
-        group = GROUPS.index(info["group"])
-        kind = KINDS.index(info["kind"])
-        props.append([group, kind, mask, outline["widths"].get(name, 0) * 0.001])
-        inks.append([*outline["colors"].get(name, [0, 0, 0]), outline.get("sinks", {}).get(name, 0) * 0.001])
-        entry = lit.get("painted", {}).get(material, {})
-        tones.append(
-            [*entry.get("band", [0.30, 0.42]), int("shadow_only" in entry), int(material in lit.get("unlit", {}))]
-        )
-        options = lit.get("skin", {}).get(material, {})
-        skin.append([options.get(k, 1) for k in SKIN])
-        x, y, r, b = info["rect"]
-        if shine:
-            rects.append(places[shine[0]])
-        elif "image" in info:
-            rects.append([0, 0, 1, 1])
-        else:
-            rects.append([(x + 0.5) / w, (h - b + 0.5) / h, (r - x - 1) / w, (b - y - 1) / h])
+        rows = styles(mesh["part_names"], mesh["materials"], mats, look, im.size)
+    rects = [places[g[0]] if g else own for g, own in zip(gloss, rows["rect"], strict=True)]
     maps, draws = {}, []
     for first, end, path, cutoff in batches(mesh, mats):
         maps.setdefault(path, len(maps))
@@ -147,12 +131,12 @@ def write_viewer(folder, design, mesh, sk, views, films, breath):
         faces=pack(mesh["faces"], "<u4"),
         joints=pack(mesh["joints"], "<u2"),
         weights=pack(mesh["weights"], "<u2"),
-        style=pack(props),
+        style=pack(rows["style"]),
         rects=pack(rects),
-        inks=pack(inks),
-        profiles=pack(tones),
-        skinOptions=pack(skin),
-        shades=pack([mats[name].get("shade", [0.68, 0.68, 0.79]) for name in mesh["materials"]]),
+        inks=pack(rows["ink"]),
+        profiles=pack(rows["ramp"]),
+        skinOptions=pack(rows["skin"]),
+        shades=pack(rows["shade"]),
         names=mesh["part_names"].tolist(),
         bones=sk.names,
         coords=design.data["coords"],
@@ -180,7 +164,7 @@ def write_viewer(folder, design, mesh, sk, views, films, breath):
         if glossy is not None:
             data["gloss"] = picture(glossy)
         if finished["coarse_from"] is not None and len(mesh["faces"]) > finished["coarse_from"]:
-            data["coarse"] = light_mesh(mesh, mats, maps, float(high - low) / 1.6)
+            data["coarse"] = light_mesh(mesh, mats, maps, float(high - low) / 1.6, keep)
     if (folder / "faces.json").is_file():
         sheet = folder / "faces.png"
         data["expressions"] = dict(

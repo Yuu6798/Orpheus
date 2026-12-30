@@ -72,7 +72,8 @@
   ],
   "daedalus.build": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
-    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "daedalus.contact": [
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
@@ -112,6 +113,14 @@
     {"name": "plan", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PLAN", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
     {"name": "drawings", "options": ["--drawings"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "daedalus.look": [
+    {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "views", "options": ["--views"], "required": false, "nargs": "+", "type": null, "choices": null, "default": null, "metavar": "VIEW", "action": "_StoreAction"},
+    {"name": "poses", "options": ["--poses"], "required": false, "nargs": "+", "type": null, "choices": null, "default": null, "metavar": "POSE", "action": "_StoreAction"},
+    {"name": "height", "options": ["--height"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 720, "metavar": null, "action": "_StoreAction"}
   ],
   "daedalus.measure": [
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},

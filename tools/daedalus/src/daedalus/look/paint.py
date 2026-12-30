@@ -77,10 +77,10 @@ class Atlas:
             h,
         ]
 
-    def save(self, path):
-        Image.fromarray(self.pixels).save(path)
+    def save(self, path, write=lambda pixels, path: Image.fromarray(pixels).save(path)):
+        write(self.pixels, path)
         for name, pixels in self.images.items():
-            Image.fromarray(pixels).save(path.parent / name)
+            write(pixels, path.parent / name)
 
 
 def texture_names(styles, resolve):

@@ -78,7 +78,7 @@ def _aether(command: str, summary: str, *, tags=(), **options) -> dict[str, Any]
 def _daedalus(command: str, summary: str, **options) -> dict[str, Any]:
     argv = ["uv", "run", "--no-sync", "--project", "tools/daedalus", "daedalus", command]
     options["tools"] = ["separate-python", *options.get("tools", [])]
-    if command in {"build", "replay", "freeze"}:
+    if command in {"build", "look", "replay", "freeze"}:
         options.update(network="environment-dependent", external="recipe-defined",
                        network_note="標準処理はローカル。任意の組立コードを実行するため、信頼済みの設計書に限る。",
                        external_note="組立コードに依存する。replay は --model3d を指定すると別プロセスでも照合する。")
@@ -251,6 +251,8 @@ ITEMS: list[dict[str, Any]] = [
     _daedalus("demo", "合成設定画で造形・塗膜・リグ・比較と動作確認を試します。", outputs=["spec.json", "take"]),
     _daedalus("build", "断面や自作の塗膜、組立コードを読み、リグ付きキャラクターを作ります。",
               outputs=["model.glb", "bind.npz", "look.json", "viewer.html", "manifest.json"]),
+    _daedalus("look", "影と輪郭線の付いた絵を姿勢ごとに描き、画素ごとの部品名と、設定画からはみ出した所・空いた所の部品名を出します。--ledger を付けると、変わった部位だけを作り直して描き直します。",
+              outputs=["board.png", "look.json", "*_*.png", "*_*.parts.png"]),
     _daedalus("crops", "設定画から正面・横顔・目を切り出し、画像を作る AI に渡すレイヤー分解の依頼文を書きます。送信はしません。",
               outputs=["front.png", "left.png", "eyes.png", "image-job/0.1"]),
     _daedalus("head", "レイヤーに分けた絵から、髪の束・顔・目・角・飾りの線と色を読み、頭の設計書と確認用の絵を作ります。",

@@ -3,6 +3,7 @@
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from ..crew import together
 from ..rig.skeleton import frames
 from ..rig.skinning import LEVELS, blend
 from .motion import read_bvh, read_npz
@@ -62,7 +63,7 @@ def contacts(sk, mesh, poses):
             result[side] = None
             continue
         v, ids, w = mesh["vertices"][rows], mesh["joints"][rows], mesh["weights"][rows] / LEVELS
-        clearance = [float(1000 * blend(v, ids, w, t)[:, 2].min()) for t in poses]
+        clearance = together(lambda t, v=v, ids=ids, w=w: float(1000 * blend(v, ids, w, t)[:, 2].min()), poses)
         result[side] = dict(
             vertices=int(rows.sum()), min_mm=min(clearance), max_mm=max(clearance), clearance_mm=clearance
         )

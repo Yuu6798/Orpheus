@@ -7,6 +7,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, spline_filter
 from scipy.spatial import KDTree
 
+from .. import crew
 from .curves import table, unit
 
 
@@ -127,11 +128,17 @@ class Shell:
         return unit(n * np.sign((n * d).sum(axis=-1, keepdims=True)))
 
     def _solve(self, p, free):
-        for _ in range(self.rounds):
-            q = self.snap(p)
-            p = p.copy()
-            p[..., free] = 0.5 * p[..., free] + 0.5 * q[..., free]
-        return self.snap(p)
+        def found(p):
+            for _ in range(self.rounds):
+                q = self.snap(p)
+                p = p.copy()
+                p[..., free] = 0.5 * p[..., free] + 0.5 * q[..., free]
+            return self.snap(p)
+
+        # Every lock of hair asks for the same places again whenever it is bent
+        grid = self.knots if self.cubic else self.radius
+        form = [type(self), self.centre, self.low, self.high, self.rounds, self.cubic, grid]
+        return crew.pieces("places", [p], lambda p: [form, free, p], found)[0].copy()
 
     def front(self, x, y, side=-1.0):
         """Lift points of the front view onto the surface. side=1 reads the back view instead."""

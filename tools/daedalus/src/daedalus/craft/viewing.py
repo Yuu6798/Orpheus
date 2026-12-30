@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from ..contract import Design, read
 from ..coords import VIEWS, Coords, head_displacement
+from ..crew import together
 from ..look.paint import Atlas, batches
 from ..render import fragments, render, solid
 from ..rig.skinning import LEVELS, blend
@@ -41,6 +42,41 @@ def colours(n):
             for i in range(n)
         ]
     )
+
+
+def shot(coords, spec, view, bones, joints, matrices=None, away=False, height=720):
+    """Size, origin and scale of a picture, and how far the figure is carried back into it.
+
+    A posture gets a picture of its own with room around it, unless the frame of the view follows the head.
+    joints: where the bones lie at rest. away: the figure walks through the room.
+    """
+    if view not in VIEWS:
+        raise ValueError(f"unknown view {view!r}, use {list(VIEWS)}")
+    frames, shift, tall = coords.cameras(spec), np.zeros(3), coords.floor_row
+    if view in frames and (matrices is None or frames[view]["follow_head"]):
+        frame = frames[view]
+        if matrices is not None:
+            head = list(bones).index("Head")
+            shift = -head_displacement(joints[head], matrices[head])
+        return frame["size"], frame["origin"], frame.get("scale", 1), shift
+    scale = height / (ROOM * tall)
+    if away and matrices is not None:
+        shift = -head_displacement(joints[0], matrices[0]) * (1, 1, 0)
+    return [height, height], [height / 2, height - 1.04 * tall * scale], scale, shift
+
+
+def tiles(rows, gap=18):
+    """One picture of rows of (label, picture)."""
+    wide = [max(row[k][1].width for row in rows if k < len(row)) for k in range(max(map(len, rows)))]
+    high = [max(im.height for _, im in row) + gap for row in rows]
+    out = Image.new("RGB", (sum(wide), sum(high)), (236, 236, 240))
+    pen, font = ImageDraw.Draw(out), ImageFont.load_default(13)
+    for j, row in enumerate(rows):
+        for k, (label, tile) in enumerate(row):
+            x, y = sum(wide[:k]), sum(high[:j])
+            out.paste(tile, (x, y + gap), tile)
+            pen.text((x + 4, y + 1), label, (40, 40, 60), font=font)
+    return out
 
 
 class Viewing:
@@ -107,23 +143,14 @@ class Viewing:
 
     def camera(self, view, pose=None, *, turn=0.0, tilt=0.0, box=None, zoom=1.0, height=720):
         """Size, origin and scale of a picture, and the turn of the figure that brings this side to the front."""
-        frames, frame = self.coords.cameras(self.spec), self.frame(pose)
-        if view not in VIEWS:
-            raise ValueError(f"unknown view {view!r}, use {list(VIEWS)}")
-        shift, tall = np.zeros(3), self.coords.floor_row
-        if view in frames and (frame is None or frames[view]["follow_head"]):
-            size, origin = frames[view]["size"], frames[view]["origin"]
-            scale = frames[view].get("scale", 1)
-            if frame is not None:
-                head = self.bones.index("Head")
-                shift = -head_displacement(self.joints[head], self.matrices[frame, head])
-        else:
-            scale = height / (ROOM * tall)
-            size, origin = [height, height], [height / 2, height - 1.04 * tall * scale]
-            if self.away and frame is not None:
-                shift = -head_displacement(self.joints[0], self.matrices[frame, 0]) * (1, 1, 0)
+        frame = self.frame(pose)
+        matrices = None if frame is None else self.matrices[frame]
+        size, origin, scale, shift = shot(
+            self.coords, self.spec, view, self.bones, self.joints, matrices, self.away, height
+        )
         x0, y0, x1, y1 = box or (0, 0, *size)
-        middle = tall - ((y0 + y1) / 2 - origin[1]) / scale  # the figure turns about the middle of the picture
+        # The figure turns about the middle of the picture
+        middle = self.coords.floor_row - ((y0 + y1) / 2 - origin[1]) / scale
         centre = np.array([0, 0, middle * self.coords.px_to_m])
         origin = [(o - a) * zoom for o, a in zip(origin, (x0, y0), strict=True)]
         size = [max(1, round((x1 - x0) * zoom)), max(1, round((y1 - y0) * zoom))]
@@ -193,17 +220,8 @@ class Viewing:
 
     def board(self, poses=(None,), views=("front",), **options):
         """Pictures side by side: a row for every posture and a column for every view."""
-        rows, gap = [[self.draw(v, p, **options) for v in views] for p in poses], 18
-        wide = [max(row[k].width for row in rows) for k in range(len(views))]
-        high = [max(im.height for im in row) + gap for row in rows]
-        out = Image.new("RGB", (sum(wide), sum(high)), (236, 236, 240))
-        pen, font = ImageDraw.Draw(out), ImageFont.load_default(13)
-        for j, (pose, row) in enumerate(zip(poses, rows, strict=True)):
-            for k, (view, tile) in enumerate(zip(views, row, strict=True)):
-                x, y = sum(wide[:k]), sum(high[:j])
-                out.paste(tile, (x, y + gap), tile)
-                pen.text((x + 4, y + 1), view if pose is None else f"{pose}  {view}", (40, 40, 60), font=font)
-        return out
+        made = iter(together(lambda one: self.draw(*one, **options), [(v, p) for p in poses for v in views]))
+        return tiles([[(v if p is None else f"{p}  {v}", next(made)) for v in views] for p in poses])
 
     # -------------------------------------------------------------------------------------------- motion
     def jumps(self, most=12, *, beyond=0.05):
