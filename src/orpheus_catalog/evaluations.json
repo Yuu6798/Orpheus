@@ -10358,6 +10358,80 @@
       "source": "docs/evaluations.md の「陰の付いた原画から光を外して中割りしたとき」"
     },
     {
+      "id": "eval.daedalus.light_search_speed.2026-12-31",
+      "date": "2026-12-31",
+      "recorded_on": "2026-12-31",
+      "kind": "static_proxy",
+      "question": "光の向きを探す計算で、影の地図の値の型をそろえ、最大を列ごとに求めると、結果を変えずにどれだけ速くなるか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "許可された非公開の実キャラクターの踊り 3 本と合成の人形について、向きの探索に渡る材料を保存し、前（without）と後（with）の計算へ同じ材料を渡した。1 台の Linux（2 コア）で、1 つのプロセスの中で前、後の順に 1 回ずつ動かした。",
+      "results": [
+        {
+          "metric": "fixed_search",
+          "label": "固定カメラ（原画 21 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 201,
+          "with": 90,
+          "ratio": 0.448
+        },
+        {
+          "metric": "moving_search",
+          "label": "動くカメラ（原画 32 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 206,
+          "with": 113,
+          "ratio": 0.549
+        },
+        {
+          "metric": "closeup_search",
+          "label": "顔の寄り（原画 8 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 107,
+          "with": 76,
+          "ratio": 0.71
+        },
+        {
+          "metric": "doll_search",
+          "label": "合成の人形（原画 6 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 69,
+          "with": 43,
+          "ratio": 0.623
+        },
+        {
+          "metric": "scores",
+          "label": "比べた候補のうち、点数が前と違った数",
+          "unit": "個",
+          "stat": "count",
+          "value": 0,
+          "n": 329
+        },
+        {
+          "metric": "frames",
+          "label": "実データで描いたコマのうち、画素のハッシュが前と違った数",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 0,
+          "n": 6
+        }
+      ],
+      "headline": "光の向きを探す時間は、固定カメラ201秒→90秒、動くカメラ206秒→113秒、顔の寄り107秒→76秒。比べた329候補の点数と、描いた6コマの画素はすべて前と同じ。",
+      "limitations": [
+        "1 台の PC で 1 回ずつの測定。順序は入れ替えていない。",
+        "速くなるのは区間ごとに 1 回の探索だけで、1 コマを描く時間は変わらない。"
+      ],
+      "not_measured": [
+        "別の PC・Windows・macOS での時間、メモリーの量。"
+      ],
+      "source": "docs/evaluations.md の「光の向きを探す時間」。"
+    },
+    {
       "id": "eval.daedalus.perform.2026-12-28",
       "date": "2026-12-28",
       "recorded_on": "2026-12-28",
