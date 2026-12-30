@@ -13,6 +13,7 @@ HOME = dict(
     head="drawn.recipe",
     drawings="drawings.direct",
     perform="performance.direct",
+    score="performance.score",
     recast="recast.direct",
     recipe="exporters.model3d",
     blender="exporters.blender",
@@ -93,6 +94,7 @@ def parser():
     between.add_argument("--drawings", type=Path, help="頼まれたコマの絵（000030.png など）を入れたフォルダー")
     command("drawings", "plan target", "顔の原画から、まぶた・髪・手・文字を分けて中割りを作る")
     command("perform", "plan target", "正面、側面、8方向の設定画を3D姿勢と拍表で動かす")
+    command("score", "plan target", "揺れの観測点から編集用の譜面を推定するか、係数を再生する")
     command("recast", "take ledger motion profile target", "新しい衣装の動きと接写の塗膜を演出台帳に合わせる")
     m = command("measure", "take target", "設定画と重ね、直す位置を出す")
     m.add_argument("--model3d", type=Path, help="紙・色差・横顔の目印を読む model3d 実行ファイル")
@@ -116,7 +118,7 @@ def parser():
 
 def main(argv=None):
     opts = vars(parser().parse_args(argv))
-    if opts["command"] in ("contact", "preflight"):
+    if opts["command"] in ("contact", "preflight", "score"):
         from .workers import single_thread
 
         with single_thread():

@@ -12165,6 +12165,161 @@
         "光が交差する場合の精度"
       ],
       "source": "docs/evaluations.md の「関節の回転、途中だけ通る影と照明の移動」"
+    },
+    {
+      "id": "eval.daedalus.score_synthetic.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "辞書にある合成駆動の成分を取り出せるか。区間を分けても終端まで逐次計算と一致するか。",
+      "targets": [
+        "daedalus.score"
+      ],
+      "design": "8節の合成軌道を62時刻で観測。4〜6秒の481点を保留し、線形補間と比較。別に10秒と60秒の自由運動を比較した。追加で60秒の2成分から合成した毛先を全時刻観測し、空気抵抗を含む応答の微分と成分の再選定の効果を比較。",
+      "results": [
+        {
+          "metric": "known_terms",
+          "label": "節1から復元した正しい成分",
+          "unit": "terms",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "amplitude_error",
+          "label": "節1から推定した振幅の絶対誤差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.37008
+        },
+        {
+          "metric": "proximal_gap",
+          "label": "節1の保留点で譜面と線形を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 0.064504,
+          "without": 48.466862
+        },
+        {
+          "metric": "tip_gap",
+          "label": "3節の観測を使った毛先の保留点で譜面と線形を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 24.298742,
+          "without": 217.282291
+        },
+        {
+          "metric": "serial_position_error",
+          "label": "合成駆動2件の逐次計算との位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 9.43689571e-13
+        },
+        {
+          "metric": "known_tip_terms",
+          "label": "60秒の毛先で補正を変更した後と前の成分数",
+          "unit": "terms",
+          "stat": "count",
+          "with": 2,
+          "without": 9
+        },
+        {
+          "metric": "known_tip_rmse",
+          "label": "60秒の毛先で補正を変更した後と前の再生誤差",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 3.6338765e-10,
+          "without": 17.004383
+        }
+      ],
+      "headline": "根元寄りの観測から元の5成分を復元。遠位の接触と外れ値を含む3節で推定すると6成分となり、毛先の保留点で24.30 mmの誤差が残った。",
+      "limitations": [
+        "正解が辞書に含まれている。推定に使うモデルは1次元で壁の作用を含まない。"
+      ],
+      "not_measured": [
+        "未知の未来の精度",
+        "衝突を含む物理系の同定",
+        "並列の実行速度"
+      ],
+      "source": "docs/evaluations.md の「揺れの譜面と区間境界の検算」"
+    },
+    {
+      "id": "eval.daedalus.score_motion.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "実物由来の揺れを譜面で補うと毛先の保留点の誤差は減るか。編集点を保存した譜面から同じ軌道を再生できるか。",
+      "targets": [
+        "daedalus.score"
+      ],
+      "design": "保存姿勢2件と演技から再計算した2区間の計29束で3節を観測。毛先の保留点1361点と、各束3時刻を編集点に移した残り1274点を別に比較。別途、実物由来の駆動34件を逐次積分と照合した。",
+      "results": [
+        {
+          "metric": "held_tip_linear",
+          "label": "保留点で譜面と線形補間を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 158.2868,
+          "without": 79.1497
+        },
+        {
+          "metric": "held_tip_pchip",
+          "label": "保留点で譜面と形状保持補間を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 158.2868,
+          "without": 77.6864
+        },
+        {
+          "metric": "wins",
+          "label": "線形補間より誤差の小さい束",
+          "unit": "locks",
+          "stat": "count",
+          "value": 4,
+          "n": 29
+        },
+        {
+          "metric": "pinned_tip_linear",
+          "label": "3時刻を編集点に移した後の保留点で譜面と線形を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 109.0314,
+          "without": 53.3788
+        },
+        {
+          "metric": "pins_deviation",
+          "label": "指定した編集点と自由運動との距離",
+          "unit": "mm",
+          "stat": "max",
+          "value": 192.96107
+        },
+        {
+          "metric": "replays",
+          "label": "同じ環境で譜面と軌道を再生成できた件数",
+          "unit": "cases",
+          "stat": "count",
+          "value": 58,
+          "n": 58
+        },
+        {
+          "metric": "serial_position_error",
+          "label": "34件の駆動で逐次計算との位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 1.76172991e-08
+        }
+      ],
+      "headline": "譜面と軌道は58件で再生一致。実物由来の4区間すべてで毛先の欠測誤差が線形補間より大きく、自動適用を見送った。",
+      "limitations": [
+        "再計算した2区間の全配列は保存原本と未照合。",
+        "編集点は保存するが、自由運動の通過を保証しない。"
+      ],
+      "not_measured": [
+        "3次元の骨長と衝突",
+        "画面上の仕上がり",
+        "異なる機種でのバイト一致"
+      ],
+      "source": "docs/evaluations.md の「揺れの譜面と区間境界の検算」"
     }
   ]
 }

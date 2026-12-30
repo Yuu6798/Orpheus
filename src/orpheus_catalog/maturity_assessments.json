@@ -1375,6 +1375,24 @@
       "promotion_criteria": ["別衣装の制作で接地と腕の重なりを検収する。"]
     },
     {
+      "ids": ["daedalus.score"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-30",
+      "review_basis": "合成入力、実物由来の駆動と観測、回帰テストで係数と再生結果を照合した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成した既知の5成分を取り出せた。実物由来の4区間では毛先の欠測誤差が線形補間より大きかった。",
+      "scope": "有限辞書からの編集候補の推定と、1軸8節の自由運動の再生。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 揺れの観測から編集用の譜面を作る",
+          "summary": "推定と再生、編集点の保存、保留した観測との比較と利用範囲。"
+        }
+      ],
+      "limitations": ["未知の動きや接触を予測できない。自由運動は編集点を通るとは限らない。"],
+      "promotion_criteria": ["別の演技で保留点の誤差と編集点の再現を確認し、実際の骨格と衣装に対して衝突と骨の長さを検査する。"]
+    },
+    {
       "ids": ["terpsichore.recast"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-28",

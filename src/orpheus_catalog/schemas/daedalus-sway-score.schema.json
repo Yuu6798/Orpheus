@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "daedalus-sway-score/0.1",
+  "title": "Daedalus の揺れの観測、または編集用の譜面",
+  "type": "object",
+  "required": ["schema_version", "units", "rate", "limit_m"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "daedalus-sway-score/0.1"},
+    "units": {"const": "m"},
+    "rate": {"const": 240},
+    "limit_m": {"type": "number", "exclusiveMinimum": 0, "description": "各係数と合成後の根元の変位の絶対値上限"},
+    "frequencies_hz": {
+      "type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true,
+      "items": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 120},
+      "description": "正弦波と余弦波の周波数を小数第2位までで指定する"
+    },
+    "observations": {"$ref": "#/$defs/points", "description": "pins と合わせて2時刻以上、計14400点まで"},
+    "pins": {"$ref": "#/$defs/points", "description": "編集者の指定点。再生時も保存し、自由運動との差を報告する"},
+    "check": {"$ref": "#/$defs/points", "description": "同じ節の観測で挟み、全節で推定から外した時刻を使う"},
+    "frames": {"type": "integer", "minimum": 2, "maximum": 14400, "description": "240 Hz での更新回数"},
+    "coefficients": {
+      "type": "object",
+      "description": "辞書内の成分名ごとの振幅。実行時に周波数、時刻、振幅の上限を検査する",
+      "propertyNames": {"pattern": "^((sin|cos)\\([0-9]+\\.[0-9]{2}Hz\\)|(phrase4s\\(phase=|accent\\(t=)[0-9]+\\.[0-9]{2}s\\))$"},
+      "additionalProperties": {"type": "number"}
+    }
+  },
+  "oneOf": [
+    {"required": ["observations"], "not": {"anyOf": [{"required": ["coefficients"]}, {"required": ["frames"]}]}},
+    {"required": ["frames", "coefficients"], "not": {"anyOf": [{"required": ["observations"]}, {"required": ["check"]}]}}
+  ],
+  "$defs": {
+    "points": {
+      "type": "array", "maxItems": 14400,
+      "items": {
+        "type": "array", "minItems": 3, "maxItems": 3,
+        "prefixItems": [
+          {"type": "integer", "minimum": 0, "maximum": 14399, "description": "0始まりの時刻"},
+          {"type": "integer", "minimum": -1, "maximum": 7, "description": "駆動は -1、節は根元側から 0〜7"},
+          {"type": "number", "description": "変位（m）"}
+        ]
+      }
+    }
+  }
+}
