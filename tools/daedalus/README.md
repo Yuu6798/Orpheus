@@ -35,7 +35,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `look SPEC DIR [--ledger LEDGER] [--views front …] [--poses rest tour main:40 …] [--height 720]` | 影と輪郭線のある絵を、姿勢ごとに描く。画素ごとの部品名と、設定画からはみ出した所・空いた所にある部品名も出す（[手引き](../../docs/daedalus.md#変わった部位だけ作り直す)） |
 | `crops KIT DIR` | 設定画から正面・横顔・目を切り出し、レイヤー分解の依頼文（`image-job/0.1`）を `DIR` に書く。送信はしない |
 | `head KIT DIR` | レイヤーに分けた絵から頭を読み、設計書・表・確認用の絵を `DIR` に書く。続けて `build DIR/spec.json` で、まばたきと髪の揺れまで付いた頭を組む（[手引き](../../docs/daedalus-drawn.md)） |
-| `inbetween TAKE PLAN DIR [--drawings DIR]` | 少ない原画から間のコマを描く。原画のコマを指定するか、検算が通らない所だけエンジンに頼ませる。`--drawings` で、頼まれたコマに自分で描いた絵を渡せる（[手引き](../../docs/daedalus.md#原画から歩行を中割りする)） |
+| `inbetween TAKE PLAN DIR [--drawings DIR]` | 少ない原画から間のコマを描く。原画のコマを指定するか、検算が通らない所だけエンジンに頼ませる。`--drawings` で、頼まれたコマに自分で描いた絵を渡せる（[手引き](../../docs/daedalus.md#原画から歩行を中割りする)）。[陰の付いた絵](../../docs/daedalus.md#陰の付いた絵を渡す)は、光の向きを逆算して陰を付け直す |
 | `measure TAKE DIR [--model3d PATH]` | 設定画と重ねて `*_over.png` と `notes.json` を作る |
 | `verify TAKE [--spec SPEC]` | 設計コードを実行せず、保存した入力、エンジン、環境、成果物と形・骨・重ね着を検査する。凍結先のフォルダーも指定できる。`--spec` は元ファイルも照合する |
 | `replay SPEC REF DIR [--model3d PATH]` | 新しい場所に組み直し、マニフェストを含む全ファイルを比較する |

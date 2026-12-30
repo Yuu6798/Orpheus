@@ -246,7 +246,7 @@ def test_full_turn_with_few_drawings_and_supplied_pictures(tmp_path):
     inbetween(take, plan, tmp_path / "again")
     assert hashes(tmp_path / "first") == hashes(tmp_path / "again")
     data = read(tmp_path / "first/inbetween.json")
-    assert len(data["checks"]) == 25 and data["supplied"] is False
+    assert len(data["checks"]) == 25 and data["supplied"] is False and "redrawn" not in data
     assert data["files"] == {k: v for k, v in hashes(tmp_path / "first").items() if k != "inbetween.json"}
 
     mesh, _, paint = sealed(take)

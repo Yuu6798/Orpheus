@@ -10211,6 +10211,151 @@
       "source": "docs/evaluations.md の「原画を頼むコマをエンジンが決めたときの枚数と画素差」"
     },
     {
+      "id": "eval.daedalus.inbetween_light.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "陰の付いた原画の光を逆算して付け直すと、同じ枚数の原画から描いた間のコマの色むらはどれだけ減るか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "許可された非公開の実キャラクター（三角形138万、骨499本）の踊りを、固定カメラ277コマ、動くカメラ277コマ、顔の寄り83コマで用意した。カメラの動きは骨に焼き込み、遠近は外した。全コマの3D描画を正解とし、エンジンが頼んだコマの絵だけを渡して、light と samples の有無を比べた。むらは6画素の幅でならして16/255を超えて違う面積の、人物の面積に対する割合。",
+      "results": [
+        {
+          "metric": "fixed_drawings",
+          "label": "固定カメラで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 21
+        },
+        {
+          "metric": "fixed_uneven_before",
+          "label": "固定カメラのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 11.8
+        },
+        {
+          "metric": "fixed_uneven_after",
+          "label": "固定カメラのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.5
+        },
+        {
+          "metric": "fixed_flicker_before",
+          "label": "固定カメラのちらつき（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 13.4
+        },
+        {
+          "metric": "fixed_flicker_after",
+          "label": "固定カメラのちらつき（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 3.3
+        },
+        {
+          "metric": "moving_drawings",
+          "label": "動くカメラで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 32
+        },
+        {
+          "metric": "moving_uneven_before",
+          "label": "動くカメラのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 7.0
+        },
+        {
+          "metric": "moving_uneven_after",
+          "label": "動くカメラのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.6
+        },
+        {
+          "metric": "closeup_drawings",
+          "label": "顔の寄りで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 8
+        },
+        {
+          "metric": "closeup_uneven_before",
+          "label": "顔の寄りのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 2.2
+        },
+        {
+          "metric": "closeup_uneven_after",
+          "label": "顔の寄りのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.5
+        },
+        {
+          "metric": "tail_uneven_before",
+          "label": "原画の無い最後の79コマのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 24.3
+        },
+        {
+          "metric": "tail_uneven_after",
+          "label": "原画の無い最後の79コマのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.7
+        },
+        {
+          "metric": "light_error",
+          "label": "体に当たる光の向きのずれ",
+          "unit": "deg",
+          "stat": "single",
+          "value": 0.8
+        },
+        {
+          "metric": "echo_before",
+          "label": "固定カメラの自己検算の最大（光を考えない）",
+          "unit": "%",
+          "stat": "single",
+          "value": 23.3
+        },
+        {
+          "metric": "echo_after",
+          "label": "固定カメラの自己検算の最大（光を付け直す）",
+          "unit": "%",
+          "stat": "single",
+          "value": 2.5
+        },
+        {
+          "metric": "seconds_per_frame",
+          "label": "光を付け直すときの1コマの処理時間",
+          "unit": "s",
+          "stat": "mean",
+          "value": 9.3
+        }
+      ],
+      "headline": "同じ枚数の原画で、色むらの面積は固定カメラ11.8%→0.5%、動くカメラ7.0%→0.6%、顔の寄り2.2%→0.5%。光の向きは原画の食い違いだけから1度の差で求まった。",
+      "limitations": [
+        "原画は正解と同じ3Dから描いた絵で、形が画素単位で合っている。",
+        "キャラクターは1人、主な光は1つ。舞台や小道具の影、つやは扱わない。",
+        "正投影だけ。動くカメラは骨の行列に焼き込み、遠近を外した。",
+        "1コマの時間は約2秒から約9秒に延びた。原画32枚で約5GBのメモリを使った。"
+      ],
+      "not_measured": [
+        "人が描いた絵や画像生成の絵を渡したときの出来",
+        "遠近の付いたカメラ",
+        "人による絵の採否の判定"
+      ],
+      "source": "docs/evaluations.md の「陰の付いた原画から光を外して中割りしたとき」"
+    },
+    {
       "id": "eval.daedalus.perform.2026-12-28",
       "date": "2026-12-28",
       "recorded_on": "2026-12-28",

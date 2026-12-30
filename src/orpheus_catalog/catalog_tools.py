@@ -257,7 +257,7 @@ ITEMS: list[dict[str, Any]] = [
               outputs=["front.png", "left.png", "eyes.png", "image-job/0.1"]),
     _daedalus("head", "レイヤーに分けた絵から、髪の束・顔・目・角・飾りの線と色を読み、頭の設計書と確認用の絵を作ります。",
               outputs=["spec.json", "build.py", "read.json", "hair.json", "parts.json", "report.json", "check"]),
-    _daedalus("inbetween", "指定した原画を関節と揺れ鎖で曲げて間を描くか、全コマの姿勢から必要な原画を選びます。透視投影では撮影時刻と軌道を保存します。",
+    _daedalus("inbetween", "指定した原画を関節と揺れ鎖で曲げて間を描くか、全コマの姿勢から必要な原画を選びます。陰の付いた原画は光を逆算して陰を付け直します。透視投影では撮影時刻と軌道を保存します。",
               outputs=["inbetween.json", "frames/*.png", "pins.npz", "masks/*.npy", "drawings/*.png", "keys.json", "anchors.npz"]),
     _daedalus("drawings", "顔の原画から、まぶた・髪・手・文字を分けて中割りを作ります。",
               outputs=["drawings.json", "frames/*.png", "anchors.npz"]),
