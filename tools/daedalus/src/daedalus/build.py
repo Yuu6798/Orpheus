@@ -258,6 +258,33 @@ def _motion(assembly, film, skeleton, mesh, coords, config, folder, keep=films.n
     return take.matrices, points, None
 
 
+def main_shot(assembly, film, skeleton, mesh, coords, config, keep=films.now):
+    """Solve the main motion with any registered sway_drape or sway_clearance, returning (matrices, cloth)."""
+    if assembly._drape is not None:
+        from .physics.drape import drape
+
+        if film.way is not None or np.any(np.asarray(film.air) != 0):
+            raise ValueError("sway_drape requires a single shot without gait wind")
+        body, _, _ = film.swing(skeleton, coords, config, None, keep)
+        evaluate, kernels = assembly._drape
+        plan = evaluate(skeleton, assembly.chains, mesh, film.fps)
+        take = drape(skeleton, assembly.chains, mesh, film.fps, body, plan, kernels=kernels)
+        film.swayed = take.matrices[:, -len(assembly.chains.bones) :]
+        cloth = (take.ids, take.offsets) if np.any(take.offsets) else None
+        return take.matrices, cloth
+    transforms, _, _ = film.swing(skeleton, coords, config, assembly.chains, keep)
+    if assembly._clearance is not None:
+        from .recast.adjust import fit
+
+        if not assembly.chains:
+            raise ValueError("sway_clearance needs at least one sway chain")
+        evaluate, budget = assembly._clearance
+        checks, windows = evaluate(skeleton, assembly.chains, mesh, film.fps)
+        transforms, _ = fit(skeleton, assembly.chains, film.fps, transforms, checks, windows, budget=budget)
+        film.swayed = transforms[:, -len(assembly.chains.bones) :]
+    return transforms, None
+
+
 class Figure(NamedTuple):
     """A character on its bones, before any file is written."""
 

@@ -300,3 +300,31 @@ def test_a_ledger_does_not_move_into_a_folder_of_other_things(tmp_path):
     (tmp_path / "ledger.json").write_text(json.dumps(dict(schema_version="something/1")))
     with pytest.raises(ValueError, match="holds no daedalus-ledger"):
         Ledger(tmp_path)
+
+
+def test_a_subclassed_shell_invalidates_cached_places_when_its_state_changes(tmp_path):
+    subclass = (
+        "from daedalus.craft.shell import Outline, Shell\n\n"
+        "class Shifted(Shell):\n"
+        "    def __init__(self, *args, shift=0.0, **options):\n"
+        "        super().__init__(*args, **options)\n"
+        "        self.shift = shift\n\n"
+        "    def snap(self, p):\n"
+        "        return super().snap(p) + (0.0, self.shift, 0.0)\n"
+    )
+    hat_edit = (
+        "    rim = trims.ball((0, -6, 26), AXES, (wide, 6, 34), 24, 9)",
+        "    shell = Shifted.from_outline((0, 0, 26), Outline([[10, 30, -24, 24, 2, 2], [44, 30, -24, 24, 2, 2]]), shift=wide - 44)\n"
+        "    spot = shell.front(0.0, 26.0)\n"
+        "    rim = trims.ball((0, float(spot[1]), 26), AXES, (44, 6, 34), 24, 9)",
+    )
+    edits = [
+        ("from daedalus.craft.sway import RIBBON", "from daedalus.craft.sway import RIBBON\n" + subclass),
+        hat_edit,
+    ]
+    first, _ = made(toy(tmp_path / "a", *edits, wide=44), tmp_path / "ledger")
+    spec = toy(tmp_path / "b", *edits, wide=60)
+    kept, _ = made(spec, tmp_path / "ledger")
+    fresh, _ = made(spec, None)
+    equal(kept, fresh)
+    assert not np.array_equal(first.mesh["vertices"], kept.mesh["vertices"])

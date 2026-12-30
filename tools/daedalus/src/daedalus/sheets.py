@@ -26,7 +26,7 @@ from PIL import Image
 
 from . import films
 from .blocks import Ledger, fingerprint
-from .build import figure
+from .build import figure, main_shot
 from .contract import Design, destination, write
 from .coords import VIEWS, head_displacement
 from .craft.curves import smoothstep
@@ -90,6 +90,40 @@ def flesh(base, n, sun, hidden, eye, right, options):
     return dyed + ([1.0, 0.985, 0.98] - dyed) * much[:, None]
 
 
+def _area_normals(points, faces):
+    if not len(faces):
+        return np.zeros((len(points), 3))
+    a, b, c = np.moveaxis(points[faces].astype(float), 1, 0)
+    normal = np.cross(b - a, c - a)
+    total = np.zeros((len(points), 3))
+    for column in faces.T:
+        np.add.at(total, column, normal)
+    return total
+
+
+def _rotate_normals(normals, before, after, faces):
+    area0, area1 = _area_normals(before, faces), _area_normals(after, faces)
+    n0, n1 = np.linalg.norm(area0, axis=1), np.linalg.norm(area1, axis=1)
+    ok = (n0 > 1e-18) & (n1 > 1e-18) & np.any(area0 != area1, axis=1)
+    if not ok.any():
+        return normals
+    out = normals.copy()
+    u, v = area0[ok] / n0[ok, None], area1[ok] / n1[ok, None]
+    source = normals[ok].astype(float)
+    dot = np.einsum("ni,ni->n", u, v)
+    axis = np.cross(u, v)
+    sin = np.linalg.norm(axis, axis=1)
+    half = (sin < 1e-12) & (dot < 0)
+    if half.any():
+        basis = np.eye(3)[np.argmin(np.abs(u[half]), axis=1)]
+        axis[half] = np.cross(u[half], basis)
+    axis /= np.maximum(1e-30, np.linalg.norm(axis, axis=1, keepdims=True))
+    around = axis * np.einsum("ni,ni->n", axis, source)[:, None]
+    moved = around + (source - around) * dot[:, None] + np.cross(axis, source) * sin[:, None]
+    out[ok] = (moved / np.maximum(np.linalg.norm(moved, axis=1, keepdims=True), 1e-30)).astype(normals.dtype)
+    return out
+
+
 class Stage:
     """A `build.Figure` before the camera and in its lights."""
 
@@ -114,22 +148,32 @@ class Stage:
         first = int(mesh["gradient_range"][v.start, 0])
         more = slice(first, first + int(mesh["gradient_range"][v, 1].sum()))
         piece = {k: mesh[k][v] for k in BOUND} | dict(gradient_extra=mesh["gradient_extra"][more])
+        tri = mesh["faces"][faces] - np.int32(v.start)
         used = np.union1d(piece["joints"], piece["gradient_extra"][:, 0].astype(int)).astype(int)
-        return name, piece, functools.cache(lambda: fingerprint(piece)), used
+        return name, v, tri, piece, functools.cache(lambda: fingerprint(piece)), used
 
-    def bent(self, matrices):
+    def bent(self, matrices, cloth=None):
         """Points and normals in a posture. Every run is bent on its own."""
         if matrices is None:
             return self.mesh["vertices"], self.mesh["normals"]
 
         def bend(run):
-            name, piece, stamp, used = run
+            name, v, tri, piece, stamp, used = run
+            off = None if cloth is None else cloth[v]
+            if off is not None and not np.any(off):
+                off = None
 
             def make():
                 points, normals = deform(piece, matrices)
+                if off is not None:
+                    moved = points + off
+                    normals = _rotate_normals(normals, points, moved, tri)
+                    points = moved
                 return dict(points=points, normals=normals)
 
-            return self.book.keep("poses", lambda: [stamp(), used, matrices[used]], make, name)
+            return self.book.keep(
+                "poses", lambda: [stamp(), used, matrices[used], *(() if off is None else (off,))], make, name
+            )
 
         made = together(bend, self.pieces)
         return tuple(np.concatenate([m[k] for m in made]) for k in ("points", "normals"))
@@ -289,12 +333,35 @@ def postures(words, doll, keep):
             out[label] = i, frame
     how = (doll.skeleton, coords, config, chains, keep)
     used = sorted({found[0] for found in out.values() if found[0] is not None})
-    films_ = together(lambda i: films.beside(takes[i], *how) if i else takes[i].swing(*how)[0], used)
-    solved = dict(zip(used, films_, strict=True))
+
+    def solve(i):
+        if i:
+            return films.beside(takes[i], *how), None
+        return main_shot(doll.assembly, takes[0], doll.skeleton, doll.mesh, coords, config, keep)
+
+    solved = dict(zip(used, together(solve, used), strict=True))
+    size = len(doll.mesh["vertices"])
+
+    def frame_cloth(cloth, frame):
+        if cloth is None:
+            return None
+        ids, offsets = cloth
+        delta = offsets[frame]
+        if not np.any(delta):
+            return None
+        dense = np.zeros((size, 3), delta.dtype)
+        dense[ids] = delta
+        return dense
+
     return [
-        (label, None, False)
+        (label, None, False, None)
         if i is None
-        else (label, solved[i][frame], bool((takes[i].report or {}).get("travel")))
+        else (
+            label,
+            solved[i][0][frame],
+            bool((takes[i].report or {}).get("travel")),
+            frame_cloth(solved[i][1], frame),
+        )
         for label, (i, frame) in out.items()
     ]
 
@@ -313,11 +380,11 @@ def look(spec, target, ledger=None, views=None, poses=None, height=720):
         frames = stage.coords.cameras(design.data)
 
         def light(stand):
-            points, normals = stage.bent(stand[1])
+            points, normals = stage.bent(stand[1], stand[3])
             return points, normals, stage.lights(points, stand[1])
 
         def draw(job):
-            (pose, matrices, away), lit, view = job
+            (pose, matrices, away, _), lit, view = job
             place = shot(stage.coords, design.data, view, bones.names, bones.rest, matrices, away, height)
             image, which = stage.picture(*lit, view, *place)
             file = f"{pose}_{view}"

@@ -16,6 +16,15 @@ def ray(angle, lift):
     return np.stack([np.sin(a) * np.cos(b), -np.cos(a) * np.cos(b), -np.sin(b)], axis=-1)
 
 
+def _extra(shell):
+    base = {"centre", "low", "high", "radius", "knots", "cubic", "rounds"}
+    if type(shell) is Shell:
+        base |= {"start", "limit"}
+    slots = {s for cls in type(shell).__mro__ for s in getattr(cls, "__slots__", ()) if isinstance(s, str)}
+    names = set(getattr(shell, "__dict__", ())) | slots
+    return {k: getattr(shell, k) for k in sorted(names - base) if hasattr(shell, k)}
+
+
 class Outline:
     """Head and hair as stacked cross-sections: rows of (row, half width, front, back, front power, back power).
 
@@ -137,7 +146,17 @@ class Shell:
 
         # Every lock of hair asks for the same places again whenever it is bent
         grid = self.knots if self.cubic else self.radius
-        form = [type(self), self.centre, self.low, self.high, self.rounds, self.cubic, grid]
+        more = _extra(self)
+        form = [
+            type(self),
+            self.centre,
+            self.low,
+            self.high,
+            self.rounds,
+            self.cubic,
+            grid,
+            *([more] if more else []),
+        ]
         return crew.pieces("places", [p], lambda p: [form, free, p], found)[0].copy()
 
     def front(self, x, y, side=-1.0):

@@ -156,3 +156,61 @@ def test_words_for_postures(tmp_path, capsys):
     with pytest.raises(ValueError, match="unknown view"):
         look(spec, tmp_path / "bad", views=["above"])
     assert not (tmp_path / "bad").exists()
+
+
+def test_main_shot_previews_apply_registered_clearance_and_drape_corrections(tmp_path, monkeypatch):
+    from daedalus.physics.drape import Take
+
+    base_edit = ("ctx.sway(Frame(ctx.coords), rate=60)", "ctx.sway(Frame(ctx.coords), rate=60, laps=1)")
+    plain_spec = toy(tmp_path / "plain", base_edit, pose="step")
+    look(plain_spec, tmp_path / "plain_out", views=["oblique"], poses=["main:6"], height=120)
+
+    clear_code = (
+        "    from daedalus.recast.adjust import Check, Tilt, Window\n"
+        "    ctx.sway_clearance(lambda sk, sw, m, fps: (\n"
+        "        (Check({'hem': 0.0}, lambda p: {'hem': np.maximum(0.0, 20.0 - 80.0 * abs(p[:, -1, 2, 1]))}),),\n"
+        "        (Window('hem', 7, 7, 3, (Tilt({k: 1.0 for k in sw.chains}, (1, 0, 0), 40), Tilt({k: 1.0 for k in sw.chains}, (1, 0, 0), -40))),),\n"
+        "    ))\n"
+        "    under = ctx.block"
+    )
+    clear_spec = toy(tmp_path / "clear", base_edit, ("    under = ctx.block", clear_code), pose="step")
+    look(
+        clear_spec,
+        tmp_path / "clear_ledger",
+        tmp_path / "ledger_c",
+        views=["oblique"],
+        poses=["main:6"],
+        height=120,
+    )
+    look(clear_spec, tmp_path / "clear_once", views=["oblique"], poses=["main:6"], height=120)
+    assert hashes(tmp_path / "clear_ledger") == hashes(tmp_path / "clear_once")
+    assert not np.array_equal(
+        pixels(tmp_path / "plain_out/main-6_oblique.png"),
+        pixels(tmp_path / "clear_once/main-6_oblique.png"),
+    )
+
+    def fake_drape(sk, sw, model, fps, body, plan, *, kernels=None):
+        cape_idx = int(np.where(model["part_names"] == "cape")[0][0])
+        ids = np.flatnonzero(model["part"] == cape_idx)
+        offsets = np.zeros((len(body), len(ids), 3))
+        offsets[6, :, 1] = np.linspace(0.04, 0.12, len(ids))
+        return Take(matrices=body.copy(), ids=ids, offsets=offsets, audit={"accepted": False})
+
+    monkeypatch.setattr("daedalus.physics.drape.drape", fake_drape)
+    drape_edit = ("ctx.sway(Frame(ctx.coords), rate=60)", "ctx.sway(Frame(ctx.coords), rate=240, laps=1)")
+    drape_code = "    ctx.sway_drape(lambda sk, sw, m, fps: None)\n    under = ctx.block"
+    drape_spec = toy(tmp_path / "drape", drape_edit, ("    under = ctx.block", drape_code), pose="step")
+    look(
+        drape_spec,
+        tmp_path / "drape_ledger",
+        tmp_path / "ledger_d",
+        views=["oblique"],
+        poses=["main:6"],
+        height=120,
+    )
+    look(drape_spec, tmp_path / "drape_once", views=["oblique"], poses=["main:6"], height=120)
+    assert hashes(tmp_path / "drape_ledger") == hashes(tmp_path / "drape_once")
+    assert not np.array_equal(
+        pixels(tmp_path / "plain_out/main-6_oblique.png"),
+        pixels(tmp_path / "drape_once/main-6_oblique.png"),
+    )
