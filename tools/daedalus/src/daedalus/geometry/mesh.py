@@ -2,9 +2,12 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 
 import numpy as np
+
+from ..crew import away, together
 
 
 def unit(v):
@@ -215,13 +218,25 @@ def combine(parts, atlas):
 
 def save_obj(path, mesh):
     """Single atlas, UV origin at bottom left. OBJ groups follow contiguous parts."""
-    with path.open("w", encoding="utf-8", newline="\n") as out:
-        for label, attr in (("v", "vertices"), ("vt", "uv"), ("vn", "normals")):
-            np.savetxt(out, mesh[attr], fmt=label + " " + " ".join(["%.17g"] * mesh[attr].shape[1]))
-        last = -1
-        for face in mesh["faces"]:
-            part = mesh["part"][face[0]]
-            if part != last:
-                out.write(f"g {mesh['part_names'][part]}\n")
-                last = part
-            out.write("f " + " ".join(f"{i}/{i}/{i}" for i in face + 1) + "\n")
+    jobs = [
+        *((_rows, label, mesh[attr]) for label, attr in (("v", "vertices"), ("vt", "uv"), ("vn", "normals"))),
+        (_faces, mesh["faces"], mesh["part"], mesh["part_names"]),
+    ]
+    large = len(mesh["faces"]) > 100_000  # then each kind of line is written in a process of its own
+    path.write_bytes(b"".join(together(lambda job: away(*job) if large else job[0](*job[1:]), jobs)))
+
+
+def _rows(label, values):
+    out = StringIO()
+    np.savetxt(out, values, fmt=label + " " + " ".join(["%.17g"] * values.shape[1]))
+    return out.getvalue().encode()
+
+
+def _faces(faces, part, names):
+    out, last = StringIO(), -1
+    for face, own in zip((faces + 1).tolist(), part[faces[:, 0]].tolist(), strict=True):
+        if own != last:
+            out.write(f"g {names[own]}\n")
+            last = own
+        out.write("f " + " ".join(f"{i}/{i}/{i}" for i in face) + "\n")
+    return out.getvalue().encode()

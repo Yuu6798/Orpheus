@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from .finish import finish
-from .paint import GROUPS, colour
+from .paint import GROUPS, KINDS, colour
 
 DIRECTIONS = {"face": [-12, 38], "hair": [-20, 48], "body": [-28, 42], "legs": [-20, 39]}
 SKIN = ("depth", "red", "sheen", "edge")
@@ -59,6 +59,35 @@ def light_direction(angles):
     if abs(pitch) > math.pi / 2:
         raise ValueError("light elevation outside [-90, 90]")
     return [math.sin(yaw) * math.cos(pitch), -math.cos(yaw) * math.cos(pitch), math.sin(pitch)]
+
+
+def styles(names, own, materials, look, size):
+    """Light and outline in numbers, a row for every part: own are the materials of the parts called names.
+
+    style  its group, its kind, onto which groups it casts (a bit for each), and how wide its line is in metres
+    ink    the colour of the line in linear light, and how much deeper than the surface it lies in metres
+    ramp   the band between light and shade, and whether only shadows count, and whether no light counts at all
+    skin   the options of skin, 1 where none is given
+    shade  what the shade leaves of a colour
+    rect   where its paint begins and how far it goes, across and up, in a picture of size (width, height) or its own
+    """
+    lit, line = look["lit"], look["toon"]["outline"]
+    rows: dict = dict(style=[], ink=[], ramp=[], skin=[], shade=[], rect=[])
+    w, h = size
+    for name, material, mask in zip(names, own, look["shadow_masks"], strict=True):
+        info, dry = materials[material], lit.get("painted", {}).get(material, {})
+        wet = lit.get("skin", {}).get(material, {})
+        width, sink = (line.get(k, {}).get(name, 0) * 0.001 for k in ("widths", "sinks"))
+        rows["style"].append([GROUPS.index(info["group"]), KINDS.index(info["kind"]), mask, width])
+        rows["ink"].append([*line["colors"].get(name, [0, 0, 0]), sink])
+        bare = int(material in lit.get("unlit", {}))
+        rows["ramp"].append([*dry.get("band", [0.30, 0.42]), int("shadow_only" in dry), bare])
+        rows["skin"].append([wet.get(k, 1) for k in SKIN])
+        rows["shade"].append(info.get("shade", [0.68, 0.68, 0.79]))
+        x, y, r, b = info["rect"]
+        strip = [(x + 0.5) / w, (h - b + 0.5) / h, (r - x - 1) / w, (b - y - 1) / h]
+        rows["rect"].append([0, 0, 1, 1] if "image" in info else strip)
+    return {key: np.array(row, float) for key, row in rows.items()}
 
 
 def lighting(parts, materials, spec):

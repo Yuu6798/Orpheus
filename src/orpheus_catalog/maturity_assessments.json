@@ -1469,6 +1469,23 @@
       "promotion_criteria": ["今の実装で、実キャラクターの制作 1 本を、組み立てから描画の照合まで通して記録する。"]
     },
     {
+      "ids": ["daedalus.look"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "現行のコードとテスト、合成の見本での照合と計時。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の見本だけで、台帳を使った絵と一度に描いた絵の一致を確かめた。実キャラクターの制作ではまだ使っていない。",
+      "scope": "影・肌・ひだの明暗と輪郭線の付いた絵を、姿勢と向きごとに描き、画素ごとの部品の番号と、設定画からはみ出した所・空いた所の部品名を出す。--ledger を付けると（build も同じ）、変わったブロックだけを作り直す。",
+      "evidence": [
+        {"path": "docs/daedalus.md", "section": "## 変わった部位だけ作り直す", "summary": "命令、できるファイル、見本の人形で測った一致と秒数。"},
+        {"path": "tools/daedalus/tests/test_sheets.py", "section": "def test_laid_together_it_is_the_figure_drawn_at_once", "summary": "ブロックごとに描いて重ねた絵・部品の番号・影が、立ち姿でも動かした姿勢でも、一度に描いた物と同じになる。"},
+        {"path": "tools/daedalus/tests/test_blocks.py", "section": "def test_every_file_of_a_build_is_the_same_bit_for_bit", "summary": "台帳を使って 1 か所だけ変えた組み立てが、台帳なしの組み立てと全部のファイルで同じになる。"},
+        {"path": "tools/daedalus/tests/test_proxy.py", "section": "def test_details_that_come_later_move_as_the_rough_shell_did", "summary": "粗い殻の中に置いた細部が、どの姿勢でも殻の中にとどまる。"}
+      ],
+      "limitations": ["形と重なりを確かめる絵で、つや・光のにじみ・髪の下から透ける眉・表情は入らない。仕上がりは viewer.html で見る。", "組立コードをブロックに分けていない設計書では、部品は毎回作り直す。", "組立コードが自分でパスを書いて開くファイルの変化には気づかない。設計書の files に登録した物だけを見る。", "はみ出しと隙間は、場所と部品名だけを言い、良い悪いは言わない（accepted は常に false）。"],
+      "promotion_criteria": ["実キャラクターの制作 1 本を、ブロックに分けた組立コードと台帳で最後まで通し、台帳なしの組み立てとの一致と、かかった時間を記録する。"]
+    },
+    {
       "ids": ["mv.archive.upload", "mv.archive.fetch", "mv.archive.seal", "mv.archive.unseal"],
       "maturity": "experimental",
       "reason": "手元の偽の Drive と、テスト用の変換プログラムでだけ確認した。実際の Drive と暗号化プログラムでは未確認。",

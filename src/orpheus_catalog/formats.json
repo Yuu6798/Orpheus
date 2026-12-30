@@ -406,6 +406,38 @@
    ]
   },
   {
+   "name": "daedalus-ledger",
+   "role": "cache",
+   "summary": "ブロックごとに、読んだ物・理由・部品・秒数と、どれがどれを受け取り、どれに影を落とすか",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/blocks.py"
+   ],
+   "readers": [
+    "tools/daedalus/src/daedalus/blocks.py"
+   ]
+  },
+  {
+   "name": "daedalus-look",
+   "role": "record",
+   "summary": "姿勢と向きごとの絵の、部品ごとの画素数と、設定画からはみ出した所・空いた所にある部品の名前",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/sheets.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "daedalus-manifest",
    "role": "record",
    "summary": "立体モデルの入力、組立コード、環境と出力の指紋",

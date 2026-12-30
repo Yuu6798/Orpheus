@@ -259,6 +259,19 @@ def test_a_leg_never_leaves_its_skirt(holds):
         assert deep < 1.5 * C.px_to_m and not left and report["apart_mm"] < 25
 
 
+def test_thick_cloth_keeps_its_inner_side_off_a_leg_between_two_chains():
+    bones, deep = humanoid(C, {}), {}
+    for thick in (0.0, 4.0):
+        sway = Sway(Frame(C))
+        columns = skirt(sway, bones, together=False)
+        sway.sheet(columns, ring=True, thick=thick)
+        full = sway.grow(bones)
+        base = clip(full, 1.0, Thigh_L="x-55", Shin_L="x75", Thigh_R="x25")
+        out, _ = sway.run(full, base, (60, 1))
+        deep[thick] = poke(full, base, tips(sway, out).reshape(len(out), len(columns), -1, 3))[0] / C.px_to_m
+    assert deep[0.0] > -1 and deep[4.0] < -2.5  # pixels: the middle of the cloth, from the skin of the leg
+
+
 def test_a_quick_knee_needs_finer_steps():
     bones = humanoid(C, {})
 
