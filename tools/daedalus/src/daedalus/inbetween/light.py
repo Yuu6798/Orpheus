@@ -12,11 +12,12 @@ from scipy import ndimage, sparse
 
 from ..coords import VIEWS
 from ..geometry.mesh import area_vectors, normals, unit
-from ..render import fragments
+from ..render import drawing as runs_of
+from ..render import fragments, solid
 from ..rig.skinning import LEVELS
 from .surface import FAR, SHOWN, Points, kinds, neighbours, visible
 
-CELLS = 17  # of the table, across the directions that a surface can face
+CELLS = 25  # along each side of the table of the directions that a surface can face
 FLOOR = 0.004  # keeps the logarithm of black finite
 FEATHER = 16  # pixels over which a drawing fades out towards its own contours
 NEAR = 8  # drawings that are always asked, the closest poses first
@@ -44,11 +45,11 @@ def way(turn, height):
 
 
 class Body:
-    """The figure in the space of the camera, in metres."""
+    """The figure in metres, in the space where its light stands still: that of the camera, or of a bone."""
 
-    def __init__(self, mesh, camera):
+    def __init__(self, mesh, camera, bone=None):
         c, s = VIEWS[camera.view]
-        self.mesh, self.pixel = mesh, camera.pixel
+        self.mesh, self.pixel, self.bone = mesh, camera.pixel, bone
         self.axes = np.array([[c, s, 0], [0, 0, 1], [s, -c, 0]], float)
         rest, faces = mesh["vertices"], mesh["faces"]
         self.rest = mesh["normals"] if "normals" in mesh else normals(rest, faces, mesh.get("seam"))
@@ -56,21 +57,23 @@ class Body:
         self.flip = np.where(np.einsum("ij,ij->i", across, self.rest[faces].sum(1)) < 0, -1.0, 1.0)
         self.area = np.linalg.norm(across, axis=1) / 2
 
-    def places(self, now, pixel=None):
+    def still(self, matrices):
+        """Turns rows from the space of the camera to that of the light."""
+        if self.bone is None:
+            return np.eye(3)
+        u, _, v = np.linalg.svd(self.axes @ matrices[self.bone, :3, :3] @ self.axes.T)
+        return u @ v
+
+    def places(self, now, matrices, pixel=None):
         pixel = pixel or self.pixel
-        return np.column_stack((now.screen * [pixel, -pixel], now.depth))
+        return np.column_stack((now.screen * [pixel, -pixel], now.depth)) @ self.still(matrices)
 
     def turned(self, matrices):
         joints, weights = self.mesh["joints"], self.mesh["weights"] / LEVELS
         bent = np.zeros_like(self.rest)
         for bone, weight in zip(joints.T, weights.T, strict=True):
             bent += weight[:, None] * np.einsum("nij,nj->ni", matrices[bone, :3, :3], self.rest)
-        return (unit(bent) @ self.axes.T).astype(np.float32)
-
-    def carried(self, matrix):
-        """How a bone turns what is fixed to it, in the space of the camera."""
-        u, _, v = np.linalg.svd(self.axes @ matrix[:3, :3] @ self.axes.T)
-        return u @ v
+        return (unit(bent) @ self.axes.T @ self.still(matrices)).astype(np.float32)
 
     def on(self, values, points):
         return np.einsum("ij,ijk->ik", points.shares, values[self.mesh["faces"][points.faces]])
@@ -89,10 +92,29 @@ class Body:
         return Points(faces, np.column_stack((1 - u - v, u, v)), np.ones(count))
 
 
+def there(mesh, paint):
+    """A test for places on faces: False where a texture has a hole. None if no texture has any."""
+    draws, maps = runs_of(mesh, paint)
+    if not any(cutoff for *_, cutoff in draws):
+        return None
+    ends = [end for _, end, _, _ in draws]
+
+    def whole(faces, shares):
+        runs, keep = np.searchsorted(ends, faces, side="right"), np.ones(len(faces), bool)
+        for run in np.unique(runs):
+            _, _, key, cutoff = draws[run]
+            if cutoff:
+                at = runs == run
+                keep[at] = solid(mesh, maps[key], cutoff, mesh["faces"][faces[at]], shares[at])
+        return keep
+
+    return whole
+
+
 class Shadow:
     """How far the figure rises towards the light, on a grid across it. What lies deeper gets none."""
 
-    def __init__(self, towards, places, texel, faces=None):
+    def __init__(self, towards, places, texel, faces=None, whole=None):
         side = unit(np.cross([0.0, 1.0, 0.0] if abs(towards[1]) < 0.99 else [0.0, 0.0, 1.0], towards))
         self.axes = np.stack((side, np.cross(towards, side), towards))
         spot = places @ self.axes.T
@@ -107,7 +129,8 @@ class Shadow:
             np.maximum.at(self.top, y * self.size[0] + x, spot[:, 2])
         else:
             for at, face, shares in fragments(flat, faces, *self.size.tolist()):
-                np.maximum.at(self.top, at, (spot[faces[face], 2] * shares).sum(1))
+                rise = (spot[faces[face], 2] * shares).sum(1)
+                np.maximum.at(self.top, at, rise if whole is None else np.where(whole(face, shares), rise, -np.inf))
 
     def open(self, places, normal):
         """1 where the light arrives, 0 in the shadow of something else, and between them at its edge."""
@@ -122,8 +145,13 @@ class Shadow:
 
 
 def cells(normal, lit, kind=None, tables=1):
-    """Which cells of the table light each row: four around its normal, in the light and in the shadow."""
-    x, y = (np.clip(normal[:, :2], -1, 1).T + 1) / 2 * (CELLS - 1)
+    """Which cells of the table light each row: four around its normal, in the light and in the shadow.
+
+    All directions lie on a square like an unfolded octahedron, with the far side at its corners.
+    """
+    spread = normal / np.maximum(abs(normal).sum(1, keepdims=True), 1e-9)
+    folded = (1 - abs(spread[:, 1::-1])) * np.where(spread[:, :2] < 0, -1, 1)
+    x, y = (np.where(spread[:, 2:] < 0, folded, spread[:, :2]).T + 1) / 2 * (CELLS - 1)
     i, j = np.minimum(x.astype(int), CELLS - 2), np.minimum(y.astype(int), CELLS - 2)
     u, v = x - i, y - j
     flat = i * CELLS + j + np.array([[0], [1], [CELLS], [CELLS + 1]])
@@ -153,10 +181,9 @@ class Seen:
         return Seen(*(column[keep] for column in vars(self).values()))
 
 
-def gather(body, drawings, turned, kind, limit):
+def gather(body, drawings, places, turned, kind, limit):
     """Look up what each drawing shows in all of them."""
     rows, count = [], 0
-    places = {k: body.places(d) for k, d in drawings.items()}
     for drawing in drawings.values():
         _, points = visible(body.mesh, drawing, limit)
         for k, other in drawings.items():
@@ -225,7 +252,7 @@ def settle(seen, lit, rounds, tables=1, prior=None):
     return table, float((seen.weight * np.minimum(miss, 0.5)).sum() / max(seen.weight.sum(), 1e-9))
 
 
-def find(seen, bodies, carried, finest):
+def find(seen, bodies, finest):
     """The direction whose shades and shadows leave the drawings least apart. bodies: places over the figure."""
     known = {}
     cuts = {k: np.flatnonzero(seen.drawing == k) for k in bodies}
@@ -237,9 +264,9 @@ def find(seen, bodies, carried, finest):
         if key not in known:
             lit = np.empty(len(seen.place))
             for k, body in bodies.items():
-                shadow = Shadow(carried[k] @ way(*key), body, texel[k])
+                shadow = Shadow(way(*key), body, texel[k])
                 lit[cuts[k]] = shadow.open(seen.where[cuts[k]], seen.normal[cuts[k]])
-            known[key] = settle(seen, lit, 6)[1]
+            known[key] = settle(seen, lit, 15)[1]  # with fewer rounds, the other side of the figure can win
         return known[key]
 
     around, few = range(-150, 151, 50), (-120, 0, 120)
@@ -268,33 +295,34 @@ def find(seen, bodies, carried, finest):
 class Light:
     """The light of the drawings: its direction, what it does to each material, and the drawings without it."""
 
-    def __init__(self, mesh, camera, drawings, matrices, given=None, bone=None):
+    def __init__(self, mesh, paint, camera, drawings, matrices, given=None, bone=None):
         """bone: the number of the bone that carries the light. Without one it stays with the camera."""
-        self.mesh, self.drawings, self.body, self.bone = mesh, drawings, Body(mesh, camera), bone
-        body = self.body
+        self.mesh, self.drawings, self.whole = mesh, drawings, there(mesh, paint)
+        self.body = body = Body(mesh, camera, bone)
         self.kind = kinds(mesh)[mesh["part"][mesh["faces"][:, 0]]]
         turned = {k: body.turned(matrices[k]) for k in drawings}
         self.texel = 1.5 * camera.pixel
         cloud = body.scatter(int(np.clip(4 * body.area.sum() / self.texel**2, 20000, 300000)))
-        figures = {k: body.on(body.places(d), cloud) for k, d in drawings.items()}
-        seen = gather(body, drawings, turned, self.kind, 100000 // len(drawings))
+        if self.whole is not None:
+            cloud = cloud[self.whole(cloud.faces, cloud.shares)]
+        places = {k: body.places(d, matrices[k]) for k, d in drawings.items()}
+        figures = {k: body.on(p, cloud) for k, p in places.items()}
+        seen = gather(body, drawings, places, turned, self.kind, 100000 // len(drawings))
         if not len(seen.place):
             raise ValueError("the light needs two drawings that show the same places")
-        self.before = settle(seen, np.ones(len(seen.place)), 6)[1]
-        carried = {k: self.carried(matrices[k]) for k in drawings}
-        self.turn, self.height = given or find(seen.thin(3), figures, carried, self.texel)
+        self.before = settle(seen, np.ones(len(seen.place)), 20)[1]
+        self.turn, self.height = given or find(seen.thin(1 + len(seen.place) // 90000), figures, self.texel)
         lit, shown = np.empty(len(seen.place)), {}
         for k, drawing in drawings.items():
-            places = body.places(drawing)
-            shadow = self.shadow(matrices[k], places)
+            shadow = self.shadow(places[k])
             at = seen.drawing == k
             lit[at] = shadow.open(seen.where[at], seen.normal[at])
             flat, points = visible(mesh, drawing)
             normal = body.facing(turned[k], points)
-            shown[k] = flat, points.faces, normal, shadow.open(body.on(places, points), normal)
+            shown[k] = flat, points.faces, normal, shadow.open(body.on(places[k], points), normal)
         pooled = settle(seen, lit, 20)[0]
         self.table, self.after = settle(seen, lit, 12, int(self.kind.max()) + 1, pooled)
-        few = np.arange(0, len(cloud.faces), len(cloud.faces) // 1500)
+        few = np.arange(0, len(cloud.faces), max(1, len(cloud.faces) // 1500))
         self.cloud = cloud[few]
         self.shapes = {k: self.shape(figure[few]) for k, figure in figures.items()}
         self.bare = {k: self.strip(drawing, *shown.pop(k)) for k, drawing in drawings.items()}
@@ -304,12 +332,8 @@ class Light:
         apart = dict(before=round(self.before, 4), after=round(self.after, 4))
         return dict(turn_deg=float(self.turn), height_deg=float(self.height), apart=apart)
 
-    def carried(self, matrices):
-        return np.eye(3) if self.bone is None else self.body.carried(matrices[self.bone])
-
-    def shadow(self, matrices, places):
-        towards = self.carried(matrices) @ way(self.turn, self.height)
-        return Shadow(towards, places, self.texel, self.mesh["faces"])
+    def shadow(self, places):
+        return Shadow(way(self.turn, self.height), places, self.texel, self.mesh["faces"], self.whole)
 
     @staticmethod
     def shape(figure):
@@ -337,9 +361,9 @@ class Light:
         A drawing counts more the closer its pose, the way the surface faced and the light on it are to the frame.
         """
         mesh, body = self.mesh, self.body
-        places = body.places(now, pixel)
+        places = body.places(now, matrices, pixel)
         normal = body.facing(body.turned(matrices), points)
-        lit = self.shadow(matrices, places).open(body.on(places, points), normal)
+        lit = self.shadow(places).open(body.on(places, points), normal)
         shape = self.shape(body.on(places, self.cloud))
         apart = {k: np.linalg.norm(q - shape, axis=1).mean() for k, q in self.shapes.items() if k != skip}
         first = 1 if frame in apart else NEAR  # its own frame needs no other drawing

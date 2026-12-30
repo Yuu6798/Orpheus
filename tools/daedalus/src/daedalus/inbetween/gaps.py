@@ -175,7 +175,7 @@ def adaptive(take, plan, target, drawings=None):
         if light is not None:
             bone = skeleton["names"].index(light["bone"]) if "bone" in light else None
             given = (light["turn_deg"], light["height_deg"]) if "turn_deg" in light else None
-            lamp = Light(mesh, camera, views, matrices, given, bone)
+            lamp = Light(mesh, paint, camera, views, matrices, given, bone)
             colours["light"] = lamp.found()
         if len(views) > 1:
             colours["redrawn"] = [round(n, 3) for n in redrawn(mesh, paint, matrices, views, camera, lamp)]

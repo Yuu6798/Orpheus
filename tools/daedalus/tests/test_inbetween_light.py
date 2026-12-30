@@ -9,7 +9,7 @@ from daedalus.geometry.mesh import normals, unit
 from daedalus.inbetween import inbetween
 from daedalus.inbetween.bridge import sealed
 from daedalus.inbetween.gaps import finish
-from daedalus.inbetween.light import Light, Shadow, colours, tones, way
+from daedalus.inbetween.light import Light, Shadow, colours, there, tones, way
 from daedalus.inbetween.surface import Camera, compose, drawn, pose, spots, visible
 from daedalus.render import render
 from daedalus.rig.skinning import LEVELS, blend
@@ -132,9 +132,9 @@ def test_the_light_is_found_taken_off_and_put_back(tmp_path):
 
 
 def test_a_bone_carries_the_light_when_the_camera_is_baked_into_the_take(tmp_path):
-    """The camera looks from below and then from above. The lamp stays where it is on the floor."""
-    tilt = np.stack([rotation("x", a) for a in np.linspace(-32, 32, 5)])
-    turn = np.stack([rotation("z", a) for a in np.linspace(-70, 70, 5)])
+    """The camera rises and circles the doll, which turns as well. The lamp stays where it is on the floor."""
+    tilt = np.stack([rotation("x", a) @ rotation("z", 1.4 * a) for a in np.linspace(-32, 32, 5)])
+    turn = np.stack([rotation("z", a) for a in np.linspace(-150, 150, 5)])
     take, matrices = filmed(tmp_path, tilt @ turn, lamp=tilt)
     camera = Camera(CAMERA.coords, "front", (168, 190), (84, 8), 0.5)
     mesh, skeleton, paint = sealed(take)
@@ -145,13 +145,13 @@ def test_a_bone_carries_the_light_when_the_camera_is_baked_into_the_take(tmp_pat
         picture = lit(mesh, paint, bones, towards[k], camera)
         views[k] = drawn(mesh, pose(mesh, paint, bones, camera), camera.pixel, None, picture)
     bone = skeleton["names"].index("lamp")
-    fixed, carried = Light(mesh, camera, views, matrices), Light(mesh, camera, views, matrices, None, bone)
+    fixed, carried = (Light(mesh, paint, camera, views, matrices, None, b) for b in (None, bone))
     assert aside(carried.turn, carried.height) < 12
-    assert carried.after < fixed.after < fixed.before == carried.before
-    told = Light(mesh, camera, views, matrices, (carried.turn, carried.height), bone)
+    assert carried.after < carried.before < fixed.after < fixed.before
+    told = Light(mesh, paint, camera, views, matrices, (carried.turn, carried.height), bone)
     assert told.after == carried.after
     with pytest.raises(ValueError, match="two drawings"):
-        Light(mesh, camera, {0: views[0]}, matrices)
+        Light(mesh, paint, camera, {0: views[0]}, matrices)
 
 
 def test_a_light_from_below_is_found(tmp_path):
@@ -164,7 +164,7 @@ def test_a_light_from_below_is_found(tmp_path):
     for k, bones in enumerate(matrices):
         picture = lit(mesh, paint, bones, np.array([right, -near, up]), camera)
         views[k] = drawn(mesh, pose(mesh, paint, bones, camera), camera.pixel, None, picture)
-    light = Light(mesh, camera, views, matrices)
+    light = Light(mesh, paint, camera, views, matrices)
     assert aside(light.turn, light.height, sun) < 12
 
 
@@ -181,6 +181,20 @@ def test_a_card_throws_its_shadow_away_from_the_light():
     wall = np.column_stack((x, np.zeros(50), np.zeros(50)))
     open_ = shadow.open(wall, np.tile([0.0, 0.0, 1.0], (50, 1)))
     assert not open_[(x > -14) & (x < -6)].any() and (open_[(x < -16) | (x > -4)] == 1).all()
+
+
+def test_a_hole_in_a_texture_throws_no_shadow(tmp_path):
+    demo(tmp_path / "doll")
+    mesh, _, paint = sealed(tmp_path / "doll/take")
+    faces, towards = mesh["faces"], way(*SUN)
+    assert there(mesh, paint) is None
+    name = mesh["materials"][0]
+    paint.images["net.png"] = np.array([[[32, 64, 192, 0]]], np.uint8)
+    paint.materials[name].update(image="net.png", alpha_cutoff=0.5)
+    left = faces[np.array(mesh["materials"])[mesh["part"][faces[:, 0]]] != name]
+    assert 0 < len(left) < len(faces)
+    cut = Shadow(towards, mesh["vertices"], 0.01, faces, there(mesh, paint))
+    assert np.array_equal(cut.top, Shadow(towards, mesh["vertices"], 0.01, left).top)
 
 
 def test_tones_come_back():
