@@ -17,6 +17,7 @@ from ..rig.skinning import LEVELS, blend
 
 SHOWN = 0.25  # of the four neighbouring pixels
 FAR = 3.0  # enlarged more than this counts as stretched
+BROAD, CLEAR = 6, 16  # a difference in colour counts if it is this wide in pixels and this strong out of 255
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,11 @@ class Camera:
         width, height = (-(-n // factor) for n in self.size)
         x, y = self.origin
         return Camera(self.coords, self.view, (width, height), (x / factor, y / factor), self.scale / factor)
+
+    def finer(self):
+        """Two pixels in each direction for every one."""
+        (width, height), (x, y) = self.size, self.origin
+        return Camera(self.coords, self.view, (2 * width, 2 * height), (2 * x, 2 * y), 2 * self.scale)
 
 
 @dataclass(frozen=True)
@@ -124,8 +130,9 @@ class Drawing(Pose):
     trust: np.ndarray
 
 
-def pose(mesh, paint, matrices, camera):
-    posed = blend(mesh["vertices"], mesh["joints"], mesh["weights"] / LEVELS, matrices)
+def pose(mesh, paint, matrices, camera, posed=None):
+    if posed is None:
+        posed = blend(mesh["vertices"], mesh["joints"], mesh["weights"] / LEVELS, matrices)
     which = np.empty(camera.size[::-1], np.int32)
     front = np.empty(camera.size[::-1])
     window = camera.coords, camera.view, camera.size, camera.origin, camera.scale
@@ -218,23 +225,51 @@ def fill(mesh, xy, faces, colour, shown):
         colour[here] = colour[pool[KDTree(xy[pool]).query(xy[here])[1]]]
 
 
-def compose(mesh, now, drawings, frame, pixel, line=None):
-    """Mix the drawings on both sides by time and by how squarely they show a point.
+def spots(mesh, now, pixel, fine=None):
+    """The pixels of the figure, the places to look up for them, and the share of its pixel that each stands for.
 
-    The others are asked for what these two do not show, or show at too steep an angle. Returns the picture,
-    and how far each point was enlarged, for the points whose paint counts.
+    With a finer pose, a pixel that a contour or another part runs through takes four places instead of one.
     """
     flat, points = visible(mesh, now)
+    if fine is None:
+        return flat, points, np.ones(len(flat))
+    height, width = now.which.shape
+
+    def fours(picture):
+        return picture.reshape(height, 2, width, 2).transpose(0, 2, 1, 3).reshape(-1, 4)
+
+    which, front = fours(fine.which), fours(fine.front)
+    ink = which >= 0
+    part = np.where(ink, mesh["part"][mesh["faces"][np.where(ink, which, 0), 0]], -1)
+    calm = (now.which.reshape(-1) >= 0) & ink.all(1) & (part == part[:, :1]).all(1)
+    calm &= np.ptp(np.where(ink, front, 0), axis=1) < 6 * pixel
+    small, corners = visible(mesh, fine)
+    y, x = np.divmod(small, 2 * width)
+    small = y // 2 * width + x // 2
+    one, four = points[calm[flat]], corners[~calm[small]]
+    flat, small = flat[calm[flat]], small[~calm[small]]
+    both = [np.concatenate(pair) for pair in zip(vars(one).values(), vars(four).values(), strict=True)]
+    both[2][len(flat) :] /= 4  # in pixels of the frame
+    return np.concatenate((flat, small)), Points(*both), np.repeat([1, 0.25], [len(flat), len(small)])
+
+
+def mix(mesh, points, drawings, frame, pixel):
+    """Mix the drawings on both sides by time and by how squarely they show a point.
+
+    The others are asked for what these two do not show, or show at too steep an angle. Returns the colours,
+    whether any drawing shows a point, and how far each point was enlarged.
+    """
     before = max((k for k in drawings if k <= frame), default=None)
     after = min((k for k in drawings if k > frame), default=None)
     near = {k: 1.0 for k in (before, after) if k is not None}
     if before is not None and after is not None:
         near = {before: (after - frame) / (after - before), after: (frame - before) / (after - before)}
         near = {k: weight for k, weight in near.items() if weight}  # its own frame needs no other drawing
-    best, total, colour = np.full(len(flat), np.inf), np.zeros(len(flat)), np.zeros((len(flat), 3))
+    n = len(points.faces)
+    best, total, colour = np.full(n, np.inf), np.zeros(n), np.zeros((n, 3))
     for k in [*near, *sorted(drawings.keys() - near, key=lambda k: (abs(k - frame), k))]:
         drawing = drawings[k]
-        part = np.arange(len(flat)) if k in near else np.flatnonzero(best > FAR)
+        part = np.arange(n) if k in near else np.flatnonzero(best > FAR)
         around, shares, enlarged = neighbours(mesh, points[part], drawing, pixel)
         shown = (shares * drawing.cover.reshape(-1)[around]).sum(0) > SHOWN
         weight = near.get(k, 1.0) * shown / np.maximum(enlarged, 1) ** 2
@@ -242,11 +277,26 @@ def compose(mesh, now, drawings, frame, pixel, line=None):
         colour[part] += np.einsum("kn,knc->nc", shares, drawing.pixels.reshape(-1, 4)[around, :3])
         total[part] += shares.sum(0)
         best[part] = np.where(shown, np.minimum(best[part], enlarged), best[part])
-    distance = np.empty(0) if line is None else now.contour(mesh, pixel)
-    free = now.painted(mesh, distance, line).reshape(-1)[flat]
     shown = total > 0
+    colour[shown] /= total[shown, None]
+    return colour, shown, best
+
+
+def compose(mesh, now, drawings, frame, pixel, line=None, fine=None, light=None, matrices=None):
+    """Paint a frame with the drawings. The light, if they have any, is taken off them and put back anew.
+
+    Returns the picture, and how far each point was enlarged, for the points whose paint counts.
+    """
+    flat, points, share = spots(mesh, now, pixel, fine)
+    if light is None:
+        colour, shown, best = mix(mesh, points, drawings, frame, pixel)
+    else:
+        colour, shown, best = light.mix(now, pixel, matrices, points, flat, frame)
+    distance, free = np.empty(0), np.ones(len(flat), bool)
+    if line is not None:
+        distance = now.contour(mesh, pixel)
+        free = now.painted(mesh, distance, line).reshape(-1)[flat]
     if shown.any():
-        colour[shown] /= total[shown, None]
         fill(mesh, np.column_stack(np.divmod(flat, now.which.shape[1])), points.faces, colour, shown)
     elif free.any():
         # A sliver at the edge of the window, which the planner missed. It still counts as unseen.
@@ -254,8 +304,47 @@ def compose(mesh, now, drawings, frame, pixel, line=None):
         if not len(known):
             raise ValueError(f"no drawing shows anything of frame {frame}")
         colour[:] = known.mean(0)
+    count = np.bincount(flat, share, now.which.size)
+    ink = count > 0
     pixels = np.zeros((now.which.size, 4), np.uint8)
-    pixels[flat, :3] = np.clip(np.rint(colour), 0, 255)
-    pixels[flat, 3] = 255
+    for channel, values in enumerate(colour.T):
+        summed = np.bincount(flat, share * values, now.which.size)
+        pixels[ink, channel] = np.clip(np.rint(summed[ink] / count[ink]), 0, 255)
+    pixels[:, 3] = np.rint(255 * count)
     pixels = pixels.reshape(*now.which.shape, 4)
+    if fine is not None:  # every pixel counts the same
+        again = np.repeat(np.arange(len(flat)), np.rint(4 * share).astype(int))
+        best, points, free = best[again], points[again], free[again]
     return (pixels if line is None else line.draw(pixels, distance)), best[free], points[free]
+
+
+def redrawn(mesh, paint, matrices, drawings, camera, light=None):
+    """Make every drawing anew from the others: percent of it that comes out in a clearly different colour.
+
+    No finished film is needed for this. Shades that sit differently in every drawing show up here, while the
+    other checks only look at what is covered.
+    """
+    factor = max(1, min(camera.size) // 360)
+    small = camera.smaller(factor)
+    rows = []
+    for k, own in drawings.items():
+        now = pose(mesh, paint, matrices[k], small)
+        flat, points = visible(mesh, now)
+        points = Points(points.faces, points.shares, points.area * factor**2)
+        if light is None:
+            others = {j: drawing for j, drawing in drawings.items() if j != k}
+            colour, shown, _ = mix(mesh, points, others, k, camera.pixel)
+        else:
+            colour, shown, _ = light.mix(now, small.pixel, matrices[k], points, flat, k, skip=k)
+        around, shares, _ = neighbours(mesh, points, own, camera.pixel)
+        shares = shares * own.trust.reshape(-1)[around]
+        total = shares.sum(0)
+        shown &= total > 0
+        real = np.einsum("kn,knc->nc", shares, own.pixels.reshape(-1, 4)[around, :3])[shown] / total[shown, None]
+        off = np.zeros((now.which.size, 4))
+        off[flat[shown], :3], off[flat[shown], 3] = colour[shown] - real, 1
+        wide = BROAD / factor
+        off = ndimage.gaussian_filter(off.reshape(*now.which.shape, 4), (wide, wide, 0)).reshape(-1, 4)[flat[shown]]
+        off = abs(off[:, :3]).max(1) / np.maximum(off[:, 3], 1e-6)
+        rows.append(100 * float((off > CLEAR).mean()) if len(off) else 0.0)
+    return rows
