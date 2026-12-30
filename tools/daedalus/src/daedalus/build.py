@@ -3,15 +3,18 @@
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from types import ModuleType
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
 from . import films
+from .blocks import Ledger
 from .contract import MANIFEST, Design, destination, digest, engine, environment, hashes, read, write
 from .coords import Coords
 from .craft.sway import Sway
+from .crew import together
 from .exporters.glb import export
 from .exporters.model3d import surface_plan
 from .exporters.terpsichore import export_bind
@@ -24,12 +27,12 @@ from .geometry.sdf import solid
 from .layers import Layer
 from .look.npr import lighting
 from .look.outline import rim_tube
-from .look.paint import atlas, painted
+from .look.paint import Atlas, atlas, painted
 from .measure import review
 from .parts import waistband
 from .physics.pose import contacts
 from .render import render
-from .rig.bind import bind, layer_report
+from .rig.bind import layer_report
 from .rig.skeleton import humanoid
 from .tables import Sections, measured_rows
 from .viewer.builder import write_viewer
@@ -46,7 +49,10 @@ class Assembly:
     chains: Any = None
     _clearance: Any = None
     _drape: Any = None
+    ledger: Ledger = field(default_factory=Ledger)
     _digests: dict = field(default_factory=dict)
+
+    painted = staticmethod(painted)
 
     @property
     def spec(self):
@@ -92,6 +98,11 @@ class Assembly:
         if self.chains is None or self.chains.laps != 1:
             raise ValueError("sway_drape requires a non-looping sway declaration")
         self._drape = evaluate, kernels
+
+    def block(self, name, make, *args, **options):
+        """The parts that make(ctx, *args) gives, as one block of the character. With a ledger they are kept until
+        something that they read has changed, see `blocks`."""
+        return self.ledger.block(self, name, make, args, options)
 
     def picture(self, name, pixels):
         """Keep a picture painted by the recipe. Materials name it: {"picture": "hair", "group": "hair"}."""
@@ -194,12 +205,14 @@ class Assembly:
         sys.modules[module.__name__] = module  # a dataclass looks its module up
         try:
             exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+            self.ledger.recipe(path, module, self.design.inputs)
             assemble = getattr(module, "assemble", None)
             if not callable(assemble):
                 raise ValueError("recipe must provide assemble(ctx)")
             return self._parts(assemble(self))
         finally:
             sys.modules.pop(module.__name__, None)
+            self.ledger.stop()
 
     def _parts(self, items):
         if not isinstance(items, Iterable) or isinstance(items, (str, bytes, dict)):
@@ -228,15 +241,15 @@ class Assembly:
         return path
 
 
-def _motion(assembly, film, skeleton, mesh, coords, config, folder):
+def _motion(assembly, film, skeleton, mesh, coords, config, folder, keep=films.now):
     if assembly._drape is None:
-        return film.swing(skeleton, coords, config, assembly.chains)
+        return film.swing(skeleton, coords, config, assembly.chains, keep)
     from .physics.drape import drape
 
     if film.way is not None or np.any(np.asarray(film.air) != 0):
         raise ValueError("sway_drape requires a single shot without gait wind")
     # Keep rig.chains drivers, skip the redundant main-shot sway integration.
-    body, points, _ = film.swing(skeleton, coords, config, None)
+    body, points, _ = film.swing(skeleton, coords, config, None, keep)
     evaluate, kernels = assembly._drape
     plan = evaluate(skeleton, assembly.chains, mesh, film.fps)
     take = drape(skeleton, assembly.chains, mesh, film.fps, body, plan, kernels=kernels)
@@ -246,23 +259,67 @@ def _motion(assembly, film, skeleton, mesh, coords, config, folder):
     return take.matrices, points, None
 
 
-def construct(design, folder):
+def main_shot(assembly, film, skeleton, mesh, coords, config, keep=films.now):
+    """Solve the main motion with any registered sway_drape or sway_clearance, returning (matrices, cloth)."""
+    if assembly._drape is not None:
+        from .physics.drape import drape
+
+        if film.way is not None or np.any(np.asarray(film.air) != 0):
+            raise ValueError("sway_drape requires a single shot without gait wind")
+        body, _, _ = film.swing(skeleton, coords, config, None, keep)
+        evaluate, kernels = assembly._drape
+        plan = evaluate(skeleton, assembly.chains, mesh, film.fps)
+        take = drape(skeleton, assembly.chains, mesh, film.fps, body, plan, kernels=kernels)
+        film.swayed = take.matrices[:, -len(assembly.chains.bones) :]
+        cloth = (take.ids, take.offsets) if np.any(take.offsets) else None
+        return take.matrices, cloth
+    transforms, _, _ = film.swing(skeleton, coords, config, assembly.chains, keep)
+    if assembly._clearance is not None:
+        from .recast.adjust import fit
+
+        if not assembly.chains:
+            raise ValueError("sway_clearance needs at least one sway chain")
+        evaluate, budget = assembly._clearance
+        checks, windows = evaluate(skeleton, assembly.chains, mesh, film.fps)
+        transforms, _ = fit(skeleton, assembly.chains, film.fps, transforms, checks, windows, budget=budget)
+        film.swayed = transforms[:, -len(assembly.chains.bones) :]
+    return transforms, None
+
+
+class Figure(NamedTuple):
+    """A character on its bones, before any file is written."""
+
+    assembly: Assembly
+    parts: list
+    paint: Atlas
+    look: dict
+    mesh: dict
+    skeleton: Any
+
+
+def figure(design, ledger):
     spec = design.data
-    coords = Coords(**spec["coords"])
-    assembly = Assembly(design, coords)
+    assembly = Assembly(design, Coords(**spec["coords"]), ledger=ledger)
     parts = assembly.parts()
     paint = atlas(spec["materials"], resolve=assembly.finish, pictures=assembly.pictures, **spec.get("atlas", {}))
-    paint.save(folder / "paint.png")
-    write(folder / "materials.json", paint.materials)
-    write(folder / "look.json", lighting(parts, paint.materials, spec))
+    look = lighting(parts, paint.materials, spec)
     mesh = combine(parts, paint)
+    if assembly.cast is None and "move_names" in mesh:
+        raise ValueError("parts carry moves, but the recipe gave no table: ctx.expressions(cast)")
+    skeleton = assembly.skeleton
+    ledger.bind(mesh, parts, assembly.coords, skeleton, spec.get("rig", {}))
+    return Figure(assembly, parts, paint, look, mesh, skeleton)
+
+
+def construct(design, folder, ledger):
+    assembly, parts, paint, look, mesh, skeleton = figure(design, ledger)
+    spec, coords = design.data, assembly.coords
+    config = spec.get("rig", {})
+    paint.save(folder / "paint.png", ledger.picture)
+    write(folder / "materials.json", paint.materials)
+    write(folder / "look.json", look)
     if assembly.cast is not None:
         assembly.cast.save(folder, mesh, paint)
-    elif "move_names" in mesh:
-        raise ValueError("parts carry moves, but the recipe gave no table: ctx.expressions(cast)")
-    config = spec.get("rig", {})
-    skeleton = assembly.skeleton
-    bind(mesh, parts, coords, skeleton, config)
     soles = export_bind(folder, skeleton, mesh)
     if "recast" in spec:
         if spec["recast"] is not True:
@@ -270,8 +327,8 @@ def construct(design, folder):
         from .recast.rig import snapshot
 
         snapshot(folder, skeleton, assembly.chains)
-    film = films.main(design, skeleton, mesh)
-    others = list(films.others(design, skeleton, mesh))
+    film = films.main(design, skeleton, mesh, keep=ledger.keep)
+    others = list(films.others(design, skeleton, mesh, ledger.keep))
     if film.report:
         write(folder / "gait.json", dict(film.report, accepted=False))
     checks = config.get("surface_checks", [])
@@ -281,7 +338,14 @@ def construct(design, folder):
         surface_plan(check, mesh["part_names"], len(film.base))
     played = dict(source=film.source, fps=film.fps, frames=len(film.base), soles=soles, accepted=False)
     write(folder / "playback.json", played | (dict(marks=film.marks) if film.marks else {}))
-    transforms, points, report = _motion(assembly, film, skeleton, mesh, coords, config, folder)
+
+    def main_motion(sk, cd, cfg, _ch, kp):
+        return _motion(assembly, film, sk, mesh, cd, cfg, folder, kp)
+
+    how = skeleton, coords, config, assembly.chains, ledger.keep
+    (transforms, points, report), *_, breath = together(
+        lambda solve: solve(*how), [main_motion, *(partial(films.beside, f) for f in others), films.breath]
+    )
     if assembly._clearance is not None:
         from .recast.adjust import fit
 
@@ -308,32 +372,30 @@ def construct(design, folder):
     np.savez(folder / "model.npz", **mesh)
     export(folder, mesh, skeleton, spec.get("vrm"), transforms if "motion" in spec else None, film.fps)
     views = coords.cameras(spec)
-    for view, frame in views.items():
-        image = render(mesh, paint, coords, view, frame["size"], frame["origin"], frame.get("scale", 1))
-        image.save(folder / f"{view}.png")
-    audit = {}
-    for view in ("oblique", "oblique_right"):
-        frame = views.get(view, views.get("front"))
-        if not frame:
-            continue
-        audit[view] = {}
-        image = render(
-            mesh, paint, coords, view, frame["size"], frame["origin"], frame.get("scale", 1), clay=audit[view]
-        )
-        image.save(folder / f"clay_{view}.png")
+    sight = ledger.sight(ledger.runs(mesh, parts))
+
+    def draw(job):
+        file, view, frame, clay = job
+        still = frame["size"], frame["origin"], frame.get("scale", 1)
+        render(mesh, paint, coords, view, *still, clay=clay, seen=sight).save(folder / file)
+
+    sides = [(view, views.get(view, views.get("front"))) for view in ("oblique", "oblique_right")]
+    audit = {view: {} for view, frame in sides if frame}
+    jobs = [(f"{view}.png", view, frame, None) for view, frame in views.items()]
+    together(draw, jobs + [(f"clay_{view}.png", view, frame, audit[view]) for view, frame in sides if frame])
     write(folder / "normals.json", dict(views=audit, accepted=False))
     review(design, folder, folder)
-    for other in others:
-        films.beside(other, skeleton, coords, config, assembly.chains)
     if others:
         shown = [dict(label=f.label, source=f.source, fps=f.fps, frames=len(f.base)) for f in others]
         write(folder / "motions.json", dict(motions=shown, accepted=False))
-    breath = films.breath(skeleton, coords, config, assembly.chains)
-    write_viewer(folder, design, mesh, skeleton, views, [film, *others], breath)
+    write_viewer(folder, design, mesh, skeleton, views, [film, *others], breath, ledger.keep)
+    ledger.close(look)
     return dict(parts=len(parts), vertices=len(mesh["vertices"]), triangles=len(mesh["faces"]))
 
 
-def build(spec, target, expected_context=None):
+def build(spec, target, expected_context=None, ledger=None):
+    """ledger: a folder that keeps what the blocks of the recipe gave, see `blocks`. The files are the same with it."""
+    book = Ledger(ledger)
     original = Design.load(spec)
     context = original.context()
     if expected_context is not None and context != expected_context:
@@ -342,7 +404,7 @@ def build(spec, target, expected_context=None):
         design = original.copy(folder / "source")
         if context != design.context():
             raise ValueError("input changed during snapshot")
-        structure = construct(design, folder)
+        structure = construct(design, folder, book)
         if context != design.context() or context != original.context():
             raise ValueError("recipe, engine or inputs changed during build")
         manifest = dict(
@@ -355,4 +417,4 @@ def build(spec, target, expected_context=None):
             accepted=False,
         )
         write(folder / "manifest.json", manifest)
-    return dict(accepted=False, **structure)
+    return dict(accepted=False, **structure, **(dict(ledger=book.told()) if ledger else {}))

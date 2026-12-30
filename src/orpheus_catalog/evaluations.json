@@ -9573,6 +9573,65 @@
       "source": "docs/evaluations.md の「急な歩き出しの手前で髪と布の揺れを直す」"
     },
     {
+      "id": "eval.daedalus.block_ledger.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "変わった部位だけを作り直しても一度に作った物と同じになるか、どれだけ速くなるか。粗い殻で決めた揺れと重みは、細かい部品に替えてもそのまま使えるか",
+      "targets": ["daedalus.look", "workflow.daedalus"],
+      "design": "見本の人形（ブロック 8、部品 38、三角形 25 万、揺れる骨 150 本）で、台帳を使った場合（with）と使わない場合（without）を比べた。一致はファイルごとの SHA-256。秒数は命令の開始から終了までで、1 台の PC で他の処理も動く中、1 つずつ回した。揺れは、裾・両袖・長い髪の 4 つの殻で棒と鎖を決め、殻の中へひだ・裏地・フリル・髪の束を入れて、13 の姿勢と歩きの 91 コマで測った。",
+      "results": [
+        {"metric": "files_different", "label": "台帳から重ねた絵と一度に描いた絵で、違うファイル（1 か所ずつ変えた 10 通りと変えない 1 通り。3 方向、動かした姿勢を含む 490 ファイル）", "unit": "files", "stat": "single", "value": 0},
+        {"metric": "build_files_different", "label": "組み立て一式で、違うファイル（35 ファイルを 2 通り）", "unit": "files", "stat": "single", "value": 0},
+        {"metric": "fringe_rest_s", "label": "前髪だけを変えて、立ち姿を 5 方向から描く時間（台帳なしは 8 回の平均）", "unit": "seconds", "stat": "single", "with": 11.1, "without": 34.02, "ratio": 0.33},
+        {"metric": "mane_rest_s", "label": "同じ条件で、いちばん重い部位（長い髪）を変えたとき", "unit": "seconds", "stat": "single", "with": 19.57, "without": 34.02, "ratio": 0.58},
+        {"metric": "fringe_moved_s", "label": "前髪だけを変えて、14 の姿勢を 2 方向から描く時間", "unit": "seconds", "stat": "single", "with": 22.91, "without": 95.12, "ratio": 0.24},
+        {"metric": "fringe_build_s", "label": "前髪だけを変えて、組み立て一式を作る時間", "unit": "seconds", "stat": "single", "with": 13.4, "without": 121.16, "ratio": 0.11},
+        {"metric": "motion_different", "label": "粗い殻と細かい部品で、違う骨の行列（姿勢を回る動きと歩き）", "unit": "count", "stat": "single", "value": 0},
+        {"metric": "skirt_leg_mm", "label": "裾に脚が入った深さ（粗い殻のまま直す前と、直して細かい部品に替えた後。91 コマ）", "unit": "mm", "stat": "max", "with": 0, "without": 11.67, "ratio": 0.0},
+        {"metric": "sleeve_elbow_mm", "label": "ひじを 120 度曲げた姿勢で、袖が腕に入った深さ（細かい部品。91 コマのうち 4 コマ）", "unit": "mm", "stat": "max", "value": 23.28},
+        {"metric": "outside_shell_mm", "label": "動いた姿勢で、細かい部品が粗い殻の網目からはみ出した量", "unit": "mm", "stat": "max", "value": 10.07}
+      ],
+      "headline": "1 か所だけ変えた 10 通りの絵が、動かした姿勢でも、一度に描いた物と 1 バイトも違わなかった。前髪だけを変えたときの時間は、立ち姿の絵が 34.0 秒から 11.1 秒、組み立て一式が 121 秒から 13.4 秒。粗い殻で決めた揺れと重みは、点が 1.6 万から 8.1 万に増えても直さずに使え、裾と長い髪に手足は出なかった。",
+      "limitations": [
+        "合成の見本の人形で測った。実キャラクターの全身を、ブロックに分けて作ってはいない",
+        "いちばん重い部位を変えたときは、時間は 6 割までしか減らない。鎖や棒を変えたときは、揺れを初めから解き直す",
+        "ブロックに分けていない組立コードでは、部品は毎回作り直す。daedalus head が作る頭も、まだ分けていない",
+        "ひじを深く曲げた姿勢では、袖の内側の折り目が腕に入る。4 方向の絵では見えなかった"
+      ],
+      "not_measured": [
+        "1 人のキャラクターを作り終えるまでの時間",
+        "直す回数と考える時間の変化",
+        "別の PC と OS での一致"
+      ],
+      "source": "docs/evaluations.md の「変わった部位だけを作り直し、粗い殻で先に動かす」"
+    },
+    {
+      "id": "eval.daedalus.lock_tiles.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "髪の束の絵を 1 枚ずつ控えると、たくさんの束を 1 つのブロックにまとめた実キャラクターで、直してから絵を見るまでの時間はどれだけ縮むか。絵は同じか",
+      "targets": ["daedalus.look", "workflow.daedalus"],
+      "design": "非公開の実キャラクター 1 体（16 ブロック。前髪は 102 束で 1 ブロック）で、前髪の 1 束の点を 1 つだけ動かした 3 通りを、束ごとの控えを足した後（with）と足す前（without。ブロックごとの台帳だけ）で、交互に 1 回ずつ描いた。立ち姿の 4 方向、高さ 900 画素、DAEDALUS_CORES=4。秒数は命令の開始から終了まで。1 台の PC で、他の処理も動いている中の値。",
+      "results": [
+        {"metric": "one_lock_s", "label": "前髪の 1 束を直して 4 方向を描く時間（3 通りの平均。足す前 54・44・45 秒、足した後 28・27・29 秒）", "unit": "seconds", "stat": "mean", "with": 28.0, "without": 47.7, "ratio": 0.59},
+        {"metric": "locks_painted", "label": "塗り直した束（102 束のうち）", "unit": "count", "stat": "single", "with": 14, "without": 102, "ratio": 0.14},
+        {"metric": "pictures_different", "label": "足す前と後で、違う絵と部品の番号（3 通り × 9 ファイル）", "unit": "files", "stat": "single", "value": 0}
+      ],
+      "headline": "実キャラクターの前髪（102 束で 1 ブロック）の 1 束を直して 4 方向を描く時間が、平均 47.7 秒から 28 秒になった。塗り直したのは 102 束のうち 14 束で、絵と部品の番号は 3 通りとも 1 画素も違わなかった。",
+      "limitations": [
+        "1 体の前髪だけで測った。束の数と描き方で変わる",
+        "新しい Daedalus の版では、控えが全部作り直しになる。最初の 1 回は速くならない",
+        "1 束を直すと、その束の影がかかる束も塗り直す"
+      ],
+      "not_measured": [
+        "1 人のキャラクターを作り終えるまでの時間",
+        "後ろ髪や服の模様など、ほかのブロックでの短縮"
+      ],
+      "source": "docs/evaluations.md の「実キャラクターの前髪を、直した束だけ塗り直す」"
+    },
+    {
       "id": "eval.aether.numba.2026-12-27",
       "date": "2026-12-27",
       "recorded_on": "2026-12-27",
@@ -11719,6 +11778,65 @@
         "主観的な品質の判定"
       ],
       "source": "docs/evaluations.md の「布の変位を反映した光の予測と再描画の範囲」"
+    },
+    {
+      "id": "eval.aether.surface_preview.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "試写で本描画と同じ原画を保ち、完成した色の連番だけを保存できるか。",
+      "targets": [
+        "aether.keyflow",
+        "aether.render"
+      ],
+      "design": "合成リグの 7 コマで 4 枚を原画に指定した。画像保存を記録し、本描画と原画を照合した。並列数を変えた試写と再利用した試写を直列の試写と比較し、原画以外の 1 コマで布だけを動かした。",
+      "results": [
+        {
+          "metric": "matching_keys",
+          "label": "本描画と PNG が一致した原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 4
+        },
+        {
+          "metric": "preview_png",
+          "label": "試写で書き込んだ PNG",
+          "unit": "files",
+          "stat": "single",
+          "value": 7
+        },
+        {
+          "metric": "extra_png",
+          "label": "試写で書き込んだ中間 PNG",
+          "unit": "files",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "matching_files",
+          "label": "並列数を変えても再利用しても一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 11
+        },
+        {
+          "metric": "reused_intervals",
+          "label": "布の変更後も再利用できた区間",
+          "unit": "intervals",
+          "stat": "single",
+          "value": 2
+        }
+      ],
+      "headline": "原画 4 枚は全コマ描画と一致し、試写の PNG 保存は完成連番 7 枚のみ。布を変えた 1 区間を再計算しても再利用なしの試写と全ファイルが一致した。",
+      "limitations": [
+        "同一環境の小さな合成リグと単色背景での照合。"
+      ],
+      "not_measured": [
+        "実行時間の短縮率",
+        "中割りコマの画質",
+        "異なる機種間の再現性"
+      ],
+      "source": "docs/evaluations.md の「表面投影の試写で原画と保存枚数を照合する」"
     },
     {
       "id": "eval.aether.motion_light.2026-12-30",

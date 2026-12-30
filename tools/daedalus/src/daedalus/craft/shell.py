@@ -7,12 +7,22 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, spline_filter
 from scipy.spatial import KDTree
 
+from .. import crew
 from .curves import table, unit
 
 
 def ray(angle, lift):
     a, b = np.radians(angle), np.radians(lift)
     return np.stack([np.sin(a) * np.cos(b), -np.cos(a) * np.cos(b), -np.sin(b)], axis=-1)
+
+
+def _extra(shell):
+    base = {"centre", "low", "high", "radius", "knots", "cubic", "rounds"}
+    if type(shell) is Shell:
+        base |= {"start", "limit"}
+    slots = {s for cls in type(shell).__mro__ for s in getattr(cls, "__slots__", ()) if isinstance(s, str)}
+    names = set(getattr(shell, "__dict__", ())) | slots
+    return {k: getattr(shell, k) for k in sorted(names - base) if hasattr(shell, k)}
 
 
 class Outline:
@@ -127,11 +137,27 @@ class Shell:
         return unit(n * np.sign((n * d).sum(axis=-1, keepdims=True)))
 
     def _solve(self, p, free):
-        for _ in range(self.rounds):
-            q = self.snap(p)
-            p = p.copy()
-            p[..., free] = 0.5 * p[..., free] + 0.5 * q[..., free]
-        return self.snap(p)
+        def found(p):
+            for _ in range(self.rounds):
+                q = self.snap(p)
+                p = p.copy()
+                p[..., free] = 0.5 * p[..., free] + 0.5 * q[..., free]
+            return self.snap(p)
+
+        # Every lock of hair asks for the same places again whenever it is bent
+        grid = self.knots if self.cubic else self.radius
+        more = _extra(self)
+        form = [
+            type(self),
+            self.centre,
+            self.low,
+            self.high,
+            self.rounds,
+            self.cubic,
+            grid,
+            *([more] if more else []),
+        ]
+        return crew.pieces("places", [p], lambda p: [form, free, p], found)[0].copy()
 
     def front(self, x, y, side=-1.0):
         """Lift points of the front view onto the surface. side=1 reads the back view instead."""

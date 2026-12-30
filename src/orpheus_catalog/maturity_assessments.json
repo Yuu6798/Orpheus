@@ -1103,17 +1103,19 @@
     {
       "ids": ["aether.keyflow"],
       "maturity": "experimental",
-      "reviewed_on": "2026-12-29",
-      "review_basis": "合成した色と深度の原画を曲線に沿って動かし、直列と並列で全ファイルを照合する。",
+      "reviewed_on": "2026-12-30",
+      "review_basis": "合成リグの表面投影で本描画との原画一致と保存枚数を検査し、直列・並列・区間再利用の全ファイルを照合した。",
       "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
       "reason": "両方の原画で隠れた面の色は復元できない。どの区間に原画を足すかは映像で判断する。",
-      "scope": "原画と投影点の時系列から中間の色と深度を出力する。部位別の透過原画、深度を使う合成、主線と輪郭の距離場に対応する。",
+      "scope": "計画済みの単一カットを表面投影で試写し、色の連番だけを保存する。保存済みの原画を入力する従来の経路では部位別の透過原画、深度出力、主線と輪郭の距離場にも対応する。",
       "evidence": [
         {"path": "docs/aether.md", "section": "## 原画と深度から中割りする", "summary": "入力の単位、原画区間の分割と限界。"},
+        {"path": "tools/aether/tests/test_surface_preview.py", "section": "def test_keys_match_production_without_writing_transient_passes", "summary": "本描画と試写の原画を照合し、試写の画像保存が完成した色連番に限られることを検査する。"},
+        {"path": "docs/evaluations.md", "section": "## 表面投影の試写で原画と保存枚数を照合する", "summary": "合成カットでの出力と区間再利用の照合。"},
         {"path": "tools/aether/tests/test_keyflow.py", "section": "def test_all_files_match_across_workers", "summary": "タイルをまたぐ合成素材で、原画の保存と全ファイルの一致を検査する。"},
         {"path": "tools/aether/tests/test_layered_keys.py", "section": "def test_share_projection_for_exact_keys_and_verified_passes", "summary": "合成素材で予定した原画と全コマ描画の一致、部位別の深度、並列実行と再利用を照合する。"}
       ],
-      "limitations": ["同じ層の中の隠れや原画に無い面は復元できない。初回はコンパイル時間がかかる。"],
+      "limitations": ["表面投影の試写は単色背景の人物を想定し、両端で隠れた面は復元できない。中間の深度は生成しない。初回はコンパイル時間がかかる。"],
       "promotion_criteria": ["動きと隠れ方の異なる複数のカットで全コマ直接描画との誤差と総時間を測定し、目視確認を残す。"]
     },
     {
@@ -1469,6 +1471,23 @@
       ],
       "limitations": ["独立した Python 3.13 の環境が要る。組立コードを実行するので、信頼できる設計書に限る。", "バイト一致は、同じ実行環境で作った一式が対象。GPU と Blender の描画は、同じ枠で差を見る。", "重ね着の検査は指定した対応点に限り、揺れは重ねた布どうしの当たりを計算しない。歩きは平らな床をまっすぐ進むだけ。動きと絵の採否は人が決める（accepted は常に false）。", "Windows の 260 文字の上限に近い深い出力先では、model3d run の一時展開が失敗しうる。ほかの OS での実制作は未確認。", "部位別の先読みは無風の1カットで検証した。微小な貫入が残り、布の頂点差分は骨だけでは復元できない。"],
       "promotion_criteria": ["今の実装で、実キャラクターの制作 1 本を、組み立てから描画の照合まで通して記録する。"]
+    },
+    {
+      "ids": ["daedalus.look"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "現行のコードとテスト、合成の見本での照合と計時。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の見本だけで、台帳を使った絵と一度に描いた絵の一致を確かめた。実キャラクターの制作ではまだ使っていない。",
+      "scope": "影・肌・ひだの明暗と輪郭線の付いた絵を、姿勢と向きごとに描き、画素ごとの部品の番号と、設定画からはみ出した所・空いた所の部品名を出す。--ledger を付けると（build も同じ）、変わったブロックだけを作り直す。",
+      "evidence": [
+        {"path": "docs/daedalus.md", "section": "## 変わった部位だけ作り直す", "summary": "命令、できるファイル、見本の人形で測った一致と秒数。"},
+        {"path": "tools/daedalus/tests/test_sheets.py", "section": "def test_laid_together_it_is_the_figure_drawn_at_once", "summary": "ブロックごとに描いて重ねた絵・部品の番号・影が、立ち姿でも動かした姿勢でも、一度に描いた物と同じになる。"},
+        {"path": "tools/daedalus/tests/test_blocks.py", "section": "def test_every_file_of_a_build_is_the_same_bit_for_bit", "summary": "台帳を使って 1 か所だけ変えた組み立てが、台帳なしの組み立てと全部のファイルで同じになる。"},
+        {"path": "tools/daedalus/tests/test_proxy.py", "section": "def test_details_that_come_later_move_as_the_rough_shell_did", "summary": "粗い殻の中に置いた細部が、どの姿勢でも殻の中にとどまる。"}
+      ],
+      "limitations": ["形と重なりを確かめる絵で、つや・光のにじみ・髪の下から透ける眉・表情は入らない。仕上がりは viewer.html で見る。", "組立コードをブロックに分けていない設計書では、部品は毎回作り直す。", "組立コードが自分でパスを書いて開くファイルの変化には気づかない。設計書の files に登録した物だけを見る。", "はみ出しと隙間は、場所と部品名だけを言い、良い悪いは言わない（accepted は常に false）。"],
+      "promotion_criteria": ["実キャラクターの制作 1 本を、ブロックに分けた組立コードと台帳で最後まで通し、台帳なしの組み立てとの一致と、かかった時間を記録する。"]
     },
     {
       "ids": ["mv.archive.upload", "mv.archive.fetch", "mv.archive.seal", "mv.archive.unseal"],

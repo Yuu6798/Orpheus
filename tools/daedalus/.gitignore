@@ -29,6 +29,8 @@
 /examples/*
 !/examples/spec.json
 !/examples/build.py
+!/examples/block_spec.json
+!/examples/block_build.py
 !/examples/craft_spec.json
 !/examples/craft_build.py
 !/examples/face_spec.json

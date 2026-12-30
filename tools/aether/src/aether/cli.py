@@ -28,8 +28,8 @@ def parser():
     render.add_argument("--jobs", type=int, default=1, help="4 コマの組を処理する並列数（既定 1）")
     render.add_argument("--backend", choices=["numpy", "numba"], default="numpy", help="計算に使う実装")
     render.add_argument("--reuse", type=Path, metavar="PREVIOUS", help="同じ入力のコマを前回の描画から写す")
-    flow = add("keyflow", "spec target", "原画と深度を、投影点の動きに沿って前後から中割りする")
-    flow.add_argument("--jobs", type=int, default=1, help="独立した原画区間を処理する並列数（既定 1）")
+    flow = add("keyflow", "spec target", "描画設定から表面投影で試写する。既存の原画と深度の中割りにも対応")
+    flow.add_argument("--jobs", type=int, default=1, help="試写の原画描画または既存原画の中割りの並列数（既定 1）")
     flow.add_argument(
         "--reuse", type=Path, metavar="PREVIOUS", help="両端の色・深度と投影点が同じ区間を検証して引き継ぐ"
     )

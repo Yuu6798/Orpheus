@@ -213,12 +213,14 @@ def silhouette_diff(
     side: str = "left",
     step: int = 12,
     threshold: int = 128,
+    parts: tuple[np.ndarray, Sequence[str]] | None = None,
 ) -> tuple[dict[str, Any], Image.Image]:
     """Compare two same-size RGBA images (truth vs render) on IoU, overlap RGB MAE, luma, and per-row edge error.
 
     Designed for auditing oblique far-cheek fullness and side-profile nose/lip/chin contours at pixel accuracy.
     Returns (report, board) where board shows [Truth | Render | Cyan/Magenta Silhouette Diff] (Cyan = truth only,
-    Magenta = render protrudes outside truth).
+    Magenta = render protrudes outside truth). parts: (the number of the part in every pixel of the render, their
+    names). With them the report also names the parts at both kinds of places, see `misfits`.
     """
     if side not in ("left", "right") or step < 1:
         raise ValueError("side must be 'left' or 'right' and step >= 1")
@@ -291,7 +293,71 @@ def silhouette_diff(
         "max_abs_edge_px": max((abs(r["diff_px"]) for r in rows_out), default=0),
         "rows": rows_out,
     }
+    if parts is not None:
+        report.update(misfits(truth, *parts, box, threshold=threshold))
     return report, board
+
+
+def misfits(
+    truth: Image.Image,
+    which: np.ndarray,
+    names: Sequence[str],
+    box: Sequence[int] | None = None,
+    *,
+    threshold: int = 128,
+    most: int = 12,
+) -> dict[str, Any]:
+    """Where a figure leaves its drawing, and the names of the parts that are there. Places and pixels, no verdict.
+
+    truth: the drawing on transparency. which: the number of the part in every pixel of a picture of the same size, -1
+    where there is none, as `Viewing.which` and `daedalus look` give it. names: of the parts, in their order.
+
+    spill: the figure stands where the drawing is empty. parts: what shows in these pixels.
+    gap:   the figure is missing where the drawing is not. parts: the nearest ones, counted once for every pixel.
+    Both give all pixels, all parts from the one with the most pixels on, and the `most` largest places: box, middle,
+    and how far the place reaches past the outline of the other one.
+    """
+    a, which = np.asarray(truth.convert("RGBA"))[..., 3] >= threshold, np.asarray(which)
+    if a.shape != which.shape:
+        raise ValueError(f"misfits needs pictures of the same size, got {a.shape} and {which.shape}")
+    if a.all():
+        raise ValueError("misfits reads the outline from transparency, and the drawing has none")
+    x0, y0, x1, y1 = (int(v) for v in box or (0, 0, a.shape[1], a.shape[0]))
+    if not (0 <= x0 < x1 <= a.shape[1] and 0 <= y0 < y1 <= a.shape[0]):
+        raise ValueError(f"box {tuple(box or ())} outside image bounds")
+    b, inside = which >= 0, np.zeros_like(a)
+    if not (a.any() and b.any()):
+        raise ValueError("misfits needs a drawing and a figure that can be seen")
+    inside[y0:y1, x0:x1] = True
+
+    def told(numbers):
+        found, counts = np.unique(numbers, return_counts=True)
+        order = np.argsort(-counts, kind="stable")
+        return [dict(part=str(names[i]), pixels=int(n)) for i, n in zip(found[order], counts[order], strict=True)]
+
+    out = {}
+    for key, area, other in (("spill", b & ~a & inside, a), ("gap", a & ~b & inside, b)):
+        far, nearest = ndimage.distance_transform_edt(~other, return_indices=True)
+        part = which if key == "spill" else which[tuple(nearest)]
+        label, count = ndimage.label(area, np.ones((3, 3)))
+        sizes = np.bincount(label.ravel(), minlength=count + 1)
+        spots = ndimage.find_objects(label)
+        places = []
+        for i in sorted(range(1, count + 1), key=lambda i: (-sizes[i], i))[:most]:
+            y, x = spots[i - 1]
+            own = label[y, x] == i
+            rows, columns = np.nonzero(own)
+            places.append(
+                dict(
+                    pixels=int(sizes[i]),
+                    box=[x.start, y.start, x.stop, y.stop],
+                    middle=[round(float(v.mean() + s.start + 0.5), 1) for v, s in ((columns, x), (rows, y))],
+                    reach_px=round(float(far[y, x][own].max()), 2),
+                    parts=told(part[y, x][own]),
+                )
+            )
+        out[key] = dict(pixels=int(area.sum()), parts=told(part[area]), places=places)
+    return out
 
 
 def _foreground_mask(image: Image.Image, threshold: int = 128, bg_tol: float = 18.0) -> np.ndarray:

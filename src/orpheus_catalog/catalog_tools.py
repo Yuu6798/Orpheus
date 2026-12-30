@@ -78,7 +78,7 @@ def _aether(command: str, summary: str, *, tags=(), **options) -> dict[str, Any]
 def _daedalus(command: str, summary: str, **options) -> dict[str, Any]:
     argv = ["uv", "run", "--no-sync", "--project", "tools/daedalus", "daedalus", command]
     options["tools"] = ["separate-python", *options.get("tools", [])]
-    if command in {"build", "replay", "freeze"}:
+    if command in {"build", "look", "replay", "freeze"}:
         options.update(network="environment-dependent", external="recipe-defined",
                        network_note="標準処理はローカル。任意の組立コードを実行するため、信頼済みの設計書に限る。",
                        external_note="組立コードに依存する。replay は --model3d を指定すると別プロセスでも照合する。")
@@ -236,8 +236,8 @@ ITEMS: list[dict[str, Any]] = [
     _aether("render", "背景・人物・効果を同じ空間で 4DGS 描画し、仕上げ用の連番と色・深度の比較画面を作ります。",
             aliases=["ガウシアンスプラッティング", "単一空間4DGS描画"], tags=["Aether 描画", "光学ボケ", "パターン3", "コマの再利用", "--reuse", "--jobs", "衣装の頂点補正"],
             outputs=["frames_beauty", "frames_depth", "frames.json", "finish.json", "render.json", "aether_viewer.html", "manifest.json"]),
-    _aether("keyflow", "色と深度の原画を、投影点の軌道に沿って前後から中割りし、仕上げ用の連番を作ります。",
-            tags=["原画区間", "深度", "双方向補間", "--jobs", "--reuse"],
+    _aether("keyflow", "原画計画付きの描画設定から表面投影で試写用の色連番を作ります。保存済みの原画と深度の中割りにも対応します。",
+            tags=["試写", "表面投影", "原画区間", "深度", "双方向補間", "--jobs", "--reuse"],
             outputs=["frames_beauty", "frames_depth", "frames.json", "finish.json", "keyflow.json", "manifest.json"]),
     _aether("laplace", "踊る人物と夜の水辺を、光を前後のコマから予測して検算しながら、計算だけで描きます。Blender と画像生成は使いません。",
             aliases=["ラプラス予測描写", "ラプラスの予測描画", "順逆双方向の検算で中割り", "数式だけで人物を描く"],
@@ -251,6 +251,8 @@ ITEMS: list[dict[str, Any]] = [
     _daedalus("demo", "合成設定画で造形・塗膜・リグ・比較と動作確認を試します。", outputs=["spec.json", "take"]),
     _daedalus("build", "断面や自作の塗膜、組立コードを読み、リグ付きキャラクターを作ります。",
               outputs=["model.glb", "bind.npz", "look.json", "viewer.html", "manifest.json"]),
+    _daedalus("look", "影と輪郭線の付いた絵を姿勢ごとに描き、画素ごとの部品名と、設定画からはみ出した所・空いた所の部品名を出します。--ledger を付けると、変わった部位だけを作り直して描き直します。",
+              outputs=["board.png", "look.json", "*_*.png", "*_*.parts.png"]),
     _daedalus("crops", "設定画から正面・横顔・目を切り出し、画像を作る AI に渡すレイヤー分解の依頼文を書きます。送信はしません。",
               outputs=["front.png", "left.png", "eyes.png", "image-job/0.1"]),
     _daedalus("head", "レイヤーに分けた絵から、髪の束・顔・目・角・飾りの線と色を読み、頭の設計書と確認用の絵を作ります。",

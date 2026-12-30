@@ -4,12 +4,11 @@ Work at the scale of an enlarged head sheet, about 400 pixels from crown to chin
 the result. Left and right are as seen from outside, so the left edge has the smaller angle around the head.
 """
 
-from concurrent.futures import ThreadPoolExecutor
-
 import numpy as np
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, maximum_filter1d
 from scipy.spatial import KDTree
 
+from .. import crew
 from . import raster
 from .curves import F, noise, smoothstep
 from .hairpaint import OUT, Canvas
@@ -418,6 +417,26 @@ def settle(locks, shell, push=None):
     return locks
 
 
+# What bends a lock over the head and where it ended up. It makes no difference to the flat strip that is painted
+BENT = set("P N hidden index lift snap curl bulge thick normal depth free face tilt".split())
+
+
+def flat(lock):
+    """A lock as its painter sees it. One that asks for more gets that, too, but then it is there for `crew.pieces` to
+    see, and the strip is painted every time."""
+
+    def more(self, name):
+        setattr(self, name, getattr(lock, name))
+        return getattr(self, name)
+
+    kind = type(lock)
+    strip = object.__new__(type(kind.__name__, (kind,), {"__getattr__": more}))
+    for k, v in vars(lock).items():
+        if k not in BENT:
+            setattr(strip, k, v)
+    return strip
+
+
 def dress(
     locks, *, width=4096, fill=(26, 19, 25), lining=(30, 21, 29), inner=(), inside=(0.56, 0.52, 0.58), inset=0.0
 ):
@@ -427,16 +446,22 @@ def dress(
     picture at half size, darkened by `inside` (a colour factor, or a mapping from group to factor). inset leaves out
     that share of it towards both edges: a painted edge line would be a broad dark stripe there.
     """
-    canvases = [Canvas(lock) for lock in locks]
-    with ThreadPoolExecutor(8) as pool:
-        painted = pool.map(lambda c: c.lock.paint(c, c.lock.cover), canvases)
-        tiles: dict = {lock.index: tile for lock, tile in zip(locks, painted, strict=True)}
-    for lock in locks:
-        i = lock.index
-        if lock.group in inner:
+
+    def paint(pair):
+        lock, canvas = pair
+        tile = lock.paint(canvas, lock.cover)
+        half = [max(n // 2, 6) for n in tile.shape[:2]]
+        return [tile, raster.shrink(tile, half)] if lock.group in inner else [tile]
+
+    canvases = [Canvas(flat(lock)) for lock in locks]
+    work = list(zip(locks, canvases, strict=True))
+    painted = crew.pieces("tiles", work, lambda w: [type(w[0]), vars(w[1].lock), w[0].group in inner], paint)
+    tiles: dict = {lock.index: tile for lock, (tile, *_) in zip(locks, painted, strict=True)}
+    for (lock, canvas), (_, *small) in zip(work, painted, strict=True):
+        vars(lock).update(vars(canvas.lock))  # should its painter have left something there
+        if small:
             tone = inside.get(lock.group, (0.56, 0.52, 0.58)) if isinstance(inside, dict) else inside
-            h, w = tiles[i].shape[:2]
-            tiles["in", i] = raster.shrink(tiles[i], (max(h // 2, 6), max(w // 2, 6))) * np.array(tone, F)
+            tiles["in", lock.index] = small[0] * np.array(tone, F)
     tiles["in"] = np.empty((64, 64, 3), F)
     tiles["in"][:] = lining
     shelf = Shelf(width).pack({k: t.shape[:2] for k, t in tiles.items()})

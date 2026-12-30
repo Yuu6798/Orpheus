@@ -121,8 +121,7 @@ def _keys(record, root, times):
     return result
 
 
-def _input(spec):
-    data = read(spec)
+def _input(spec, data):
     contract.keys(
         data,
         (
@@ -379,7 +378,12 @@ class _Intervals:
 
 
 def interpolate(spec, target, *, jobs=1, reuse=None):
-    keys, points, size, fps, limits, plate, options = _input(spec)
+    data = read(spec)
+    if isinstance(data, dict) and data.get("schema_version") == contract.SPEC:
+        from .keyflow.film import preview_film
+
+        return preview_film(spec, target, jobs=jobs, reuse=reuse)
+    keys, points, size, fps, limits, plate, options = _input(spec, data)
     pairs = [(a, b, b == keys[-1]) for a, b in zip(keys[:-1], keys[1:], strict=True)]
     previous = _Intervals(reuse, target)
     points.setflags(write=False)

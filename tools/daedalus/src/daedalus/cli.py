@@ -2,7 +2,23 @@
 
 import argparse
 import sys
+from importlib import import_module
 from pathlib import Path
+
+# The modules of the commands that do not have one of their own name
+HOME = dict(
+    look="sheets",
+    contact="physics.contact",
+    crops="drawn.kit",
+    head="drawn.recipe",
+    drawings="drawings.direct",
+    perform="performance.direct",
+    recast="recast.direct",
+    recipe="exporters.model3d",
+    blender="exporters.blender",
+    replay="verify",
+    freeze="verify",
+)
 
 
 def parser():
@@ -22,7 +38,15 @@ def parser():
     command("demo", "target", "合成人形を作る").add_argument(
         "--detailed", action="store_true", help="高精細塗膜・顔の局所造形・自由毛束を含む実演"
     )
-    command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
+    b = command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
+    b.add_argument("--ledger", type=Path, help="部位の台帳を置くフォルダー。変わった部位だけを作り直す")
+    seen = command(
+        "look", "spec target", "完成品を書き出さずに、光と影の付いた絵と部品の地図を作る（組立コードを実行）"
+    )
+    seen.add_argument("--ledger", type=Path, help="部位の台帳を置くフォルダー。変わった部位だけを描き直す")
+    seen.add_argument("--views", nargs="+", metavar="VIEW", help="front oblique など。省略時は設計書の全部")
+    seen.add_argument("--poses", nargs="+", metavar="POSE", help="rest（標準）、tour、squat など、main:40 など")
+    seen.add_argument("--height", type=int, default=720, help="姿勢の絵の高さ（画素）")
     contact = command("contact", "take plan target", "ボーンに追従する距離場で揺れ鎖と衣装の接触を補正する")
     contact.add_argument(
         "--backend", choices=("numpy", "numba"), default="numpy", help="面補正の計算方法（numba は fast が必要）"
@@ -90,43 +114,6 @@ def parser():
     return cli
 
 
-def _commands():
-    from .build import build
-    from .demo import demo
-    from .drawings.direct import drawings
-    from .drawn.kit import crops
-    from .drawn.recipe import head
-    from .exporters.blender import blender
-    from .exporters.model3d import recipe
-    from .inbetween import inbetween
-    from .measure import measure
-    from .performance.direct import perform
-    from .recast.direct import recast
-    from .verify import freeze, replay, verify
-
-    commands = {
-        fn.__name__: fn
-        for fn in (
-            demo,
-            build,
-            drawings,
-            crops,
-            head,
-            inbetween,
-            measure,
-            perform,
-            recast,
-            recipe,
-            verify,
-            replay,
-            freeze,
-            blender,
-        )
-    }
-    commands["render"] = blender
-    return commands
-
-
 def main(argv=None):
     opts = vars(parser().parse_args(argv))
     if opts["command"] in ("contact", "preflight"):
@@ -141,18 +128,11 @@ def _invoke(opts):
     from .contract import canonical
 
     command = opts.pop("command")
+    name = "blender" if command == "render" else command
     try:
-        if command == "contact":
-            from .physics.contact import contact
-
-            result = contact(**opts)
-        elif command == "preflight":
-            # Keep renderers, recipes and candidate solvers off the static path.
-            from .preflight import preflight
-
-            result = preflight(**opts)
-        else:
-            result = _commands()[command](**opts)
+        # Loading all command modules takes a second; keep unrelated solvers off the static path.
+        run = getattr(import_module(f"{__package__}.{HOME.get(name, name)}"), name)
+        result = run(**opts)
         ok = result.get("technical_pass", True)
         print(canonical(dict(ok=ok, command=command, **result)))
         return 0 if ok else 1

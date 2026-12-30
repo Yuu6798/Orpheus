@@ -16,15 +16,32 @@ from typing import Any
 import numpy as np
 
 from .craft.breath import breathing
-from .craft.gait import walking
+from .craft.gait import sole, walking
+from .craft.sway import Solver
 from .craft.tries import tour
 from .physics.motion import rate
 from .physics.pose import playback
 from .physics.swing import apply
+from .rig.skeleton import SIDES
 
 CALM = (10, 1)  # frames per second of the breathing. The viewer draws a smooth line through them
 LEAD = 2.0  # seconds of the end of a loop that go before its beginning, so that hair and cloth close with it
 QUIET = dict(rate=60, rounds=2, settle=0.0, wind=(0.0, 0.0))  # a few long ticks do for what hardly moves
+
+
+def now(kind, inputs, make):
+    """Make it now. `blocks.Ledger.keep` is asked in the same way, and remembers it."""
+    return make()
+
+
+def blown(film, skeleton, chains, keep):
+    """`Sway.run` for a film. The bodies that chains keep away from are asked once, and stand in the `Solver`."""
+
+    def inputs():
+        told = {k: v for k, v in vars(chains).items() if k not in ("bars", "faces")}
+        return ["sway", told, vars(Solver(chains, skeleton, film.fps)), film.base, film.fps, film.air, film.way]
+
+    return keep("motion", inputs, lambda: chains.run(skeleton, film.base, film.fps, film.air, film.way))
 
 
 @dataclass
@@ -56,17 +73,17 @@ class Film:
         air = np.broadcast_to(self.air, (n, 2))
         return replace(self, base=self.base[at], air=air[at], way=None if self.way is None else self.way[at]), lead
 
-    def swing(self, skeleton, coords, config, chains):
+    def swing(self, skeleton, coords, config, chains, keep=now):
         """Let hair and cloth go along. Gives all matrices, the points of the drivers, and the report of the chains."""
         matrices, self.drivers, points = apply(skeleton, self.base, self.fps, coords, config)
         if not chains:
             return matrices, points, None
-        self.swayed, report = chains.run(skeleton, self.base, self.fps, self.air, self.way)
+        self.swayed, report = blown(self, skeleton, chains, keep)
         matrices[:, -self.swayed.shape[1] :] = self.swayed
         return matrices, points, report
 
 
-def main(design, skeleton, mesh, name="motion"):
+def main(design, skeleton, mesh, name="motion", keep=now):
     """The motion that goes into every file, or the loop of `pose` for a spec without one."""
     motion = design.data.get("motion")
     label = motion.get("label", "") if isinstance(motion, dict) else ""
@@ -76,8 +93,16 @@ def main(design, skeleton, mesh, name="motion"):
         if unknown := set(motion) - {"gait", "fps", "label"}:
             raise ValueError(f"{name} with a gait takes only gait, fps and label, not {sorted(unknown)}")
         fps = rate(motion.get("fps", [30, 1]))
-        take = walking(skeleton, mesh, motion["gait"], fps)
-        return Film(label or "歩きと走り", "gait", fps, take.matrices, take.air, take.way, report=take.report)
+
+        def inputs():  # the soles are all that it looks at in the mesh
+            return ["gait", skeleton, [sole(skeleton, mesh, side) for side in SIDES], motion["gait"], fps]
+
+        def make():
+            take = walking(skeleton, mesh, motion["gait"], fps)
+            return take.matrices, take.air, take.way, take.report
+
+        base, air, way, report = keep("motion", inputs, make)
+        return Film(label or "歩きと走り", "gait", fps, base, air, way, report=report)
     if motion is None and design.data.get("pose") == "tour":
         base, marks = tour(skeleton, fps=(30, 1))
         return Film("確認ポーズ", "tour", (30, 1), base, marks=marks)
@@ -85,7 +110,7 @@ def main(design, skeleton, mesh, name="motion"):
     return Film(label or ("確認ポーズ" if motion is None else "Terpsichore"), source, fps, base)
 
 
-def others(design, skeleton, mesh):
+def others(design, skeleton, mesh, keep=now):
     """The motions that only the viewer shows, in the order of their buttons."""
     motions = design.data.get("motions", [])
     if not isinstance(motions, list):
@@ -100,34 +125,38 @@ def others(design, skeleton, mesh):
         if not isinstance(motion.get("label"), str) or not motion["label"]:
             raise ValueError(f"{name} needs a label, the text of its button")
         own = dict(motion=None, pose=motion["pose"]) if "pose" in kinds else dict(motion=motion)
-        film = main(replace(design, data={**design.data, **own}), skeleton, mesh, name)
+        film = main(replace(design, data={**design.data, **own}), skeleton, mesh, name, keep)
         film.label = motion["label"]
         yield film
 
 
-def solved(film, skeleton, chains, **ways):
+def solved(film, skeleton, chains, keep, **ways):
     """The chains through a motion once, in another way than they were told. A loop closes: it starts with its end."""
     long, lead = film.led() if film.closes else (film, 0)
     chains = copy(chains)
     # Auxiliary viewer loops have their own lead-in and never overwrite the main clip's audit.
     vars(chains).update(ways, laps=1, lookahead=None)
-    swayed, _ = chains.run(skeleton, long.base, long.fps, long.air, long.way)
+    swayed, _ = blown(long, skeleton, chains, keep)
     return swayed[lead:]
 
 
-def beside(film, skeleton, coords, config, chains):
-    """Swing a motion that only the viewer shows. A wind that is given for every frame belongs to the main one."""
-    _, film.drivers, _ = apply(skeleton, film.base, film.fps, coords, config)
+def beside(film, skeleton, coords, config, chains, keep=now):
+    """Swing a motion that only the viewer shows, and give all matrices. A wind that is given for every frame belongs
+    to the main one."""
+    matrices, film.drivers, _ = apply(skeleton, film.base, film.fps, coords, config)
     if chains:
-        film.swayed = solved(film, skeleton, chains, wind=chains.wind if np.ndim(chains.wind) == 1 else (0.0, 0.0))
+        wind = chains.wind if np.ndim(chains.wind) == 1 else (0.0, 0.0)
+        film.swayed = solved(film, skeleton, chains, keep, wind=wind)
+        matrices[:, -film.swayed.shape[1] :] = film.swayed
+    return matrices
 
 
-def breath(skeleton, coords, config, chains):
+def breath(skeleton, coords, config, chains, keep=now):
     """What the figure does while it stands. Solved here to the last bone, so that the loop closes for all that swings."""
     film = Film("息づかい", "breath", CALM, *breathing(skeleton, CALM))
     if skeleton.chains:
         long, lead = film.led(10.0)  # light to solve, and some take long to settle
         film.loose = apply(skeleton, long.base, CALM, coords, config)[0][lead:]
     if chains:
-        film.swayed = solved(film, skeleton, chains, **QUIET)
+        film.swayed = solved(film, skeleton, chains, keep, **QUIET)
     return film

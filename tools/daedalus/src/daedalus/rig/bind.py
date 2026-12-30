@@ -20,42 +20,44 @@ def _rule(bindings, name):
     return found[0] if found else None
 
 
-def bind(mesh, parts, coords, sk, config):
-    groups = config.get("groups", {})
+def rule(part, config):
+    """What a part goes with: the name of a bone, or a table with shares, seeds or rows."""
     bindings = config.get("bindings", {})
+    if part.shares is not None:
+        if part.part_id in bindings:
+            raise ValueError(f"{part.part_id} has both a binding and shares")
+        return dict(shares=part.shares)
+    found = _rule(bindings, part.part_id)
+    if found is None and part.owner is not None:
+        found = _rule(bindings, part.owner)
+    if found is None:
+        found = config.get("default", "Hips")
+    return config.get("groups", {}).get(found, found) if isinstance(found, str) else found
+
+
+def bind(mesh, parts, coords, sk, config):
     joints, weights = [], []
     for part in parts:
-        if part.shares is not None:
-            if part.part_id in bindings:
-                raise ValueError(f"{part.part_id} has both a binding and shares")
-            rule = dict(shares=part.shares)
-        else:
-            rule = _rule(bindings, part.part_id)
-            if rule is None and part.owner is not None:
-                rule = _rule(bindings, part.owner)
-            if rule is None:
-                rule = config.get("default", "Hips")
-        if isinstance(rule, str) and rule in groups:
-            rule = groups[rule]
-        if isinstance(rule, str):
-            bones = [sk.index(rule)]
+        how = rule(part, config)
+        if isinstance(how, str):
+            bones = [sk.index(how)]
             w = np.ones((len(part.vertices), 1))
-        elif "shares" in rule:
-            bones = [sk.index(name) for name in rule["shares"]]
-            w = np.stack([np.broadcast_to(v, len(part.vertices)) for v in rule["shares"].values()], axis=1)
-        elif "seeds" in rule:
+        elif "shares" in how:
+            bones = [sk.index(name) for name in how["shares"]]
+            w = np.stack([np.broadcast_to(v, len(part.vertices)) for v in how["shares"].values()], axis=1)
+        elif "seeds" in how:
             segments = []
             bones = []
-            for seed in rule["seeds"]:
+            for seed in how["seeds"]:
                 bone = sk.index(seed["bone"])
                 bones.append(bone)
                 a = coords.points(seed["a"]) if "a" in seed else sk.rest[bone]
                 b = coords.points(seed["b"]) if "b" in seed else a
                 segments.append((a, b, seed["radius"] * coords.px_to_m))
-            field = solve(part, segments, rule["step_px"] * coords.px_to_m)
+            field = solve(part, segments, how["step_px"] * coords.px_to_m)
             w = field.sample(part.vertices)
         else:
-            keys, names = zip(*rule["rows"], strict=True)
+            keys, names = zip(*how["rows"], strict=True)
             bones = [sk.index(n) for n in names]
             w = height_weights(coords.from_xyz(part.vertices)[2], keys)
         if len(set(bones)) != len(bones):

@@ -208,6 +208,33 @@ rig = weights.Rig.of(ctx.skeleton)               # weights.by_row({"Spine":(r_lo
 copy_facing(...) | sections(...) | rigid(...) | relax(...) | join(pieces) | volume(points, faces)
 ```
 
+### ブロックと台帳（`ctx.block`・`daedalus look`）
+
+```python
+block = ctx.block(名前, make, *渡す物, **渡す物)     # make(ctx, ...) は組立コードの一番外側の関数。部品の list が返る。yield from block
+ctx.give(名前=値) -> block["名前"]                  # ブロックの中から、ほかのブロックへ渡す
+```
+
+```sh
+daedalus build SPEC DIR --ledger LEDGER             # 変わったブロックだけを作る。できるファイルは --ledger なしと同じ
+daedalus look SPEC DIR [--ledger LEDGER] [--views front oblique] [--poses rest tour squat main:40 0:12] [--height 720]
+# DIR/<姿勢>_<向き>.png, .parts.png（16 ビット。値 - 1 が look.json の parts の番号、0 は背景）, board.png, look.json
+# look.json: parts, blocks, edges[{from, to, kind: build|shadow}], pictures[{file, map, pose, view, parts, spill?, gap?}], accepted: false
+# spill・gap: {pixels, parts: [{part, pixels}, 多い順], places: [{pixels, box, middle, reach_px, parts}, 大きい順]}
+```
+
+`reading.misfits(設定画の RGBA, 画素ごとの部品の番号（無い所は -1）, 名前, box=None, *, threshold=128, most=12)` は、同じ `spill` と `gap` を返します。`silhouette_diff(..., parts=(番号, 名前))` でも付きます。
+
+### 粗い殻（`craft.proxy`）
+
+```python
+shell, chains = proxy.hung(sway, name, grid, at, feel, columns, links, *, inner=4.0, outer=4.0, ring=True, top=0, body=None, gap=1.0, **more)   # more: Sway.chain の hang・avoid・follow・wall と、sheet の stretch・even
+# top = 鎖が始まる行。その上の行は body（grid の全部の点の weights.Table。省くと骨 at）と一緒に動く。輪の殻は、鎖と鎖の間の布も inner の分だけ棒から離れる
+shell = proxy.Proxy(grid, table, *, ring=False, inner=4.0, outer=4.0)       # 鎖を自分で決めたとき。table は grid の全部の点の weights.Table
+shell.rough() -> (Piece, Table) | .at(v, u, h=0) -> 点 | .out(v, u) -> 外向き | .place(点) -> (v, u, h) | .shares(点, past=()) -> Table | .far(点, past=()) -> ((v, u), 殻の外へ出た画素)
+# v = 行（上から 0）、u = 列（外から見て左から 0。小数でよい）、h = 外が正の画素。past = "top"・"bottom"・"left"・"right" のうち、越えてよい端
+```
+
 ### 動き（`craft.sway`・`gait`・`posing`・`tries`・`viewing`）
 
 動かさないなら、この欄は飛ばせます。順番は [作り方の文書](daedalus-craft.md#動かす)、粗の直し方は [見方の文書](daedalus-method.md#動かすとき)、動く例は `examples/move_build.py`。長さはシート画素、点は `(横, 後ろ, 行)`。
@@ -217,7 +244,7 @@ copy_facing(...) | sections(...) | rigid(...) | relax(...) | join(pieces) | volu
 sway = ctx.sway(frame, limits=None, *, rate=120, rounds=3, settle=1.0, laps=1, wind=(横, 後ろ))   # 手足が布の中で速く動くなら rate=240。laps=2 で動きの頭と終わりがつながる。wind は毎秒のメートルで、motion.gait の風（速さの 0.35 倍）に足す
 sway.bar(name, bone, a, b, radius, end=None, *, solid=None)      # 体の代わりの丸い棒。布の中の手足は、実物の 1.5 倍くらい。同じ名前を何本でも
 chain = sway.chain(name, nodes, at, feel, *, follow=None, hang="Hips", gap=0.0, avoid=(棒の名前, ...), wall=None)   # 骨 name.00, name.01, ...
-sway.sheet(chains, stretch=1.08, even=0.06, *, ring=False, holds=None)      # 髪は 1.3, 0.1。輪の裾と袖は ring=True。中を通る手足は外へ出ない（holds=() で切る）
+sway.sheet(chains, stretch=1.08, even=0.06, *, ring=False, holds=None, thick=0.0)   # 髪は 1.3, 0.1。輪の裾と袖は ring=True。中を通る手足は外へ出ない（holds=() で切る）。thick は体の側の布の厚み（画素）。鎖と鎖の間の布も、その分だけ棒から離れる
 sway.hair_over_cloth(hair_chains, cloth_chains) | sway.face(name, sway.relief(points, across, rows, back=True), bands)   # 髪を布の外に、胴の面の外に
 sway.face(name, Field(frame, solid, low, high, step=6.0), [(bone, None, None)])   # 頭のように、まわり全部が曲がった体。solid(点) < 0 が体の中、low・high は鎖が動く部屋の角 (横, 奥, 行)
 Feel(stiff, hz, damping=0.45, carry=0.3, bend=None)               # stiff・hz は数か fade(根もと, 先, power)。bend は 1 節の折れの上限（度）

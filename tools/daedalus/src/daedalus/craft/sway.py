@@ -27,6 +27,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial.transform import Rotation
 
+from ..crew import away
 from ..physics.wind import WindField
 from ..rig import quaternion as Q
 from ..rig.skeleton import Skeleton
@@ -306,6 +307,7 @@ class Sway:
                     carry=float(feel.carry),
                     bend=float(bend[i]),
                     gap=float(gap[i]),
+                    pixel=self._pixel(frame),
                     avoid=(avoid,) if isinstance(avoid, str) else tuple(avoid),
                     wall=out,
                     holds=(),
@@ -314,13 +316,14 @@ class Sway:
                     left=-1,
                     right=-1,
                     even=0.0,
+                    thick=0.0,
                 )
             )
             self._at[f"{name}.{i:02}"] = first + i
         self.chains[name] = Chain(name, [b["name"] for b in self.bones[first:]], nodes)
         return self.chains[name]
 
-    def sheet(self, chains, stretch=1.08, even=0.06, *, ring=False, closed=None, cloth=None, holds=None):
+    def sheet(self, chains, stretch=1.08, even=0.06, *, ring=False, closed=None, cloth=None, holds=None, thick=0.0):
         """Chains side by side that stay together. For cloth stretch 1.08 and even 0.06, for hair 1.3 and 0.1.
 
         stretch  how far neighbours may part, as a share of their distance at rest
@@ -332,6 +335,8 @@ class Sway:
         holds    bars that stay inside a ring: the arm of a sleeve, the legs of a closed skirt. A chain that only
                  avoids a bar lets it out between itself and its neighbour. Without holds, a ring holds what its
                  chains avoid and what it runs around
+        thick    pixels of cloth on the side of the body. `gap` keeps the chains off a bar, this keeps the cloth
+                 between two chains of a ring off it
         """
         columns = [[self._at[b] for b in chain] for chain in chains]
         n = len(columns)
@@ -358,6 +363,7 @@ class Sway:
                     ring=ring,
                     holds=None if ring and holds is None else tuple(holds or ()),
                     even=even if there(c, k) else 1.0,
+                    thick=float(thick) * self.bones[i]["pixel"],
                 )
                 if not there(c, k):
                     self.bones[i].update(avoid=(), holds=())
@@ -456,28 +462,37 @@ class Sway:
             out, report = solve(self, skeleton, fps, turn, place, air, self.lookahead, way=way)
             out[..., :3, 3] += way
             return out, report
-        solver = Solver(self, skeleton, fps)
-        solver.reset(turn[0], place[0])
-        settle = round(self.settle * fps[0] / fps[1])
-        order = [None] * settle + [*range(n)] * self.laps
-        out, notes, before = np.empty((n, len(self.bones), 4, 4)), [], (turn[0], place[0])
-        origin = way[0]
-        for step, i in enumerate(order):
-            now = (turn[i or 0], place[i or 0])
-            solver.frame(
-                before,
-                now,
-                (0.0, 0.0) if i is None else air[i],
-                index=step - settle if i is None else i,
-                travel=(origin, way[i or 0]),
-            )
-            origin = way[i or 0]
-            before = now
-            if step >= len(order) - n:
-                out[i] = solver.matrices(*now)
-                notes.append(solver.look(*now))
-        out[..., :3, 3] += way
-        return out, dict(bones=len(self.bones), ticks=solver.ticks, **{k: worst(k, notes) for k in WORST})
+        solver, settle = Solver(self, skeleton, fps), round(self.settle * fps[0] / fps[1])
+        job = march, solver, turn, place, air, way, settle, self.laps
+        return away(*job) if (settle + n * self.laps) * solver.ticks > LONG else march(*job[1:])
+
+
+LONG = 2000  # ticks from which a clip is solved in a process of its own, so that others can be solved beside it
+
+
+def march(solver, turn, place, air, way, settle, laps):
+    """What `Sway.run` gives, for a solver and the turns and places of the body's joints."""
+    n = len(turn)
+    solver.reset(turn[0], place[0])
+    order = [None] * settle + [*range(n)] * laps
+    out, notes, before = np.empty((n, len(solver.x), 4, 4)), [], (turn[0], place[0])
+    origin = way[0]
+    for step, i in enumerate(order):
+        now = (turn[i or 0], place[i or 0])
+        solver.frame(
+            before,
+            now,
+            (0.0, 0.0) if i is None else air[i],
+            index=step - settle if i is None else i,
+            travel=(origin, way[i or 0]),
+        )
+        origin = way[i or 0]
+        before = now
+        if step >= len(order) - n:
+            out[i] = solver.matrices(*now)
+            notes.append(solver.look(*now))
+    out[..., :3, 3] += way
+    return out, dict(bones=len(solver.x), ticks=solver.ticks, **{k: worst(k, notes) for k in WORST})
 
 
 WORST = {"inside_mm": max, "lowest_mm": min, "apart_mm": max, "fold_deg": max, "speed_m_s": max}
@@ -510,6 +525,7 @@ def _less(share, often):
 
 UP = np.array([0.0, 0.0, 1.0])
 FOLD_BACK = math.radians(6.0)  # a joint that folds too far opens by this much in one go
+SURE = 1.733  # no point is further off than this times its largest coordinate
 THICKER = 1.0  # by how many times its own strength the drag of the air grows with every metre per second
 
 
@@ -579,7 +595,7 @@ class Solver:
         self.links = [(a[g], b[g], far[g]) for g in groups]
 
     def _body(self, sway, B, index, v):
-        lim, gap = self.lim, np.array([b["gap"] for b in B])
+        lim, gap, thick = self.lim, np.array([b["gap"] for b in B]), np.array([b["thick"] for b in B])
         ring = {}  # links of a ring at the same height
         for i, b in enumerate(B):
             if b["ring"] or b["holds"]:
@@ -628,8 +644,34 @@ class Solver:
                         room = ((w - (w @ e)[:, None] * e) * o).sum(1)
                         bar.update(out=o, least=np.maximum(0.15 * (r0 + off), 1e-4 - room))
                         if s == AT[0]:
-                            bar.update(self._edges(m, w - (w @ e)[:, None] * e, e, r0))
+                            bar.update(self._edges(m, w - (w @ e)[:, None] * e, e, r0 + thick[m]))
                     self.bars.append(bar)
+        for c in self.bars:
+            c["steep"] = 1 + abs(c["rb"] - c["ra"]) / max(np.linalg.norm(c["d"]), 1e-6)
+        bones = [k for k, c in enumerate(self.bars) if "out" not in c and len(c["bones"])]
+        many = [len(self.bars[k]["bones"]) for k in bones]
+        m = np.concatenate([np.zeros(0, int), *(self.bars[k]["bones"] for k in bones)])
+        thick = [
+            np.column_stack(
+                [self.bars[k]["ra"] + self.bars[k]["off"], np.full(n, self.bars[k]["rb"] - self.bars[k]["ra"])]
+            )
+            for k, n in zip(bones, many, strict=True)
+        ]
+        self.apart = (
+            np.repeat(bones, many).astype(int),
+            m,
+            np.repeat([self.bars[k]["at"] for k in bones], many)[:, None],
+            (self.above[m] < 0)[:, None],
+            np.concatenate([np.zeros((0, 2)), *thick]),
+            np.cumsum([0, *many])[:-1],
+            bones,
+        )
+        bone, ways = [c["bone"] for c in self.bars], [c.get("out", np.zeros((0, 3))) for c in self.bars]
+        if self.bars:
+            a, d = (np.stack([c[k] for c in self.bars]) for k in ("a", "d"))
+            self.cuts = np.cumsum([len(w) for w in ways])[:-1]
+            each = np.repeat(bone, [len(w) for w in ways])
+            self.placing = (bone, each), a - self.skeleton.rest[bone], d, np.concatenate(ways)
         self.faces = []
         for f in sway.faces:
             for bone, top, bottom in f["bands"]:
@@ -787,11 +829,15 @@ class Solver:
             v = x[b] - h
             x[b] = h + v * (self.long[b] / np.maximum(np.linalg.norm(v, axis=1), 1e-9))[:, None]
         touched = np.zeros(len(x), bool)
-        bars = self._world_bars(turn, place)
+        bars = self._placed(turn, place)
         for _ in range(self.rounds):
             self._together(x, still)
-            for c, a, d, out in bars:
-                self._off_bar(c, x, root, a, d, out, touched)
+            free, seen, moved = self._free(x, root, bars), x.copy(), 0.0
+            for k, (c, a, d, o) in enumerate(bars):
+                if free[k] > moved * c["steep"]:  # nothing has come near it since `free` was measured
+                    continue
+                self._off_bar(c, x, root, a, d, o, touched)
+                moved = SURE * float(np.abs(x - seen).max())
             for c in self.faces:
                 self._off_face(c, x, root, turn, place, touched)
             self.x = x
@@ -842,6 +888,30 @@ class Solver:
             for i, c in enumerate(self.bars)
         )
 
+    def _placed(self, turn, place):
+        """Every bar with its beginning, its way and the outward directions of its links, for this pose of the body."""
+        if not self.bars:
+            return []
+        bone, a, d, ways = self.placing
+        ways = np.split(Q.rotate(turn[bone[1]], ways), self.cuts)
+        a, d = place[bone[0]] + Q.rotate(turn[bone[0]], a), Q.rotate(turn[bone[0]], d)
+        return list(zip(self.bars, a, d, ways, strict=True))
+
+    def _free(self, x, root, bars):
+        """How far the nearest link is from every bar, all of them in one go: most bars have nothing to do in most ticks.
+        0 for a bar with links around it, which has more to do than to keep them off."""
+        out = np.zeros(len(bars))
+        if len(self.apart[0]):
+            which, m, s, top, off, starts, bones = self.apart
+            a, d = (np.stack([bar[i] for bar in bars])[which] for i in (1, 2))
+            p = np.where(top, root[m], x[self.above[m]])
+            q = p + s * (x[m] - p) - a
+            t = np.clip((q * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)
+            q = q - t[:, None] * d
+            far = np.sqrt((q * q).sum(1)) - off[:, 0] - off[:, 1] * t
+            out[bones] = np.minimum.reduceat(far, starts) - 1e-9
+        return out
+
     def _off_bar(self, c, x, root, a, d, o, touched):
         m, s = c["bones"], c["at"]
         top = self.above[m] < 0
@@ -852,7 +922,7 @@ class Solver:
         q = q - t[:, None] * d
         n = np.linalg.norm(q, axis=1)
         r = c["ra"] + (c["rb"] - c["ra"]) * t + c["off"]
-        if o is not None:  # a point of the sleeve that the arm has passed goes back to its own side
+        if "out" in c:  # a point of the sleeve that the arm has passed goes back to its own side
             ends = np.clip(np.minimum(u, 1 - u) / 0.15 + 1, 0, 1)
             home = np.clip(-c["least"] - (q * o).sum(1), 0, self.lim.hold) * ends * (n < 3.2 * r)
             x[m] += home[:, None] * o
