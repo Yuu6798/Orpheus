@@ -69,6 +69,8 @@ only-include = [
     "src/aether/laplace/run.py",
     "src/aether/laplace/scene.py",
     "src/aether/laplace/stage.py",
+    "src/aether/laplace/sweep.py",
+    "src/aether/laplace/transport.py",
     "src/aether/lighting.py",
     "src/aether/materials.py",
     "src/aether/portrait/__init__.py",

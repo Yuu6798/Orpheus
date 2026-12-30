@@ -23,6 +23,8 @@ import numpy as np
 from numba import njit
 
 from . import light, paint
+from . import transport as illumination
+from .sweep import Sweeps
 
 if TYPE_CHECKING:
     from builtins import range as prange
@@ -146,10 +148,25 @@ class Between:
     they may differ in what they show. much: when more than this share of the points has to be measured, all of them
     are. watch: also draw rough shadows wherever the past and the future are compared."""
 
-    def __init__(self, sitter, moment, every=8, check=2, allowed=6.0, much=0.35, watch=True):
+    def __init__(
+        self,
+        sitter,
+        moment,
+        every=8,
+        check=2,
+        allowed=6.0,
+        much=0.35,
+        watch=True,
+        *,
+        capsules=(),
+        sweep_step=4,
+        transport=(),
+    ):
         self.sitter, self.moment, self.every, self.check = sitter, moment, every, check
         self.allowed, self.much, self.watch = allowed, much, watch
         f = sitter.f
+        self.sweeps = Sweeps(f, capsules, sweep_step) if capsules else None
+        self.strips = illumination.strips(f, transport)
         n = len(f.rest)
         self.n, self.light, self.flags = n, np.empty((n, light.WIDTH), np.float32), np.empty(n, np.uint8)
         self.own = np.empty((n, 3), np.float32)
@@ -179,9 +196,26 @@ class Between:
         mix(self.where, self.known, j, self.light)
         light.spread(self.sitter.f.near, self.sitter.f.share, self.around[j], self.light)
 
+    def _measure(self, j, rows, flags, report):
+        """Record the selected measurements once, regardless of which check requested them."""
+        which = np.flatnonzero(flags)
+        if len(which) > self.much * self.n:
+            which = np.arange(self.n)
+        report["asked"] = len(which) / self.n
+        if not len(which):
+            return rows
+        stop = rows + len(which)
+        if stop > len(self.known):
+            more = np.empty((max(stop - len(self.known), self.n // 2), light.ROUND), np.float32)
+            self.known = np.concatenate([self.known, more])
+        self.sitter.shine(self.known[rows:stop], None if len(which) == self.n else which)
+        self.where[j, which] = np.arange(rows, stop)
+        return stop
+
     def _span(self, a, b, at):
         """Everything between two whole frames. at: the row where the light of the first one begins."""
         s, f, n = self.sitter, self.sitter.f, self.n
+        guards = self.sweeps.guards(s, self._stand, self.moment, a, b) if self.sweeps and b - a > 1 else None
         self.where = np.full((b - a + 1, n), -1, np.int32)
         self.rough = np.empty((b - a + 1, len(f.few), light.ROUND), np.float32)
         self.around = np.empty((b - a + 1, len(f.few), light.WIDTH - light.ROUND), np.float32)
@@ -209,24 +243,21 @@ class Between:
                 known = self.where, f.few, self.rough, j, self.light
                 surprised(*known, *looks, self.few)
                 pass_on(f.near, self.few, self.flags)
-            which = np.nonzero(self.flags)[0]
-            asked[a + j] = {"differ": both / n, "asked": len(which) / n}
-            if len(which) > self.much * n:
-                which = np.arange(n)
-                asked[a + j]["asked"] = 1.0
-            if not len(which):
-                continue
-            if rows + len(which) > len(self.known):
-                more = np.empty((max(rows + len(which) - len(self.known), n // 2), light.ROUND), np.float32)
-                self.known = np.concatenate([self.known, more])
-            s.shine(self.known[rows : rows + len(which)], None if len(which) == n else which)
-            self.where[j, which] = np.arange(rows, rows + len(which))
-            rows += len(which)
+            asked[a + j] = {"differ": both / n}
+            if guards is not None:
+                self.flags |= guards[j]
+                asked[a + j]["swept"] = float(guards[j].mean())
+            rows = self._measure(j, rows, self.flags, asked[a + j])
         for p, q in pairwise(ticks):
             for j in range(p + 1, q):
                 u = np.float32((j - p) / (q - p))
                 self.around[j] = self.around[p] + (self.around[q] - self.around[p]) * u
                 asked[a + j] = {"asked": 0.0}
+                if guards is not None:
+                    asked[a + j]["swept"] = float(guards[j].mean())
+                    if guards[j].any():
+                        self._stand(a + j)
+                        rows = self._measure(j, rows, guards[j], asked[a + j])
         return asked
 
     def frames(self, first, last, wanted=None):
@@ -254,5 +285,10 @@ class Between:
                 asked = self._span(a, b, at)
                 for k in mine:
                     self._show(k - a)
-                    yield k, asked.get(k, {"asked": 1.0})
+                    report = asked.get(k, {"asked": 1.0})
+                    if self.strips and a < k < b:
+                        report["transported"] = illumination.apply(
+                            self.strips, self.where, self.known, k - a, self.light
+                        )
+                    yield k, report
                 at, whole = self.n - at, b

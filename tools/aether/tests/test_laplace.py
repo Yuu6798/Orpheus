@@ -437,6 +437,8 @@ def test_brows_show_where_they_are(sitter):
     points = f.rest[f.over[f.part] > 0]
     sitter.stand(0, 0)
     sitter.lamps([*f.lights, film.unit([0.2, 1, 0.4])])
+    # The compositor normally supplies the background. Compare two defined buffers here.
+    screen.one.fill(0)
     for x, z in ((0.0, 0.0), (0.5, 0.5)):
         view = film.View.look([x, -1.2, 1.5 + z], [x, 0, 1.5 + z], 300, (320, 320))
         film.draw(sitter, screen, view.row(), 0.5, light_at, now, 0, 0)
@@ -994,3 +996,89 @@ def test_cloth_uses_the_camera_shot_and_participates_in_resume(film_spec, tmp_pa
     np.savez(path, ids=[33], offsets=changes)
     with run.continued(target, job.inputs()) as folder:
         assert (folder / run.NOTES).read_text("utf8") == "resume\n"
+
+
+def test_a_swept_capsule_recovers_a_transient_shadow_between_checks(sitter, monkeypatch):
+    """The arm returns to its start. No comparison inside the interval, only the capsule guard."""
+    f = sitter.f
+    monkeypatch.setattr(f, "pivots", np.array([[0, 0, 0], [0.30, -0.30, 1.05], [0.07, 0, 0.03]]))
+    moment = moment_of(f)
+    capsule = dict(start="arm", end="arm", radius_m=0.065)
+    last = FRAMES - 1
+
+    def lights(every, **options):
+        one = Between(sitter, moment, every=every, check=last, watch=False, **options)
+        results = [(one.light[:, : light.ROUND].copy(), row) for _, row in one.frames(0, last)]
+        return one, np.stack([p for p, _ in results]), [r for _, r in results]
+
+    _, truth, _ = lights(1)
+    _, blind, _ = lights(last)
+    checked, predicted, report = lights(last, capsules=[capsule])
+    measured = checked.where >= 0
+    np.testing.assert_array_equal(predicted[measured], truth[measured])
+    # The guard measures a subset, not every vertex in the shutter interval.
+    assert all(0 < r["swept"] <= r["asked"] < 1 for r in report[1:-1])
+    assert (np.abs(blind - truth) > 0.3).sum() > (np.abs(predicted - truth) > 0.3).sum() > 0
+    for k, row in checked.frames(0, last, [2, 7]):
+        np.testing.assert_array_equal(checked.light[:, : light.ROUND], predicted[k])
+        assert row == report[k]
+
+
+def test_joint_shutter_and_light_options_reach_the_film(film_spec, tmp_path):
+    take = tmp_path / "take"
+    shutil.copytree(film_spec.parent / "take", take)
+    shutil.copyfile(film_spec.parent / "cameras.json", tmp_path / "cameras.json")
+    spec = tmp_path / "shot.json"
+    data = contract.read(film_spec)
+    data["film"]["joint_pivots"] = True
+    data["predict"] = dict(
+        every=6,
+        check=6,
+        capsules=[dict(start="arm", end="arm", radius_m=0.035)],
+        sweep_step=2,
+        transport=[dict(layer="shadow", vertices=[290, 291, 292])],
+    )
+    contract.write(spec, data)
+    with pytest.raises(ValueError, match="skeleton.rest"):
+        run.Film(run.Job.load(spec))
+    rig = contract.read(take / "skeleton.json")
+    rig["rest"] = [[0, 0, 0], [0.30, -0.30, 1.05], [0.07, 0, 0.03]]
+    contract.write(take / "skeleton.json", rig)
+    offsets = np.zeros((FRAMES, 1, 3), np.float32)
+    offsets[3, 0, 0] = 0.012
+    offsets[4, 0, 0] = 0.028
+    np.savez(take / "cloth.npz", ids=[33], offsets=offsets)
+    contract.write(spec, dict(data, cloth="cloth.npz"))
+    movie = run.Film(run.Job.load(spec))
+    sitter = movie.sitter
+    sitter.stand(3, 1, shot=(0, FRAMES - 1))
+    ends = sitter.open.copy(), sitter.shut.copy()
+    middle, _, _, n = sitter.positions(0.5)
+    np.testing.assert_array_equal(middle, sitter.middle)
+    np.testing.assert_array_equal(n, sitter.N)
+    assert np.max(abs(middle - 0.5 * (ends[0] + ends[1]))) > 0.005
+    for share, expected in enumerate(ends):
+        np.testing.assert_array_equal(sitter.positions(share)[0], expected)
+    # Check a genuine subframe, including the once-only offset and corrected normal.
+    p, _, _, n = sitter.positions(0.75)
+    p, n = p.copy(), n.copy()
+    sitter.stand(3.25, 0, shot=(0, FRAMES - 1))
+    np.testing.assert_array_equal(p, sitter.middle)
+    np.testing.assert_array_equal(n, sitter.N)
+    raw = movie.figure.cloth
+    movie.figure.cloth = None
+    sitter.stand(3.25, 0, shot=(0, FRAMES - 1))
+    np.testing.assert_allclose(p[33] - sitter.middle[33], [0.016, 0, 0], atol=1e-7)
+    assert not np.array_equal(n, sitter.N)
+    movie.figure.cloth = raw
+    t, picture, row = next(movie.frames({3}))
+    assert t == 3 and picture.shape == (96, 64, 3)
+    assert 0 < row["swept"] <= row["asked"] and "transported" in row
+    sample = run._some_between(movie, 6)
+    assert run._proof(movie, sample) == [run._proof(movie, [item])[0] for item in sample]
+    del movie, sitter
+    # A different bone order must not silently attach a capsule to the wrong joint.
+    poses = contract.load_npz(take / "poses.npz")
+    np.savez(take / "poses.npz", **poses, names=np.array(rig["names"][::-1]))
+    with pytest.raises(ValueError, match="bone names"):
+        figure.take(take, joint_pivots=True)

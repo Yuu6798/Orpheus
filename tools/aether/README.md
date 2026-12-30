@@ -296,8 +296,13 @@ RGB 出力では、遮蔽深度が確定し、残る透過率と全粒子の最�
 | `light` | `front`・`around`・`behind` の色と、`front_strength`（1）・`around_strength`（1）・`behind_strength`（2.4）。`follow` は正面の光がカメラの回り込みについて行く割合（0.7、0〜1）、`turn_deg` は光の向きのずれ（0） |
 | `film` | `samples`（1 コマに人物を重ねて描く回数の下限、8、1〜64。速く動くコマは最大 4 倍に増える）・`shutter_deg`（180、0〜360）・`soft`（人物と距離の違う物のぼけ、1、0〜10）・`glow`（光のにじみ、1、0〜10）・`corner`（四隅の減光、0.22、0〜1） |
 | `predict` | `every`（全部を測る間隔のコマ数。0 は 2/15 秒ごと、1 は毎コマ）・`check`（前後を比べる間隔のコマ数。0 は 1/30 秒ごと）・`allowed`（許す差、6/255）・`watch`（粗い影での見張り、`true`） |
+| `film.joint_pivots` | 各露光サンプルで関節位置を直線補間し、回転を最短弧で補間してから頂点を動かす（`false`）。剛体の骨行列と `skeleton.rest` が必要 |
+| `predict.capsules` | 影の測り直しを追加する骨の組（既定は空の配列）。各要素に `start`・`end`（骨名）と `radius_m`（正の半径、m）。同じ骨なら球。骨の位置は `skeleton.rest` から求める |
+| `predict.sweep_step` | 影の候補を絞る箱を何コマ間隔で分けるか（4、1〜4）。区間内の各コマでカプセルまでの距離も調べる |
+| `predict.transport` | 照明を運ぶ点列（既定は空の配列）。各要素は `layer`（`shadow` または `rim`）と `vertices`（同じ部品の辺をたどる頂点番号、0 始まり、2 点以上）。`rim` だけ `base`（基準の光、0〜1、既定 0）を指定できる |
 
 `laplace.json` は `aether-laplace-run/0.1` です。入力と実装の SHA-256、Python とライブラリの版、使った値、コマごとに測った点の割合（`asked`）と前後が食い違った点の割合（`differ`）、全出力の SHA-256 を持ちます。
+指定した機能に応じて、中間コマにカプセルで測定対象になった点の割合（`swept`）と、輸送に使えた点列の数（`transported`）も残ります。`swept` は `asked` に含まれます。
 並列の数を変えても画素は変わりません。他の CPU や OS でのバイト一致は保証しません。
 ほかの重い作業と同時に動かしても待ち合わせで止まらないように、Numba のスレッドのしくみは `workqueue` を使います。環境変数 `NUMBA_THREADING_LAYER` を指定したときは、そちらに従います。
 

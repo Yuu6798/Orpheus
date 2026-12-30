@@ -15,13 +15,18 @@ def _indices(name, x, n):
     return a
 
 
-def samples(poses, at, shot=None):
+def bracket(poses, at, shot=None):
     """Extrapolate at most half a frame, never sample across a cut."""
     first, last = shot or (0, len(poses) - 1)
     if not (0 <= first <= last < len(poses)) or not math.isfinite(at):
         raise ValueError("expected a finite frame and an in-range shot")
     i = min(max(math.floor(at), first), last)
     j, k = (i + 1, max(at - i, -0.5)) if i < last else (max(i - 1, first), max(i - at, -0.5))
+    return i, j, k
+
+
+def samples(poses, at, shot=None):
+    i, j, k = bracket(poses, at, shot)
     a = poses[i].astype(np.float32)
     return a if k == 0 else a + (poses[j].astype(np.float32) - a) * np.float32(k)
 
@@ -113,7 +118,7 @@ class MeshOffsets(Offsets):
         self.direct = self.faces_near[touched[near]]
 
     def place(self, position, at, shot=None, normals=None):
-        """Apply once at mid-exposure and once at each shutter endpoint."""
+        """Apply world-space displacements to a freshly skinned pose at the requested time."""
         delta = samples(self.offsets, at, shot)
         if normals is None:
             position[self.ids] += delta

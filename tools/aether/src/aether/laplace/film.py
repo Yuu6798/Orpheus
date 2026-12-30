@@ -89,6 +89,8 @@ class Sitter:
         f, n, k = figure, len(figure.rest), len(figure.few)
         self.f = f
         self.open, self.shut, self.middle, self.N, self.trash = (np.empty((n, 3), np.float32) for _ in range(5))
+        self.sample = np.empty_like(self.middle) if f.joint_pivots else None
+        self.exposure = None
         self.S, self.T, self.E = (np.empty((n, 3), np.float32) for _ in range(3))
         self.nothing, self.every = np.zeros(n, np.float32), np.arange(n)
         self.fewP, self.fewN, self.fewE = (np.empty((k, w), np.float32) for w in (3, 3, 12))
@@ -114,10 +116,10 @@ class Sitter:
         kernels.skin(which, rest, *args, bones, P, N)
 
     def stand(self, at, shutter, face=None, shot=None):
-        """at counts frames. While the shutter is open, points go straight from one place to the other. shot: see
-        Figure.pose."""
+        """Set the centre and both ends of an exposure. The ends also determine the number of samples."""
         f = self.f
         rest = f.shape(face or {})
+        self.exposure = (at, shutter, rest, shot) if shutter and f.joint_pivots else None
         cloth = getattr(f, "cloth", None)
         self.bones = f.pose(at, shot)
         self.skin(rest, self.bones, self.middle, self.N)
@@ -133,6 +135,20 @@ class Sitter:
             self.open[:], self.shut[:] = self.middle, self.middle
         kernels.rooms(self.open, self.shut, f.faces, self.rooms)
         kernels.folded(self.middle, self.N, f.faces, f.hull, self.hull)
+
+    def positions(self, share):
+        """Sample the bones before skinning. A chord between two skinned ends would shorten a rotating limb."""
+        if self.exposure is None:
+            return self.open, self.shut, share, self.N
+        if share == 0.5:
+            return self.middle, self.middle, 0.0, self.N
+        at, shutter, rest, shot = self.exposure
+        f, p, n = self.f, self.sample, self.trash
+        t = at + (share - 0.5) * shutter
+        self.skin(rest, f.pose(t, shot), p, n)
+        if f.cloth is not None:
+            f.cloth.place(p, t, shot, n)
+        return p, p, 0.0, n
 
     def lamps(self, ways):
         """Where the lights are now. ways: for face, hair, body, legs and from behind the direction to the light."""
@@ -183,7 +199,7 @@ class Screen:
 def see(sitter, screen, cam, share, line, hand=1, coarse=False):
     """Which face of the figure is seen in each pixel, and which line around it."""
     f, W, H = sitter.f, screen.W, screen.H
-    args = sitter.open, sitter.shut, share, sitter.N
+    args = sitter.positions(share)
     faces, side = (f.coarse, f.coarse_side) if coarse else (f.faces, f.side)
 
     def fill(S, which, side, Z, seen):
@@ -193,7 +209,13 @@ def see(sitter, screen, cam, share, line, hand=1, coarse=False):
     kernels.project(*args, sitter.nothing, sitter.nothing, cam, sitter.S)
     if coarse:
         fill(sitter.S, sitter.all_coarse, side, screen.Z, screen.seen)
-        return
+        return args
+    if sitter.exposure is not None:
+        # A joint arc can leave the box spanned by its two ends. The mirror above
+        # uses all coarse faces, so only the main view needs fresh bounds.
+        kernels.rooms(args[0], args[0], faces, sitter.rooms)
+        if line:
+            kernels.folded(args[0], args[3], faces, f.hull, sitter.hull)
     if screen.last is None:
         screen.last = np.ones(len(sitter.rooms), np.uint8)
     last, more = screen.last, np.empty(len(sitter.rooms), np.uint8)
@@ -214,6 +236,7 @@ def see(sitter, screen, cam, share, line, hand=1, coarse=False):
         screen.Ze[:] = screen.Z
         screen.edge.fill(-1)
         fill(sitter.E, kernels.members(more, len(faces)), sitter.hull, screen.Ze, screen.edge)
+    return args
 
 
 def enough(sitter, cams, least=8, most=32, gap=1.5):
@@ -246,11 +269,12 @@ def draw(sitter, screen, cam, share, light_at, now, plain, line, hand=1, brows=N
     later, with ink, because they also lie over what is painted behind the figure after this."""
     f = sitter.f
     screen.clear()
-    see(sitter, screen, cam, share, line, hand, coarse)
+    positions = see(sitter, screen, cam, share, line, hand, coarse)
+    normals = positions[3]
     paint.shade(
         screen.seen,
         sitter.S,
-        sitter.N,
+        normals,
         f.uv,
         f.ao,
         f.coarse if coarse else f.faces,
@@ -270,10 +294,7 @@ def draw(sitter, screen, cam, share, light_at, now, plain, line, hand=1, brows=N
     )
     if brows is not None:
         kernels.project(
-            sitter.open,
-            sitter.shut,
-            share,
-            sitter.N,
+            *positions,
             sitter.nothing,
             f.rise,
             cam,
@@ -288,7 +309,7 @@ def draw(sitter, screen, cam, share, light_at, now, plain, line, hand=1, brows=N
             screen.Zt,
             screen.Z,
             sitter.S,
-            sitter.N,
+            normals,
             f.uv,
             f.faces,
             f.face_part,

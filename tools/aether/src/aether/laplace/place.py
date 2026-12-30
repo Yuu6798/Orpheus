@@ -24,9 +24,11 @@ def linear(value, strength=1.0):
     return LINEAR[[int(value[i : i + 2], 16) for i in (1, 3, 5)]].astype(float) * strength
 
 
-def _rows(value, name, make):
+def _rows(value, name, make=None):
     if not isinstance(value, list):
         raise ValueError(f"{name} must be a list")
+    if make is None:
+        return value.copy()
     return [make(row, f"{name}[{i}]") for i, row in enumerate(value)]
 
 
@@ -88,14 +90,25 @@ LIGHT = dict(
 )
 FILM = dict(
     samples=(8, 1, 64),
+    joint_pivots=False,
     shutter_deg=(180.0, 0.0, 360.0),
     soft=(1.0, 0.0, 10.0),  # what is not as far away as the figure
     glow=(1.0, 0.0, 10.0),
     corner=(0.22, 0.0, 1.0),
 )
+
+
 # Frames from one whole measurement to the next, and from one comparison of past and future to the next. 0: by the
 # frame rate, see run.Film
-PREDICT = dict(every=(0, 0, 48), check=(0, 0, 48), allowed=(6.0, 0.0, 255.0), watch=True)
+PREDICT = dict(
+    every=(0, 0, 48),
+    check=(0, 0, 48),
+    allowed=(6.0, 0.0, 255.0),
+    watch=True,
+    capsules=(_rows, []),
+    sweep_step=(4, 1, 4),
+    transport=(_rows, []),
+)
 
 
 def settled(table, given, label):

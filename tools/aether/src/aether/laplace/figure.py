@@ -7,8 +7,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy.spatial import KDTree
+from scipy.spatial.transform import Rotation
 
-from ..cloth import MeshOffsets, samples
+from ..cloth import MeshOffsets, bracket, samples
 from ..contract import load_npz, relative
 from ..deform import load_poses
 from ..skin import LEVELS, validate_skin
@@ -37,6 +38,36 @@ from .pictures import Album
 GROUPS = ("face", "hair", "body", "legs")
 KINDS = dict(painted=PAINTED, skin=SKIN, matcap=MATCAP, over=PAINTED)
 COARSE = 0.0045  # metres on a body of 1.6 m: the grain of the figure that lights and mirrors look at
+
+
+def joint_pose(bones, pivots, at, shot=None):
+    """Interpolate rigid skin transforms about their rest joints, in world space."""
+    i, j, u = bracket(bones, at, shot)
+    if i == j or u == 0:
+        return bones[i].copy()
+    a, b = bones[i].astype(float), bones[j].astype(float)
+    r, s = a[:, :, :3], b[:, :, :3]
+    step = Rotation.from_matrix(r.transpose(0, 2, 1) @ s).as_rotvec()
+    turn = r @ Rotation.from_rotvec(u * step).as_matrix()
+    start = np.einsum("nij,nj->ni", r, pivots) + a[:, :, 3]
+    end = np.einsum("nij,nj->ni", s, pivots) + b[:, :, 3]
+    shift = start + u * (end - start) - np.einsum("nij,nj->ni", turn, pivots)
+    return np.concatenate([turn, shift[:, :, None]], axis=2).astype(bones.dtype)
+
+
+def _joints(skeleton, bones, rigid):
+    rest = np.asarray(skeleton.get("rest", []))
+    if rest.shape != (bones.shape[1], 3) or rest.dtype.kind not in "fiu" or not np.isfinite(rest).all():
+        raise ValueError("expected finite skeleton.rest [bones, 3] in metres")
+    if rigid:
+        for pose in bones:
+            rot = pose[:, :3, :3]
+            if (
+                not np.allclose(rot.transpose(0, 2, 1) @ rot, np.eye(3), rtol=0, atol=1e-5)
+                or (np.linalg.det(rot) <= 0).any()
+            ):
+                raise ValueError("film.joint_pivots requires rigid poses without scale, reflection or shear")
+    return rest.astype(float)
 
 
 @dataclass
@@ -71,6 +102,9 @@ class Figure:
     coarse: np.ndarray | None = None
     face_bone: int | None = None
     cloth: MeshOffsets | None = None
+    pivots: np.ndarray | None = None
+    bone_names: tuple = ()
+    joint_pivots: bool = False
 
     def __post_init__(self):
         for key in ("rest", "normal", "tangent", "uv", "ao", "weights", "slope", "extra", "line", "sink"):
@@ -108,9 +142,9 @@ class Figure:
         self.near, self.share = neighbours(self.rest, self.normal, self.part, self.few)
 
     def pose(self, at, shot=None):
-        """Bones at any moment, at counts frames from 0. They go straight on from frame to frame, and so for up to half
-        a frame before the first and after the last one. shot: these two, if not those of the whole take: over a cut,
-        a figure may be somewhere else."""
+        """Frame zero is the first. Extrapolate up to half a frame within a shot, never across a cut."""
+        if self.joint_pivots:
+            return joint_pose(self.bones, self.pivots, at, shot)
         return samples(self.bones, at, shot)
 
     def shape(self, weights):
@@ -170,7 +204,7 @@ def _crop(image, rect):
     return image[y:b, x:r]
 
 
-def take(folder, poses="poses.npz", *, cloth=None):
+def take(folder, poses="poses.npz", *, cloth=None, joint_pivots=False, capsules=False):
     """A Daedalus take: model.npz, materials.json, look.json, its pictures and its bones."""
     folder = Path(folder)
     m = load_npz(folder / "model.npz")
@@ -224,7 +258,8 @@ def take(folder, poses="poses.npz", *, cloth=None):
         if path == "paint.png" and rect is None:
             album.places[k, 3:] = album.places[k, 2]
     part = m["part"].astype(np.int32)
-    bones, fps = load_poses(folder / poses)
+    names_to_check = skeleton["names"] if joint_pivots or capsules else None
+    bones, fps = load_poses(folder / poses, expected_names=names_to_check)
     count = bones.shape[1]
     if count != len(skeleton["names"]) or max(m["joints"].max(), m["gradient_extra"][:, 0].max(initial=0)) >= count:
         raise ValueError(f"{poses}: not the bones of this model")
@@ -263,6 +298,9 @@ def take(folder, poses="poses.npz", *, cloth=None):
         fps=fps,
         moves=moves,
         face_bone=bone,
+        pivots=_joints(skeleton, bones, joint_pivots) if names_to_check is not None else None,
+        bone_names=tuple(skeleton["names"]),
+        joint_pivots=joint_pivots,
     )
     if cloth is not None:
         table = load_npz(folder / relative(cloth))
