@@ -2,6 +2,7 @@
 docs/evaluations.md の表との照合。"""
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -418,11 +419,14 @@ def test_docs_table_repeats_each_id_and_headline():
         if not line.startswith("|"):
             break
         cells = [cell.strip() for cell in line.strip("|").split("|")]
+        assert len(cells) == len(columns), cells[0]
         rows[cells[columns.index("id")].strip("`")] = cells
     index = evaluations.evaluation_index(_document())
     assert set(rows) == set(index)
     for identifier, record in index.items():
         assert rows[identifier][columns.index("結果の要点")] == record["headline"], identifier
+        targets = re.findall(r"`([^`]+)`", rows[identifier][columns.index("対象")])
+        assert sorted(targets) == sorted(record["targets"]), identifier
 
 
 @pytest.mark.parametrize("tool,command", [("aether", "stage"), ("daedalus", "inbetween")])
