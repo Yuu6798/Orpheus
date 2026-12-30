@@ -88,6 +88,7 @@
   {"prefix": "daedalus.inbetween", "formats": ["daedalus-inbetween", "daedalus-inbetween-result", "aether-key-plan"]},
   {"prefix": "aether.keyflow", "formats": ["aether-key-plan", "aether-spec"]},
   {"prefix": "aether.render", "formats": ["aether-key-plan"]},
+  {"prefix": "daedalus.score", "formats": ["daedalus-sway-score", "daedalus-sway-score-report"]},
   {"prefix": "daedalus.contact", "formats": ["daedalus-manifest", "daedalus-contact", "daedalus-contact-report"]},
   {"prefix": "daedalus.preflight", "formats": ["daedalus-manifest", "daedalus-recast-rig", "daedalus-contact", "daedalus-preflight"]}
  ],

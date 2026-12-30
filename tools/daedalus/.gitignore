@@ -28,6 +28,7 @@
 !/tests/*.py
 /examples/*
 !/examples/spec.json
+!/examples/score.json
 !/examples/build.py
 !/examples/block_spec.json
 !/examples/block_build.py

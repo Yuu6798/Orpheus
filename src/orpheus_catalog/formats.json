@@ -556,6 +556,40 @@
    ]
   },
   {
+   "name": "daedalus-sway-score",
+   "role": "input",
+   "summary": "揺れの観測点と編集点、または再生する成分と振幅",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/orpheus_catalog/schemas/daedalus-sway-score.schema.json"
+   },
+   "writers": [
+    "tools/daedalus/src/daedalus/performance/score.py"
+   ],
+   "readers": [
+    "tools/daedalus/src/daedalus/performance/score.py"
+   ]
+  },
+  {
+   "name": "daedalus-sway-score-report",
+   "role": "report",
+   "summary": "揺れの区間境界のずれ、編集点の残差と保留点の補間誤差",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/performance/score.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "dance-analysis",
    "role": "report",
    "summary": "踊り手の動画を測った位置・大きさ",

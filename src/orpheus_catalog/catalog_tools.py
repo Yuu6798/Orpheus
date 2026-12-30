@@ -263,6 +263,8 @@ ITEMS: list[dict[str, Any]] = [
               outputs=["drawings.json", "frames/*.png", "anchors.npz"]),
     _daedalus("perform", "姿勢のキメと拍表から、正面・側面・8方向の設定画を揺れ物や天候とともに動かします。",
               outputs=["performance.json", "frames/*.png", "motion.npz"]),
+    _daedalus("score", "髪や袖の揺れの観測点から編集用の譜面を推定します。係数から多重射撃法で 240 Hz の自由運動を再生し、保留した点で補間誤差を比べます。",
+              outputs=["score.json", "preview.npz", "report.json"]),
     _daedalus("recast", "別衣装の鎖を動かして衣装の面と人体を検査し、接写の塗膜と描画用の姿勢を出力します。",
               outputs=["poses.npz", "physical.npz", "cameras.json", "recast.json"]),
     _daedalus("contact", "動くボーンの周囲に距離場を作り、独立した揺れ鎖と衣装の貫入を部位ごとに補正します。",

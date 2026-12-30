@@ -491,6 +491,40 @@ uv run mv gate preflight checks/preflight.json --poses simulation/poses.npz --ke
 3D の数値は標準人形に対する検査で、描いた袖や隠れた手足の正しさは人が検収する。
 [5 カットの検査記録](evaluations.md#多方向の設定画による五カットの検査)も参照。
 
+## 揺れの観測から編集用の譜面を作る
+
+`daedalus score PLAN DIR` は、繰り返しの周期や短いアクセントが分かっているときに、1 軸の変位を少数の成分に分けて編集する実験用コマンドです。髪や袖の演技を検討するための自由運動を保存します。既存の姿勢、原画、`perform` や `contact` の動作は変えません。
+
+リポジトリのルートで[合成例](../tools/daedalus/examples/score.json)を試せます。出力先はそれぞれ新規か空のディレクトリを指定します。
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus score tools/daedalus/examples/score.json projects/sway
+uv run --no-sync --project tools/daedalus daedalus score projects/sway/score.json projects/replayed
+```
+
+例では `score.json` の `coefficients` に `"cos(1.00Hz)": 0.04` が残ります。別の場所にこの JSON をコピーし、振幅を `0.02` に変えてもう一度実行すると、根元の振幅は 20 mm になります。編集点は同じ値で残り、変更によるずれを `report.json` の `pins` で確認できます。
+
+**入力の選び方**
+
+[入力形式](../src/orpheus_catalog/schemas/daedalus-sway-score.schema.json) は `daedalus-sway-score/0.1`。`rate` は 240、`units` は `m`。`limit_m` は各係数と合成後の根元変位の絶対値の上限で、超過時には処理を止めます。毛先の変位はこれより大きくなり得ます。
+
+- 推定では `observations` を渡します。各点は `[tick, link, 変位]`。時刻は 0 始まりの 1/240 秒刻み、`link` は駆動そのものが −1、8 節の根元側が 0、毛先が 7 です。変位は同じ基準と軸でそろえます。`pins` と合わせて 2 時刻以上、14,400 点まで。最後の入力時刻で止まり、観測の先へは延長しません。
+- 再生では `frames`（240 Hz の更新回数、2〜14,400）と `coefficients` を渡します。成分を削除しても再推定しません。空の辞書なら静止します。
+- どちらにも `pins` で編集者の指定点を残せます。推定時には指定点の大きな誤差にも二乗損失を使います。**自由運動が指定点を必ず通る保証はありません。** 同じ時刻と節の重複は拒否します。
+- 推定時に `check` を渡すと、線形補間・形状保持補間（PCHIP）と同じ点で二乗平均平方根誤差（RMSE）を比較します。全節の推定から外した時刻を使い、各点を同じ節の入力点で前後から挟んでください。比較点がないときは誤差欄が `null` になります。
+
+`perform` の出力なら `motion.npz` の `tips[:, 0, 0]` から最初の毛束の X 変位を読めます。`performance.json` の `fps` が 240 の約数なら、コマ `f` の観測は `[f * (240 // fps), 7, float(tips[f, 0, 0])]` です。実物の毛束はこの 8 節モデルと特性が違うため、必ずいくつかのコマを比較用に残してください。
+
+**辞書と再生**
+
+正弦波と余弦波の周波数は既定で 0.25〜4.15 Hz の 0.10 Hz 刻み。`frequencies_hz` で 0 より大きく 120 Hz 未満の周波数を小数第 2 位までで 1〜40 個指定できます。ほかに 4 秒周期の山（`phrase4s(phase=2.60s)` など）と単発の山（`accent(t=0.40s)` など）があり、中心はそれぞれ 0 秒、0.4 秒から 0.2 秒刻みです。
+
+通常点には 8 mm で傾きを制限する Huber 損失を使います。線形応答から順に最大 9 成分を選び、成分数と残差を合わせた二部 MDL で空の譜面も含めて比較し、不要な成分を削ります。節の観測には、空気抵抗を含む応答の微分からガウス・ニュートン法で振幅を補正し、不要な成分を再び削ります。補正案は自由運動を計算し直して比較します。静止状態から 2 秒ごとの多重射撃法で位置・速度をそろえ、収束しなければ出力しません。
+
+`preview.npz` は各更新直前の `drive_m`、`position_m` と `velocity_m_s`（節は 8 列）、最後の更新直後の `terminal`（位置 8 個、速度 8 個の順）です。`report.json` には観測点、編集点、保留点の誤差（mm）、境界のずれ（mm、mm/s）とファイルの照合値が残ります。
+
+[実物由来の比較](evaluations.md#揺れの譜面と区間境界の検算)では、4 区間とも毛先の欠測誤差が線形補間より大きくなりました。`contacts_tested` と `accepted` は常に `false`。立体の骨長、胴体・衣装との接触、画面での見え方は別に確認してください。
+
 ## 別衣装の動作と接写を再生成する
 
 ```sh
