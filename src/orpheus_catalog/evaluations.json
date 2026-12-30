@@ -11837,6 +11837,187 @@
         "異なる機種間の再現性"
       ],
       "source": "docs/evaluations.md の「表面投影の試写で原画と保存枚数を照合する」"
+    },
+    {
+      "id": "eval.aether.motion_light.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "実キャラクターの旋回で、関節を中心に回すと骨長と投影位置はどう変わるか。途中の影を測り直し、光を運ぶと全計算との色差はどう変わるか。",
+      "targets": [
+        "aether.laplace"
+      ],
+      "design": "固定カメラ、640×816、30 fps。保存した 150 コマから原画 48 枚または 72 枚を残し、残りの時刻で上腕・前腕・手の左右 6 本を比較。別に同じ関節補間を使い、実表面を灰色で描いた旋回 9 コマで光を全計算した絵と比較。光は every=8、check=4、前腕 2 本と袖・髪の 3 列を指定し、追加処理の有無を比べた。",
+      "results": [
+        {
+          "metric": "bone_length_48",
+          "label": "48 枚からの骨長の変化の絶対値",
+          "unit": "mm",
+          "stat": "max",
+          "with": 1.538e-05,
+          "without": 65.92749
+        },
+        {
+          "metric": "bone_length_72",
+          "label": "72 枚からの骨長の変化の絶対値",
+          "unit": "mm",
+          "stat": "max",
+          "with": 1.444e-05,
+          "without": 25.628707
+        },
+        {
+          "metric": "tip_error_48",
+          "label": "48 枚からの骨先の投影誤差",
+          "unit": "px",
+          "stat": "mean",
+          "with": 6.360509,
+          "without": 6.759138
+        },
+        {
+          "metric": "tip_error_72",
+          "label": "72 枚からの骨先の投影誤差",
+          "unit": "px",
+          "stat": "mean",
+          "with": 4.212317,
+          "without": 4.479812
+        },
+        {
+          "metric": "measured",
+          "label": "主な光を測った頂点の割合、全 9 コマ",
+          "unit": "%",
+          "stat": "mean",
+          "with": 49.99,
+          "without": 33.33
+        },
+        {
+          "metric": "lighting_mean",
+          "label": "人物の RGB 最大成分差、中間 7 コマ",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "with": 6.290586,
+          "without": 7.479914
+        },
+        {
+          "metric": "lighting_over_8",
+          "label": "人物内で差が 8 を超えた割合、中間 7 コマ",
+          "unit": "%",
+          "stat": "mean",
+          "with": 27.4938,
+          "without": 35.0379
+        },
+        {
+          "metric": "lighting_over_24",
+          "label": "人物内で差が 24 を超えた割合、中間 7 コマ",
+          "unit": "%",
+          "stat": "mean",
+          "with": 1.3752,
+          "without": 1.7489
+        },
+        {
+          "metric": "capsules_only",
+          "label": "カプセル単独での人物の RGB 最大成分差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 6.290514
+        },
+        {
+          "metric": "transport_only",
+          "label": "輸送単独での人物の RGB 最大成分差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 7.4794
+        },
+        {
+          "metric": "usual_whole",
+          "label": "通常の間隔で全点を測ったコマ",
+          "unit": "frames",
+          "stat": "count",
+          "with": 9,
+          "without": 9
+        },
+        {
+          "metric": "outside_flower_bounds",
+          "label": "手前の花を判定する範囲から外れた頂点（9 コマ、各 13 時刻、延べ 82,875,897 点）",
+          "unit": "vertex_samples",
+          "stat": "count",
+          "value": 0
+        }
+      ],
+      "headline": "関節補間は骨長を保ち、投影誤差も減った。測定間隔を広げた旋回ではカプセルで色差が減り、輸送の上積みは見られなかった。通常の間隔では両条件とも全点を測った。",
+      "limitations": [
+        "骨の間引きは補間単体の検査。描画時は全姿勢を渡し、シャッター内の姿勢を補間した。",
+        "実キャラクター 1 体の短い旋回に限る。形と動きは実データ、材質と照明は試験用。",
+        "全計算との差は人物の画素に限り、コマごとの値を等しい重みで平均した。"
+      ],
+      "not_measured": [
+        "元の衣装の質感を含む完成画質",
+        "総描画時間の短縮",
+        "他のカットへの適用"
+      ],
+      "source": "docs/evaluations.md の「関節の回転、途中だけ通る影と照明の移動」"
+    },
+    {
+      "id": "eval.aether.sweep_transport.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "合成した影の通過をどれだけ絞り込めるか。固有色を固定したまま鋭い明暗を運べるか。",
+      "targets": [
+        "aether.laplace"
+      ],
+      "design": "320×400、9 コマ、カプセル 8 本の接写と全身で、両端は全点、中間は分割間隔 1、2、4 の箱と距離で絞り、総当たりと照合。別に 256 点の列で 9 コマの光の移動を合成し、中間 7 コマの輸送と直線補間を比較。",
+      "results": [
+        {
+          "metric": "near_pairs",
+          "label": "接写での詳細な影判定",
+          "unit": "pairs",
+          "stat": "count",
+          "with": 2308777,
+          "without": 9216000
+        },
+        {
+          "metric": "full_pairs",
+          "label": "全身での詳細な影判定",
+          "unit": "pairs",
+          "stat": "count",
+          "with": 2111542,
+          "without": 9216000
+        },
+        {
+          "metric": "differences",
+          "label": "総当たりとの差が 1e-9 を超える延べ画素数の最大",
+          "unit": "pixels",
+          "stat": "max",
+          "value": 0
+        },
+        {
+          "metric": "highlight",
+          "label": "髪の明るい帯の絶対誤差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "with": 0.03285,
+          "without": 12.91
+        },
+        {
+          "metric": "stripes",
+          "label": "縞の上を動く光の絶対誤差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "with": 0.041583,
+          "without": 11.25
+        }
+      ],
+      "headline": "合成した影の詳細判定は約 75〜77% 減り、許容差を超えた画素はなかった。固有色を分けた明暗の輸送で二重像を抑えた。",
+      "limitations": [
+        "合成試験の判定回数に候補選別の費用は含めない。実描画では元のメッシュで測り直す点を追加する。",
+        "光は等間隔の 1 次元の列を移動し、固有色は既知。"
+      ],
+      "not_measured": [
+        "実描画の速度向上",
+        "カプセル外の遮蔽物",
+        "光が交差する場合の精度"
+      ],
+      "source": "docs/evaluations.md の「関節の回転、途中だけ通る影と照明の移動」"
     }
   ]
 }

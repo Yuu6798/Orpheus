@@ -196,6 +196,13 @@ def steady(size, step=1.12):
     return step ** math.ceil(math.log(size) / math.log(step))
 
 
+def axes_of(way):
+    """Light space, increasing depth away from the light."""
+    x = np.cross([0, 1, 0] if math.hypot(way[0], way[1]) < 1e-6 else [0, 0, 1], way)
+    x /= np.linalg.norm(x)
+    return np.stack([x, np.cross(way, x), -way])
+
+
 def aim(ways, P, group, stops, body, grid=2048):
     """The rooms of the parallel lights: across each one the points that it lights, along it also all that stand in
     its way. ways: directions to the light of each group and to the one from behind. stops: per light and point whether
@@ -206,9 +213,7 @@ def aim(ways, P, group, stops, body, grid=2048):
         here = P if g == GROUPS else P[group == g]
         here = here if len(here) else P[:3]
         there = P[stops[g]] if stops[g].any() else here
-        x = np.cross([0, 1, 0] if math.hypot(way[0], way[1]) < 1e-6 else [0, 0, 1], way)
-        x /= np.linalg.norm(x)
-        axes = np.stack([x, np.cross(way, x), -way])
+        axes = axes_of(way)
         at, along = here @ axes.T.astype(np.float32), there @ axes[2].astype(np.float32)
         a, b = at.min(0).astype(float), at.max(0).astype(float)
         a[2], b[2] = min(a[2], along.min()), max(b[2], along.max())

@@ -94,8 +94,11 @@ class Motion:
         return self.poses[t - 1], self.weights[t - 1]
 
 
-def load_poses(path):
-    return _pose_arrays(load_npz(path))
+def load_poses(path, *, expected_names=None):
+    data = load_npz(path)
+    if expected_names is not None and "names" in data and not np.array_equal(data["names"], expected_names):
+        raise ValueError("pose bone names must match skeleton order")
+    return _pose_arrays(data)
 
 
 def _pose_arrays(data):

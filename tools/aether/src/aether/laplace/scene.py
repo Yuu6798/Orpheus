@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numba import njit
 
+from ..cloth import samples
 from . import field as things
-from . import film, stage
+from . import film, kernels, stage
 from .between import Between
 from .lens import Lens
 
@@ -102,6 +103,51 @@ def _add(total, one):
         for x in range(one.shape[1]):
             for q in range(3):
                 total[y, x, q] += one[y, x, q]
+
+
+@njit(cache=True)
+def _bone_boxes(rest, joints, weights, count):
+    """Bound every point influenced by each bone, including the current face shape."""
+    lo, hi = np.full((count, 3), np.inf), np.full((count, 3), -np.inf)
+    for i in range(len(rest)):
+        for k in range(4):
+            if weights[i, k] > 0:
+                j = joints[i, k]
+                for a in range(3):
+                    lo[j, a] = min(lo[j, a], rest[i, a])
+                    hi[j, a] = max(hi[j, a], rest[i, a])
+    return lo, hi
+
+
+def _arcs(sitter, cam, shares):
+    """Project bone boxes instead of skinning the whole mesh a second time.
+
+    Skin weights form convex combinations. In camera space the union's bounding
+    rectangle therefore also contains the blended positions, before cloth.
+    """
+    f = sitter.f
+    at, shutter, rest, shot = sitter.exposure
+    lo, hi = _bone_boxes(rest, f.joints, f.weights, len(sitter.bones))
+    use = lo[:, 0] <= hi[:, 0]
+    centre, half = (lo[use] + hi[use]) / 2, (hi[use] - lo[use]) / 2
+    axes = np.stack([cam[3:6], cam[9:12]])
+    bounds = []
+    for share in shares:
+        t = at + (share - 0.5) * shutter
+        pose = f.pose(t, shot)[use]
+        turn = axes @ pose[:, :, :3]
+        mid = np.einsum("nij,nj->ni", turn, centre) + (pose[:, :, 3] - cam[:3]) @ axes.T
+        extent = np.einsum("nij,nj->ni", np.abs(turn), half)
+        low, high = (mid - extent).min(0), (mid + extent).max(0)
+        if f.cloth is not None:
+            shift = samples(f.cloth.offsets, t, shot) @ axes.T
+            low += shift.min(0, initial=0)
+            high += shift.max(0, initial=0)
+        bounds.append([low, high])
+    boxes = np.asarray(bounds)
+    d = np.maximum(boxes[:, :, 1], kernels.NEAR)
+    x = boxes[:, :, 0, None] / d[:, None, :] * cam[12] + cam[14]
+    return x, d
 
 
 class Scene:
@@ -195,13 +241,16 @@ class Scene:
             self.lens(layer.one, np.where(layer.Z > 0, layer.Z, layer.deep), *blur)
             layer.deep[layer.Z == 0] = 0  # the sky, which was only painted less soft than its distance asks for
 
-    def _reach(self, cam):
+    def _reach(self, cam, shares):
         """The room that the figure takes on the picture and in depth, a little more than exactly."""
         s = self.sitter
-        few = s.f.few
-        p = np.concatenate([s.open[few], s.shut[few]]) - cam[:3]
-        d = np.maximum(p @ cam[9:12], 0.1)
-        x = (p @ cam[3:6]) / d * cam[12] + cam[14]
+        if s.exposure is not None:
+            x, d = _arcs(s, cam, shares)
+        else:
+            few = s.f.few
+            p = np.concatenate([s.open[few], s.shut[few]]) - cam[:3]
+            d = np.maximum(p @ cam[9:12], 0.1)
+            x = (p @ cam[3:6]) / d * cam[12] + cam[14]
         wide = 0.03 * self.size[0] + float(np.ptp(x)) * 0.05
         self.room = x.min() - wide, x.max() + wide, d.max() + 0.05 * s.f.body, cam
 
@@ -219,14 +268,17 @@ class Scene:
         s, p, H, one = self.sitter, self.place, self.size[1], self.screen
         view, body = self.view(k), np.median(s.fewP, 0)
         blur = self._blur(view, body)
-        self._reach(view.row())
         ends = [self.view(k + q * self.shutter).row() for q in (-0.5, 0.5)]
-        n = film.enough(s, ends, self.samples, self.samples * 4, 1.5 * H / 1920)
+        centre = view.row() if s.exposure is not None else None
+        n = film.enough(s, ends, self.samples, self.samples * 4, 1.5 * H / 1920, centre=centre)
+        shares = film.moments(n)
+        if p.flowers:
+            self._reach(view.row(), shares)
         self._behind(k, look, light, blur)
         brows = film.strength(s.f, view, s.bones) if look.over is None else look.over
         self.total.fill(0)
         self.shown.fill(False)
-        for i, (move, share) in enumerate(zip(film.nudges(n), film.moments(n), strict=True)):
+        for i, (move, share) in enumerate(zip(film.nudges(n), shares, strict=True)):
             at = k + (share - 0.5) * self.shutter
             view, second = self.view(at), at / self.fps
             cam = view.row(move)

@@ -9,6 +9,7 @@ import math
 import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 import llvmlite
@@ -118,7 +119,13 @@ class Film:
 
     def __init__(self, job):
         values, rows = job.values, job.shots
-        self.figure = f = figures.take(job.take, job.poses, cloth=job.cloth)
+        self.figure = f = figures.take(
+            job.take,
+            job.poses,
+            cloth=job.cloth,
+            joint_pivots=values["film"]["joint_pivots"],
+            capsules=bool(values["predict"]["capsules"]),
+        )
         if not math.isclose(rows[0].fps, f.fps, rel_tol=1e-5):
             raise ValueError("cameras and poses must have the same frame rate")
         if rows[-1].T > len(f.bones):
@@ -351,20 +358,21 @@ def apart(one, two, seen):
 
 
 def _proof(show, some):
-    """How far the pictures of some frames are from those with all light measured."""
-    every, out = show.predict["every"], []
+    """Compare with full measurements. Solve each swept interval only once per shot."""
+    out = []
     whole = np.empty((len(show.figure.rest), light.WIDTH), np.float32)
-    for scene, track, k in some:
+    for scene, group in groupby(some, key=lambda row: row[0]):
+        rows = list(group)
+        track = rows[0][1]
         last = track.first + len(track.eye) - 1
-        a = track.first + (k - track.first) // every * every
-        _, total, _ = next(scene.frames(a, min(a + every, last), [k]))
-        one, seen = show.picture(total, k + 1), scene.shown.copy()
-        m = scene.moment(k)
-        scene.sitter.stand(k, scene.shutter, m.face, (track.first, last))
-        scene.sitter.lamps(m.ways)
-        scene.sitter.shine(whole)
-        scene.sitter.surround(m.round, whole)
-        out.append(dict(T=k + 1, **apart(one, show.picture(scene.paint(k, m, whole), k + 1), seen)))
+        for k, total, _ in scene.frames(track.first, last, {row[2] for row in rows}):
+            one, seen = show.picture(total, k + 1), scene.shown.copy()
+            m = scene.moment(k)
+            scene.sitter.stand(k, scene.shutter, m.face, (track.first, last))
+            scene.sitter.lamps(m.ways)
+            scene.sitter.shine(whole)
+            scene.sitter.surround(m.round, whole)
+            out.append(dict(T=k + 1, **apart(one, show.picture(scene.paint(k, m, whole), k + 1), seen)))
     return out
 
 
