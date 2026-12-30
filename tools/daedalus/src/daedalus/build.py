@@ -212,6 +212,7 @@ class Assembly:
             return self._parts(assemble(self))
         finally:
             sys.modules.pop(module.__name__, None)
+            self.ledger.stop()
 
     def _parts(self, items):
         if not isinstance(items, Iterable) or isinstance(items, (str, bytes, dict)):

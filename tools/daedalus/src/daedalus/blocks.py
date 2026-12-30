@@ -28,6 +28,7 @@ import json
 import os
 import platform
 import random
+import subprocess
 import symtable
 import tempfile
 import threading
@@ -492,6 +493,7 @@ class Ledger:
         self.source: Any = None
         self.edges: list = []
         self.before: dict = {}
+        self.helpers: list = []
         self.lock = threading.Lock()
         self.helped = CORES < 2  # others make blocks as well, or need not
         if self.folder is None:
@@ -668,7 +670,19 @@ class Ledger:
         else:
             if before:
                 return
-        beside("blocks:ahead", ctx.design.path, self.folder)
+        self.helpers += beside("blocks:ahead", ctx.design.path, self.folder) or ()
+
+    def stop(self):
+        """End any helper processes that are still at the recipe, and clear half-written files."""
+        while self.helpers:
+            proc = self.helpers.pop()
+            with suppress(OSError):
+                proc.terminate()
+            with suppress(OSError, subprocess.TimeoutExpired):
+                proc.wait(timeout=5)
+        for path in self.folder.glob("*/**/.new-*") if self.folder else ():
+            with suppress(OSError):
+                path.unlink()
 
     def _turn(self, path, make):
         """make() as soon as no other process is at the same block."""
@@ -830,6 +844,7 @@ class Ledger:
 
     def close(self, look):
         """Write down which block needs which, and make room."""
+        self.stop()
         self.edges = [{"from": n, "to": k, "kind": "build"} for k, b in self.blocks.items() for n in b["needs"]]
         self.edges += self._shadows(look)
         if self.folder is not None:
@@ -864,6 +879,7 @@ class Ledger:
 
     def tidy(self, room=ROOM):
         """Delete what was not asked for the longest until the rest fits. Every entry can be made again."""
+        self.stop()
         rows = []
         for path in self.folder.glob("*/**/*") if self.folder else ():
             with suppress(OSError):  # another build with the same ledger may finish or delete it just now
