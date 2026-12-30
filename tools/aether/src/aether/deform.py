@@ -95,7 +95,10 @@ class Motion:
 
 
 def load_poses(path):
-    data = load_npz(path)
+    return _pose_arrays(load_npz(path))
+
+
+def _pose_arrays(data):
     poses = data["matrices"]
     if poses.ndim != 4 or poses.shape[2:] != (4, 4) or not poses.shape[0] or not poses.shape[1]:
         raise ValueError("expected poses.matrices [frames, bones, 4, 4]")
@@ -105,9 +108,31 @@ def load_poses(path):
     return poses, _rate(data["fps"])
 
 
-def motion(design, static):
+@dataclass(frozen=True)
+class MeshInputs:
+    """Share decoded input arrays when both the renderer and surface projection need them."""
+
+    model: dict
+    poses: dict
+    cloth: dict | None
+
+    @classmethod
+    def load(cls, design):
+        data, files = design.data, design.files
+        take = data["take"]
+        return cls(
+            load_npz(files[f"{take}/model.npz"]),
+            load_npz(files[data.get("poses", f"{take}/poses.npz")]),
+            load_npz(files[data["cloth"]]) if "cloth" in data else None,
+        )
+
+
+def motion(design, static, *, shared=None):
     take = design.data["take"]
-    poses, fps = load_poses(design.files[design.data.get("poses", f"{take}/poses.npz")])
+    if shared is None:
+        poses, fps = load_poses(design.files[design.data.get("poses", f"{take}/poses.npz")])
+    else:
+        poses, fps = _pose_arrays(shared.poses)
     validate_static(static, poses.shape[1])
     names = static["move_names"]
     if (acting := f"{take}/acting.npz") in design.files:
@@ -119,7 +144,13 @@ def motion(design, static):
     else:
         weights = np.zeros((len(poses), len(names)))
         source = "zero"
-    return Motion(poses, weights, fps, source, Cloth.bind(design, static, len(poses)))
+    if shared is None:
+        cloth = Cloth.bind(design, static, len(poses))
+    elif shared.cloth is not None:
+        cloth = Cloth.from_arrays(shared.model, static, shared.cloth, len(poses))
+    else:
+        cloth = None
+    return Motion(poses, weights, fps, source, cloth)
 
 
 @dataclass(frozen=True)

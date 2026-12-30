@@ -11778,6 +11778,65 @@
         "主観的な品質の判定"
       ],
       "source": "docs/evaluations.md の「布の変位を反映した光の予測と再描画の範囲」"
+    },
+    {
+      "id": "eval.aether.surface_preview.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "試写で本描画と同じ原画を保ち、完成した色の連番だけを保存できるか。",
+      "targets": [
+        "aether.keyflow",
+        "aether.render"
+      ],
+      "design": "合成リグの 7 コマで 4 枚を原画に指定した。画像保存を記録し、本描画と原画を照合した。並列数を変えた試写と再利用した試写を直列の試写と比較し、原画以外の 1 コマで布だけを動かした。",
+      "results": [
+        {
+          "metric": "matching_keys",
+          "label": "本描画と PNG が一致した原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 4
+        },
+        {
+          "metric": "preview_png",
+          "label": "試写で書き込んだ PNG",
+          "unit": "files",
+          "stat": "single",
+          "value": 7
+        },
+        {
+          "metric": "extra_png",
+          "label": "試写で書き込んだ中間 PNG",
+          "unit": "files",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "matching_files",
+          "label": "並列数を変えても再利用しても一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 11
+        },
+        {
+          "metric": "reused_intervals",
+          "label": "布の変更後も再利用できた区間",
+          "unit": "intervals",
+          "stat": "single",
+          "value": 2
+        }
+      ],
+      "headline": "原画 4 枚は全コマ描画と一致し、試写の PNG 保存は完成連番 7 枚のみ。布を変えた 1 区間を再計算しても再利用なしの試写と全ファイルが一致した。",
+      "limitations": [
+        "同一環境の小さな合成リグと単色背景での照合。"
+      ],
+      "not_measured": [
+        "実行時間の短縮率",
+        "中割りコマの画質",
+        "異なる機種間の再現性"
+      ],
+      "source": "docs/evaluations.md の「表面投影の試写で原画と保存枚数を照合する」"
     }
   ]
 }

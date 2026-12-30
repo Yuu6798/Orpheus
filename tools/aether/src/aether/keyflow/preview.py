@@ -54,12 +54,11 @@ class Exposure:
         self.xyz = xyz
         self.features = features
         self.ix, self.w, self.info = ops.bind(xyz, depth, image, back, near, far, group)
-        self.guard = protection(self.info, features)
+        self.guard = np.zeros(len(self.info), np.float32) if features is None else protection(self.info, features)
 
     def carry(self, xyz, goal):
-        return self.ops.transport(
-            self.image, self.ix, self.w, self.info, self.guard, xyz - self.xyz, transform(self.features, goal)
-        )
+        rigid = (0.0, 0.0, 0.0, 0.0) if self.features is None else transform(self.features, goal)
+        return self.ops.transport(self.image, self.ix, self.w, self.info, self.guard, xyz - self.xyz, rigid)
 
 
 class Drawing(NamedTuple):
@@ -96,6 +95,7 @@ def preview(keys, read, tracks, face, parts, *, background, near, far, followers
 
     Tracks are projected markers [F,N,3] in pixels and positive camera metres.
     Six facial landmarks [F,6,2] protect the eyes, chin, nose and brow points.
+    For a mesh without those features, face=None leaves only surface motion.
     The callback supplies (opaque RGB8, reverse linear depth16) for a direct
     drawing. Zero depth is background. All other frames omit depth by design.
     """
@@ -111,7 +111,8 @@ def preview(keys, read, tracks, face, parts, *, background, near, far, followers
     n = keys[-1] + 1
     parts = np.asarray(parts)
     tracks = np.asarray(tracks)
-    face = np.asarray(face)
+    if face is not None:
+        face = np.asarray(face)
     if (
         parts.ndim != 1
         or not len(parts)
@@ -119,14 +120,15 @@ def preview(keys, read, tracks, face, parts, *, background, near, far, followers
         or parts.min() < 0
         or len(parts) >= 2**31
         or tracks.shape != (n, len(parts), 3)
-        or face.shape != (n, 6, 2)
+        or (face is not None and face.shape != (n, 6, 2))
     ):
         raise ValueError("track dimensions must agree with the shot and marker count")
-    _pixels(face, "landmarks")
-    if np.any(np.linalg.norm(face - face.mean(axis=1, keepdims=True), axis=(1, 2)) <= 1e-6):
-        raise ValueError("coincident face landmarks")
-    if not np.isfinite([near, far]).all() or not 0 < near < far <= 1e6:
-        raise ValueError("expected ordered positive depth limits")
+    if face is not None:
+        _pixels(face, "landmarks")
+        if np.any(np.linalg.norm(face - face.mean(axis=1, keepdims=True), axis=(1, 2)) <= 1e-6):
+            raise ValueError("coincident face landmarks")
+    if not np.isfinite([near, far]).all() or not 0 <= near < far <= 1e6:
+        raise ValueError("expected ordered non-negative depth limits")
     near, far = float(near), float(far)
     bg = np.asarray(background)
     if bg.shape != (3,) or bg.dtype.kind not in "iu" or bg.min() < 0 or bg.max() > 255:
@@ -173,7 +175,8 @@ def preview(keys, read, tracks, face, parts, *, background, near, far, followers
         return Drawing(t, rgb.copy(), z.copy(), 0, 0)
 
     def bind(key, xyz):
-        return Exposure(ops, key.rgb, key.z16, xyz, face[key.frame], parts, bg, near, far)
+        marks = None if face is None else face[key.frame]
+        return Exposure(ops, key.rgb, key.z16, xyz, marks, parts, bg, near, far)
 
     a = direct(0, None)
     coords = points(0)
@@ -192,8 +195,9 @@ def preview(keys, read, tracks, face, parts, *, background, near, far, followers
             yield Drawing(lo, a.rgb.copy(), a.z16, 0, 0)
             for t in range(lo + 1, hi):
                 xyz = points(t)
-                first = left.carry(xyz, face[t])
-                last = right.carry(xyz, face[t])
+                goal = None if face is None else face[t]
+                first = left.carry(xyz, goal)
+                last = right.carry(xyz, goal)
                 picture, gaps, pending = reconstruct(ops, first, last, (t - lo) / (hi - lo), bg, xyz)
                 yield Drawing(t, picture, None, gaps, pending)
                 del first, last
