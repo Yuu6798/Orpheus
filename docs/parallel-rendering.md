@@ -14,8 +14,8 @@
 | `take/`、`motion.npz` | 同じ骨の定義を持つモデルと、体格に合わせて調整した [動作](terpsichore.md)。時刻を持たない `target.npz` の場合は `--motion-fps` に分子と分母も渡す。 |
 | `contact.json`、`beats.json` | 受け側と補正する鎖・衣装、接地と虹彩を検査する時刻。虹彩の部品などが不足したら未実施になる。 |
 | `project.json` | `daedalus-inbetween/0.3`。全時刻の `"camera":"cameras.json"` と `"poses":"simulation/poses.npz"` を設定する。 |
-| `spec.json` | 描画用の設計書。`"take":"take"`、`"cameras":"cameras.json"`、`"poses":"simulation/poses.npz"`、`"cloth":"simulation/cloth.npz"`、`"key_plan":"curve/keys.json"` を設定する。必要に応じて `key_layers` を指定する。 |
-| `flow.json` | `aether-keyflow/0.1`。同じ `"key_plan":"curve/keys.json"` と `"render":"draw/render.json"` を指定する。 |
+| `full.json` | 本番用の設計書。`"take":"take"`、`"cameras":"cameras.json"`、`"poses":"simulation/poses.npz"`、`"cloth":"simulation/cloth.npz"` を設定し、`key_plan` と `key_layers` は省く。 |
+| `preview.json` | 試写用の設計書。`full.json` に `"key_plan":"curve/keys.json"` を加える。 |
 
 次は 2 ワーカーを試すシェルの例です。事前にルート環境を同期し、仕上げに必要な FFmpeg を用意します。
 `set -e` で検査の終了コードが 0 以外なら停止します。描画前の報告だけを確認するときは
@@ -35,22 +35,29 @@ uv run --no-sync --project tools/daedalus daedalus preflight "$p/take" "$p/check
 uv run --no-sync mv gate preflight "$p/check/preflight.json" --strict --fail-on-warn \
   --poses "$p/simulation/poses.npz" --cloth "$p/simulation/cloth.npz" \
   --surface-plan "$p/contact.json" --keys "$p/curve/keys.json"
-uv run --no-sync --project tools/aether aether render "$p/spec.json" "$p/draw" --backend numba --jobs 2
-uv run --no-sync --project tools/aether aether keyflow "$p/flow.json" "$p/filled" --jobs 2
+uv run --no-sync --project tools/aether aether keyflow "$p/preview.json" "$p/filled" --jobs 2
 uv run --no-sync --directory "$p/filled" mv dance finish finish.json --out ../movie
+```
+
+試写では [表面投影](aether.md#原画と深度から中割りする) に原画と深度をメモリで渡します。
+本番も同じ補正と検査を済ませ、全コマを 3D で描きます。
+
+```sh
+uv run --no-sync --project tools/aether aether render "$p/full.json" "$p/draw" --backend numba --jobs 2
+uv run --no-sync --directory "$p/draw" mv dance finish finish.json --out ../final
 ```
 
 [合成 120 コマの照合結果](evaluations.md#接触補正から動画までの照合) と、
 [背景を分けた後の比較](evaluations.md#背景と動く衣装を分けた場合) では、動作に `--motion "$p/target.npz" --motion-fps 30 1` を使いました。
 
 初回の結果を残し、次の試行は別のフォルダーで行います。動作を直したら、上の順序のまま
-次の 3 コマンドに対応する `--reuse` を追加します。原画計画と検査は毎回新しく作ります。
+使うコマンドに対応する `--reuse` を追加します。原画計画と検査は毎回新しく作ります。
 
 | コマンド | 前回の参照先 | 再計算する範囲 |
 |---|---|---|
 | `daedalus contact` | `--reuse projects/trial/simulation` | 助走・先読みの範囲に変更がある鎖と、受け側や姿勢が変わった群の面補正 |
-| `aether render` | `--reuse projects/trial/draw` | カメラ、姿勢、布、照明、効果の履歴などが変わった原画 |
-| `aether keyflow` | `--reuse projects/trial/filled` | 両端の原画・深度や区間内の投影点、設定が変わった区間 |
+| `aether render` | `--reuse projects/trial/draw` | カメラ、姿勢、布、照明、効果の履歴などが変わった本番コマ |
+| `aether keyflow` | `--reuse projects/trial/filled` | 両端の描画入力や区間内の投影点、顔の保護、揺れの追従、設定が変わった区間 |
 
 時間を測る際は、通常の描画、原画だけを描く場合、前回の引き継ぎを別々に記録します。
 `accepted` は常に `false` です。数値の一致だけで絵の採否や中割りを使える範囲は決まりません。

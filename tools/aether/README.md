@@ -60,6 +60,7 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 | `aether stage SPEC DIR` | 背景の RGB、16 bit 遮蔽深度、照明と要素表を出力 |
 | `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
 | `aether preview SPEC DIR` | [代表コマ](#カメラと試写)の背景・塗膜・合成結果と確認用の一覧を出力 |
+| `aether keyflow SPEC DIR [--reuse PREVIOUS] [--jobs N]` | [試写の色連番](#表面投影の試写)を作成。既存の原画と深度を入力した場合は色と深度を中割り |
 | `aether render SPEC DIR [--reuse PREVIOUS] [--backend BACKEND]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
 | `aether laplace SPEC DIR [--proof N] [--against REF] [--frames T …]` | [光を前後のコマから予測して検算しながら](#光を前後から言い当てる描画)、人物と夜の水辺を面のまま描き、連番・仕上げ用ファイル・コマごとの記録を出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
@@ -300,6 +301,24 @@ RGB 出力では、遮蔽深度が確定し、残る透過率と全粒子の最�
 `laplace.json` は `aether-laplace-run/0.1` です。入力と実装の SHA-256、Python とライブラリの版、使った値、コマごとに測った点の割合（`asked`）と前後が食い違った点の割合（`differ`）、全出力の SHA-256 を持ちます。
 並列の数を変えても画素は変わりません。他の CPU や OS でのバイト一致は保証しません。
 ほかの重い作業と同時に動かしても待ち合わせで止まらないように、Numba のスレッドのしくみは `workqueue` を使います。環境変数 `NUMBA_THREADING_LAYER` を指定したときは、そちらに従います。
+
+## 表面投影の試写
+
+本番の `full.json` は `key_plan` と `key_layers` を省いて全コマを 3D で描きます。
+試写の `preview.json` には同じ描画設定に、描画前に確定した
+`"key_plan":"curve/keys.json"`（`aether-key-plan/0.1`）を追加してください。
+単色背景のメッシュ人物を連続した 1 カットで扱います。`--extra fast` が必要です。
+
+```sh
+aether keyflow preview.json filled
+aether keyflow preview.json revised --reuse filled
+aether render full.json final --backend numba
+```
+
+試写は原画の色・深度と投影軌道をメモリで渡し、完成した色だけを `frames_beauty` に保存します。
+原画の間で新しく見える面や細線は崩れることがあります。`--reuse` では両端の描画入力と
+区間の軌道を照合し、再利用する画像のハッシュを確認します。保存済みの原画から色と深度の
+両方を出す従来の入力形式 `aether-keyflow/0.1` も使えます。
 
 ## カメラと試写
 

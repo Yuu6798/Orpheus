@@ -15,9 +15,10 @@ MIN_FACE_AREA_M2 = 1e-12
 EDGE_CORNERS = np.array([[1, 2], [2, 0], [0, 1]])
 
 
-def _mesh(design):
+def _mesh(design, mesh=None):
     take = design.data["take"]
-    mesh = load_npz(design.files[f"{take}/model.npz"])
+    # Normalizing the bake table must not replace arrays used for projection.
+    mesh = load_npz(design.files[f"{take}/model.npz"]) if mesh is None else mesh.copy()
     table = read(design.files[f"{take}/materials.json"])
     n, f = len(mesh["vertices"]), len(mesh["faces"])
     if not n or not f:
@@ -201,9 +202,9 @@ def _tangents(mesh, samples, vertices):
     return normals, unit(tangent)
 
 
-def sample(design):
+def sample(design, *, mesh=None):
     config = design.data.get("bake", {})
-    mesh, table = _mesh(design)
+    mesh, table = _mesh(design, mesh)
     face, bary, outward, k, radius, steps = _samples(mesh, table, config)
     vertices = mesh["faces"][face]
     part = mesh["part"][vertices[:, 0]]

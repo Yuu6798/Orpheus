@@ -165,6 +165,9 @@ uv run --no-sync --project tools/aether aether preview projects/aether-demo/spec
 
 ## 同じ空間で描画する
 
+本番は `key_plan` と `key_layers` を含まない設計書で全コマを 3D で描きます。
+[試写](#原画と深度から中割りする)で使った姿勢・布・カメラはそのまま使えます。
+
 ```sh
 uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.json projects/aether-render
 ```
@@ -287,8 +290,38 @@ Aether の設計書に `"wind": "wind_field.json"` を追加します。霧、�
 
 ## 原画と深度から中割りする
 
-`aether keyflow` は原画を選んだあと、原画の間の各時刻へ投影点を動かす。実験段階の機能で、
-原画の位置を直線で結ばず、途中の全コマの点を使う。初回は Numba のコンパイル時間がかかる。
+**表面投影で試写する**
+
+[本番の全コマ描画](#同じ空間で描画する)は色と深度を残す。試写には本番用の設計書（`aether-spec/0.1`）に
+`"key_plan":"curve/keys.json"` を足した `preview.json` を使う。
+
+```sh
+uv sync --locked --project tools/aether --extra fast
+uv run --no-sync --project tools/aether aether keyflow preview.json filled
+uv run --no-sync --directory filled mv dance finish finish.json --out ../movie
+```
+
+試写は実験段階。メッシュの `take` と、同じ姿勢・カメラで
+[`daedalus inbetween` が確定した原画計画](parallel-rendering.md)を使う。
+モデル、骨格、姿勢、カメラ、投影点のハッシュを描画前に照合する。先頭と末尾を含む連続した
+1 カットごとに実行する。初回は Numba のコンパイル時間がかかる。
+
+- 全時刻の変形した表面に投影点を置く。布の変位や表情を反映し、顔の目印が揃えば顔を保護する。
+  揺れ鎖があれば原画でずれがゼロになる追従を使う。`keyflow.json` に各処理の有無が残る。
+- 計画した原画だけを 3D で描く。`key_layers` が残っていても層を分けず、原画の RGB と 16 bit 深度、
+  点の軌道をメモリ上で中割りに渡す。`--jobs` は原画描画の並列数の上限。中割りは時刻順に進む。
+- 画像は完成した `frames_beauty` の各コマを一度だけ保存する。原画の別コピー、層別 PNG、
+  深度 PNG、投影軌道の中間ファイルは作らない。`frames.json` と `finish.json` で仕上げに渡す。
+  `keyflow.json` に原画番号や未補完画素数、`manifest.json` にハッシュを記録する。`accepted` は常に `false`。
+- 再試写は別の出力先に `--reuse filled` を指定する。原画の描画入力と区間内の全時刻の投影・追従が
+  同じ区間では保存済みの色連番を照合して使う。変更区間は必要な両端の深度も描き直す。
+- 単色の `background_rgb` の前の人物を想定する。両端で隠れた面、細線や動く背景は崩れ得る。
+  中間深度を必要とする合成や最終確認には全コマ描画を使う。
+
+**保存済みの原画と深度を使う**
+
+既存の `aether-keyflow/0.1` を渡す場合は、保存した原画の位置と途中の全コマの投影点を使い、
+色と深度の両方を出力する。以下の `flow.json` はこの経路で使う。
 
 ```sh
 uv sync --locked --project tools/aether --extra fast
@@ -529,7 +562,8 @@ Daedalus の主カットで `sway_drape` を使ったら、同じテイクの `p
 `laplace` は頂点に適用し、露光の両端も同じカットに収める。
 布を省くと従来どおり骨だけで描く。布の入力を変えたら直前の結果をそのまま使わず、再描画で確認する。
 
-直接描画を減らした試写には、別に Python から `aether.keyflow` を使える。カットごとに初期化する。
+通常の試写は [表面投影で試写する](#原画と深度から中割りする) を参照。
+配列から個別に試す場合は Python から `aether.keyflow` を使える。カットごとに初期化する。
 `anchors` は 0 と最終コマを含む昇順の原画番号、`turn_end` はその中の回転終了コマ。
 `sensors` は手首、袖先などをそれぞれ `[コマ, 点, 3]` の列にした辞書。
 各点は画面の x, y（px）と正の奥行き（m）。`targets` は頭や胸の中心の列と横・縦半径（m）の組を名前ごとに渡す。

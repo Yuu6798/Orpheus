@@ -89,7 +89,7 @@ def _scene(
     )
 
 
-def inputs(design, *, scene_only=False):
+def inputs(design, *, scene_only=False, shared=None):
     data = design.data
     if scene_only:
         return None, None, cameras(design.files[data["cameras"]])
@@ -99,8 +99,11 @@ def inputs(design, *, scene_only=False):
         shots = cameras(design.files[data["cameras"]])
         static, track = portrait(design, shots)
         return static, track, shots
-    static = load_npz(design.files[data["splats_static"]]) if "splats_static" in data else sample(design)
-    track = motion(design, static)
+    if "splats_static" in data:
+        static = load_npz(design.files[data["splats_static"]])
+    else:
+        static = sample(design, mesh=None if shared is None else shared.model)
+    track = motion(design, static, shared=shared)
     shots = cameras(design.files[data["cameras"]], fallback_fps=track.fps)
     if not math.isclose(shots[0].fps, track.fps, rel_tol=1e-5):
         raise ValueError("cameras and poses must have the same frame rate")
@@ -127,7 +130,8 @@ class _Session:
         stage = self.source.at(self.shots[index].T)
         return stage, exposure(self.data, self.shots, index, self.source, stage)
 
-    def draw(self, index, key, stage, shutter):
+    def pixels(self, index, stage, shutter):
+        """A direct RGB/Z exposure. A surface preview consumes it before any file encoding."""
         camera = self.shots[index]
         scene = _scene(
             self.data,
@@ -148,14 +152,19 @@ class _Session:
             )
         else:
             rgb, depth = rasterize(scene.film, camera, backend=self.backend, **opts)
+        extra["count"] = len(scene.film.mu)
+        if "iris" in opts:
+            extra["recast"] = opts["iris"].report()
+        if scene.collapsed:
+            extra["collapsed_tangents"] = scene.collapsed
+        return rgb, depth, extra
+
+    def draw(self, index, key, stage, shutter):
+        camera = self.shots[index]
+        rgb, depth, extra = self.pixels(index, stage, shutter)
         row = save_frame(self.folder, "frames_beauty", camera, rgb)
         z = save_frame(self.folder, "frames_depth", camera, depth)
-        row.update(depth=z["file"], depth_sha256=z["sha256"], count=len(scene.film.mu), input_sha256=key)
-        row.update(extra)
-        if "iris" in opts:
-            row["recast"] = opts["iris"].report()
-        if scene.collapsed:
-            row["collapsed_tangents"] = scene.collapsed
+        row.update(depth=z["file"], depth_sha256=z["sha256"], input_sha256=key, **extra)
         return row
 
 
