@@ -99,9 +99,9 @@ def painted(folder, truth):
     return folder
 
 
-def aside(turn, height):
+def aside(turn, height, sun=SUN):
     """How many degrees the light that was found is off."""
-    return np.degrees(np.arccos(way(turn, height) @ way(*SUN)))
+    return np.degrees(np.arccos(way(turn, height) @ way(*sun)))
 
 
 def test_the_light_is_found_taken_off_and_put_back(tmp_path):
@@ -152,6 +152,20 @@ def test_a_bone_carries_the_light_when_the_camera_is_baked_into_the_take(tmp_pat
     assert told.after == carried.after
     with pytest.raises(ValueError, match="two drawings"):
         Light(mesh, camera, {0: views[0]}, matrices)
+
+
+def test_a_light_from_below_is_found(tmp_path):
+    sun = (-40, -35)
+    take, matrices = filmed(tmp_path, np.stack([rotation("z", a) for a in np.linspace(-70, 70, 5)]))
+    camera = Camera(CAMERA.coords, "front", (168, 190), (84, 8), 0.5)
+    mesh, _, paint = sealed(take)
+    right, up, near = way(*sun)
+    views = {}
+    for k, bones in enumerate(matrices):
+        picture = lit(mesh, paint, bones, np.array([right, -near, up]), camera)
+        views[k] = drawn(mesh, pose(mesh, paint, bones, camera), camera.pixel, None, picture)
+    light = Light(mesh, camera, views, matrices)
+    assert aside(light.turn, light.height, sun) < 12
 
 
 def test_a_card_throws_its_shadow_away_from_the_light():

@@ -242,7 +242,8 @@ def find(seen, bodies, carried, finest):
             known[key] = settle(seen, lit, 6)[1]
         return known[key]
 
-    for height, turns in ((10, range(-150, 151, 50)), (40, range(-150, 151, 50)), (70, (-120, 0, 120))):
+    around, few = range(-150, 151, 50), (-120, 0, 120)
+    for height, turns in ((10, around), (40, around), (70, few), (-20, around), (-50, few)):
         for turn in turns:
             apart(turn, height)
     best = min(known, key=lambda k: known[k])
@@ -256,7 +257,7 @@ def find(seen, bodies, carried, finest):
                 (turn, height + step),
                 (turn, height - step),
             ):
-                apart(a, float(np.clip(h, 0, 88)))
+                apart(a, float(np.clip(h, -88, 88)))
             nearest = min(known, key=lambda k: known[k])
             if nearest == best:
                 break
