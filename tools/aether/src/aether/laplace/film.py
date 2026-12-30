@@ -116,7 +116,7 @@ class Sitter:
         kernels.skin(which, rest, *args, bones, P, N)
 
     def stand(self, at, shutter, face=None, shot=None):
-        """Set the centre and both ends of an exposure. The ends also determine the number of samples."""
+        """Set the centre and both ends of an exposure for painting and choosing the sample count."""
         f = self.f
         rest = f.shape(face or {})
         self.exposure = (at, shutter, rest, shot) if shutter and f.joint_pivots else None
@@ -239,15 +239,22 @@ def see(sitter, screen, cam, share, line, hand=1, coarse=False):
     return args
 
 
-def enough(sitter, cams, least=8, most=32, gap=1.5):
+def enough(sitter, cams, least=8, most=32, gap=1.5, centre=None):
     """How many moments a frame needs, so that what moves fast does not fall apart into copies of itself: from one to
     the next, only the fastest hundredth of the points may jump more than gap pixels. cams: the camera when the
-    shutter opens and when it closes."""
+    shutter opens and when it closes. For joint arcs use the faster half of the exposure,
+    since motion can reverse direction at the middle frame."""
     k, seen = slice(None, None, max(len(sitter.f.rest) // 20000, 1)), []
-    for p, cam in zip((sitter.open, sitter.shut), cams, strict=True):
+    poses = sitter.open, sitter.shut
+    if centre is not None:
+        poses = sitter.open, sitter.middle, sitter.shut
+        cams = cams[0], centre, cams[1]
+    for p, cam in zip(poses, cams, strict=True):
         q = (p[k] - cam[:3]) @ cam[3:12].reshape(3, 3).T
         seen.append(q[:, :2] / np.maximum(q[:, 2:], 0.05) * cam[12:14] + cam[14:16] * [1, -1])
-    return int(np.clip(math.ceil(np.percentile(np.linalg.norm(seen[1] - seen[0], axis=1), 99) / gap), least, most))
+    steps = np.linalg.norm(np.diff(seen, axis=0), axis=2)
+    travel = steps.max(axis=0) * len(steps)
+    return int(np.clip(math.ceil(np.percentile(travel, 99) / gap), least, most))
 
 
 def lines(share):

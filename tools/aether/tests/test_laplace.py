@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from aether import cli, contract
+from aether import cli, cloth, contract
 
 numba = pytest.importorskip("numba")
 from aether.laplace import (  # noqa: E402
@@ -708,6 +708,10 @@ def test_what_moves_fast_is_painted_more_often():
         for shut, end, gap in ((still, cam, 1.5), (moved, cam, 1.5), (moved, cam, 0.5), (still, turned, 1.5))
     ]
     assert asked == [8, 20, 32, 20]
+    # A joint can turn back while the shutter is open and finish exactly where it began.
+    turning = type("Sitter", (), dict(f=figure, open=still, middle=moved, shut=still))
+    assert film.enough(turning, (cam, cam)) == 8
+    assert film.enough(turning, (cam, cam), centre=cam) == 32
 
 
 def test_a_stem_is_as_soft_as_what_is_around_it():
@@ -1022,6 +1026,48 @@ def test_a_swept_capsule_recovers_a_transient_shadow_between_checks(sitter, monk
     for k, row in checked.frames(0, last, [2, 7]):
         np.testing.assert_array_equal(checked.light[:, : light.ROUND], predicted[k])
         assert row == report[k]
+
+
+def test_a_flower_in_front_of_a_swinging_arm_stays_in_front(film_spec):
+    f = figure.take(film_spec.parent / "take")
+    f.joint_pivots, f.pivots = True, np.zeros((3, 3))
+    arm = f.joints[:, 0] == 1
+    f.rest[arm, 0] += 1.2
+    f.bones[:] = np.eye(3, 4)
+    for k, a in [(0, -3.0), (2, 3.0)]:
+        c, s = math.cos(a), math.sin(a)
+        f.bones[k, 1, :2, :2] = [[c, -s], [s, c]]
+    sitter = film.Sitter(f, sides=(64,) * 5, rough=(64,) * 5)
+    sitter.stand(1, 1)
+    shot = object.__new__(scene.Scene)
+    shot.size, shot.sitter = (200, 160), sitter
+    cam = film.View.look([0, -4, 1], [0, 0, 1], 210, shot.size).row()
+    # At either end the arm points along the view. Halfway it reaches to the right.
+    assert max(sitter.open[:, 0].max(), sitter.shut[:, 0].max()) < 0.5
+    shot._reach(cam, film.moments(5))
+    front = cam[:3] + 0.9 * (sitter.middle[arm].mean(0) - cam[:3])
+    assert shot._among(np.array([front, [0, 8, 1], [-4, 0, 1]])).tolist() == [True, False, False]
+
+
+def test_flower_bounds_cover_each_sample_of_blended_skin_and_cloth(film_spec):
+    f = figure.take(film_spec.parent / "take")
+    f.joint_pivots, f.pivots = True, np.zeros((3, 3))
+    f.joints[33, :2], f.weights[33, :2] = [0, 1], [0.75, 0.25]
+    offsets = np.zeros((FRAMES, 1, 3), np.float32)
+    offsets[2:5, 0] = [[30, 30, 0], [1, 0.9, 0], [-3, -1, 0]]
+    f.cloth = cloth.MeshOffsets(dict(ids=[33], offsets=offsets), len(f.rest), f.faces, FRAMES)
+    s = film.Sitter(f, sides=(64,) * 5, rough=(64,) * 5)
+    s.stand(3, 1, {"nod": 0.3}, (3, 5))
+    shares = film.moments(8)
+    cam = film.View.look([1, -4, 1], [0, 0, 1], 210, (200, 160)).row()
+    xs, depths = scene._arcs(s, cam, shares)
+    assert depths.max() < 8  # The cloth on the other side of the cut cannot expand the bounds.
+    for share, x, d in zip(shares, xs, depths, strict=True):
+        p = s.positions(share)[0] - cam[:3]
+        z = p @ cam[9:12]
+        u = (p @ cam[3:6]) / z * cam[12] + cam[14]
+        assert d.min() <= z.min() <= z.max() <= d.max()
+        assert x.min() <= u.min() <= u.max() <= x.max()
 
 
 def test_joint_shutter_and_light_options_reach_the_film(film_spec, tmp_path):

@@ -11816,6 +11816,13 @@
           "stat": "count",
           "with": 9,
           "without": 9
+        },
+        {
+          "metric": "outside_flower_bounds",
+          "label": "手前の花を判定する範囲から外れた頂点（9 コマ、各 13 時刻、延べ 82,875,897 点）",
+          "unit": "vertex_samples",
+          "stat": "count",
+          "value": 0
         }
       ],
       "headline": "関節補間は骨長を保ち、投影誤差も減った。測定間隔を広げた旋回ではカプセルで色差が減り、輸送の上積みは見られなかった。通常の間隔では両条件とも全点を測った。",
