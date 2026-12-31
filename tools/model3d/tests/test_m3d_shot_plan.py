@@ -154,7 +154,7 @@ def test_bad_plans_are_stopped():
         build(_plan(dancer="pelvis"), _bones())
     with pytest.raises(ToolError, match="references"):
         build(_plan(references=[{"name": "r", "shot": "Z"}]), _bones())
-    with pytest.raises(Exception):
+    with pytest.raises(ToolError):
         contracts.validate("shot-plan", _plan(shots=[{"keys": [{"move": [0, 0, 0], "anchor": "hips", "at": [0, 0]}],
                                                       "orbit": {"keys": [[0, 0, 1, 1], [1, 0, 1, 1]]}}]))
 

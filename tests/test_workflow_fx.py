@@ -228,7 +228,7 @@ def test_forged_lyric_timing_is_rebuilt_from_the_actual_frames(production):
 
 
 def test_gap_split_single_layer_is_replayed_and_a_one_frame_end_change_blocks_completion(tmp_path):
-    from mv_pipeline.workflow_prepare import prepare
+    from mv_pipeline.workflow.prepare import prepare
 
     root = build(tmp_path / "single", lyrics=True, split_on_gaps=True)
     prepared = tmp_path / "prepared"

@@ -1,0 +1,1897 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.inspect.recall_records.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "records_review",
+      "question": "制作中にユウが時刻付きで指摘した画の傷のうち、同じ版の動画への mv inspect check の報告が拾っていた割合（見落とし率の裏返し）",
+      "targets": [
+        "mv.inspect.check",
+        "mv.inspect.recall"
+      ],
+      "design": "docs/evaluations.md「測る前に決めたこと」の規則で、Drive の制作記録から、ユウの指摘（A）と、Claude・Codex が自分の目と測り方で見つけた傷（B）を、検品の報告のある版ごとに集めた（2026-11 の MV 1 作品。報告 7 本: i2v の下書き 28 本・見本 3 版・本番 3 版）。mv inspect recall の既定（前後 0.5 秒、measured の出来事だけ）で当て、偶然の基準（同じ動画のでたらめな時刻が当たる割合）と並べた。二段目（同じ資料の「見落とし率の補い」。一段目のあとで、数える前にコミットした）では、時間の傷を幅 0 と種類で照らし、絵の傷は報告の絵を、仮説と数える目的を知らせない別の担当が見て決めた",
+      "results": [
+        {
+          "metric": "recall_a",
+          "label": "A（ユウの指摘）: 前後 0.5 秒に measured の出来事があった",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 1,
+          "n": 2,
+          "ci95": [
+            0.095,
+            0.905
+          ],
+          "chance": 0.34
+        },
+        {
+          "metric": "recall_a_no_cues",
+          "label": "A: 演出の時刻と重ならない出来事だけ（人が見る一覧）",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 0,
+          "n": 2,
+          "ci95": [
+            0.0,
+            0.658
+          ],
+          "chance": 0.04
+        },
+        {
+          "metric": "recall_b",
+          "label": "B（Claude・Codex が見つけた傷）: 前後 0.5 秒に measured の出来事があった",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 19,
+          "n": 24,
+          "ci95": [
+            0.595,
+            0.908
+          ],
+          "chance": 0.57
+        },
+        {
+          "metric": "recall_b_no_cues",
+          "label": "B: 演出の時刻と重ならない出来事だけ（人が見る一覧）",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 6,
+          "n": 24,
+          "ci95": [
+            0.12,
+            0.449
+          ],
+          "chance": 0.07
+        },
+        {
+          "metric": "recall_b_freeze_no_cues",
+          "label": "B のうち止まったコマ: 人が見る一覧",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 5,
+          "n": 12,
+          "ci95": [
+            0.193,
+            0.68
+          ],
+          "chance": 0.08
+        },
+        {
+          "metric": "recall_b_shape_no_cues",
+          "label": "B のうち手や腕などの形の崩れ: 人が見る一覧",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 1,
+          "n": 8,
+          "ci95": [
+            0.022,
+            0.471
+          ],
+          "chance": 0.07
+        },
+        {
+          "metric": "events_i2v_drafts",
+          "label": "i2v の下書き 28 本の報告の出来事（A 1 件・B 4 件の傷があった）",
+          "unit": "events",
+          "stat": "count",
+          "value": 0
+        },
+        {
+          "metric": "verified_a",
+          "label": "A: 二段目で一致（不一致 1・不明 1）",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 0,
+          "n": 2,
+          "ci95": [
+            0.0,
+            0.658
+          ]
+        },
+        {
+          "metric": "verified_b",
+          "label": "B: 二段目で一致（不一致 6・不明 8）",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 10,
+          "n": 24,
+          "ci95": [
+            0.245,
+            0.612
+          ]
+        },
+        {
+          "metric": "verified_b_freeze",
+          "label": "B のうち止まったコマ: 二段目（幅 0 で、止まりの信号を持つ出来事と重なる）",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 10,
+          "n": 12,
+          "ci95": [
+            0.552,
+            0.953
+          ],
+          "chance": 0.04
+        },
+        {
+          "metric": "verified_b_visual",
+          "label": "B のうち絵の傷（形・衣装など）: 二段目で一致（不一致 2・不明 8）",
+          "unit": "pointers",
+          "stat": "count",
+          "value": 0,
+          "n": 10,
+          "ci95": [
+            0.0,
+            0.278
+          ]
+        }
+      ],
+      "headline": "ユウの指摘のうち同じ版に検品の報告があったのは 2 件だけで、人が見る一覧（演出の時刻と重ならない出来事）に出ていたのは 0 件。Claude・Codex が見つけた 24 件では一覧に 6 件（偶然なら 0.07）。止まったコマは 12 件中 10 件に時刻も種類も合う出来事があった（二段目。偶然なら 0.04）が、一覧に出たのは 5 件。手や腕の崩れは一覧に 8 件中 1 件で偶然と同じくらいで、絵の傷は二段目で 1 件も確かめられなかった。i2v の下書きは出来事 0 件で、5 件とも見落とした",
+      "limitations": [
+        "A は 2 件で、率は言えない（95% 区間 0.10〜0.91）。報告のある作品は 1 つだけ（2026-11 の MV。それより前は mv inspect の報告が無い）",
+        "一段目の当たりは「前後 0.5 秒に出来事があった」ことで、出来事がその傷を指していたかまでは見ていない。本編の報告は出来事が多く（1 秒に 1 件ほど）、偶然でも 0.57〜0.68 当たる。二段目で確かめられたのは時間の傷（幅 0 と種類）だけ",
+        "二段目は一段目を数えたあとに、外部の判定（Gemini の判定 API）の指摘を受けて足した。絵の傷を決めた担当は同じ系統のモデルの別のエージェントで、人ではない。担当に渡す前に、記録を書く側も絵を開いた（取り込みの道具が絵を表示する）が、判定は担当の結果をそのまま使った。絵が 2 枚以上ある指摘の集め方（1 枚でも一致なら一致、一致が無く不明があれば不明）は判定の前に決めた",
+        "逸脱: 本番 r4 の報告の絵（stills）が Drive に残っておらず、r4 の絵の傷 7 件（A 1・B 6）は不明とした。絵の残っていた見本 2 の 2 件は、続く 3 コマを小さく並べた絵で、担当は 4 枚とも模様の細部を見分けられず不明とした",
+        "この本編と下書きの検品は人物の切り抜き無しで回していて、形・衣装の検査は動いていない（形の崩れが一覧に出ないのはそのため）",
+        "演出の時刻（cues）と重なる出来事を読み飛ばす使い方では、B の 24 件中 13 件（重なる出来事でだけ当たったもの）が一覧から消える",
+        "B は Claude・Codex が目と自前の測り方で見つけた傷で、ユウの指摘ではない（検品の報告を読んで写したものは入れていない）",
+        "逸脱: 本番 r5 での指摘（r5 は報告なし）は、元絵が r6 まで変わっていないことを記録で確かめて r4 の報告に当てた（A 1 件・B 5 件）。下書きの「揺れ」は記録にユウの言葉として残るが、区間は Claude が付けたもので、発言の時刻が分からないので先に拾ったかは比べていない"
+      ],
+      "not_measured": [
+        "人物の切り抜きを渡したときの、形・衣装の傷の再現率",
+        "絵の傷を絵で確かめた二段目の値（報告を stills ごと残し、元の動画の同じコマを大きくして照らす）",
+        "これからの制作で、指摘を inspect-pointers/0.1 で残して数える前向きの記録（母数を増やす）"
+      ],
+      "source": "Drive の制作記録（検収・変更一覧・検査結果・発注）と検品の報告 7 本を、2026-12-01 に mv inspect recall で数えた。作品名・素材・指摘の文は公開しない"
+    },
+    {
+      "id": "eval.inspect.cue_reclassification.2026-12-07",
+      "date": "2026-12-07",
+      "recorded_on": "2026-12-07",
+      "kind": "records_review",
+      "question": "検出器と元イベントを変えず、カットによる持続信号の説明と複合イベントの説明を限定すると、最初に確認する一覧はどう変わるか",
+      "targets": [
+        "mv.inspect.check"
+      ],
+      "design": "2026-11の同じ実制作の旧報告7本を読み取り専用で取得。全報告のengine fingerprintは8896320449ff7ccb25e8ccb8890a02ba68f8dc8d3cf84c4e192da9784d2a2d2eで一致。イベントのある6本は取得した設定のSHA-256が各報告のconfig_sha256と一致した。元の検出イベントの複製へcues.context/matchだけを適用し、元ファイルのバイト列とcue情報を除く全イベント項目が不変であることを確認。0件のi2v28は設定が未取得だが再分類するイベントがない。先頭表はreport.review_firstを使い、freezeだけは保持コマ数÷元報告のfreeze_frames（6本とも3）、ほかは未説明信号の値÷閾値で並べる。検出器の再実行と動画の描き直しはしていない",
+      "results": [
+        {
+          "metric": "retained_events",
+          "label": "入力7報告に残した元の検出イベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 851,
+          "n": 851
+        },
+        {
+          "metric": "previous_without_cue",
+          "label": "従来のcue無しイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 54,
+          "n": 851
+        },
+        {
+          "metric": "unexplained_events",
+          "label": "新しい信号単位の未説明を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 306,
+          "n": 851
+        },
+        {
+          "metric": "unexplained_freeze_events",
+          "label": "freezeを含むイベントのうち未説明として残ったもの",
+          "unit": "events",
+          "stat": "count",
+          "value": 106,
+          "n": 106
+        },
+        {
+          "metric": "review_first_events",
+          "label": "各報告の先頭最大30件に載るイベントの合計",
+          "unit": "events",
+          "stat": "count",
+          "value": 147,
+          "n": 306
+        },
+        {
+          "metric": "review_first_freeze_events",
+          "label": "先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 62,
+          "n": 147
+        },
+        {
+          "metric": "pre_fix_review_first_freeze_events",
+          "label": "同じ再分類でfreezeにも差÷閾値を使っていた修正途中の先頭表",
+          "unit": "events",
+          "stat": "count",
+          "value": 21,
+          "n": 147
+        },
+        {
+          "metric": "observed_seconds",
+          "label": "7報告34クリップの記録された観測範囲を足した延べ秒",
+          "unit": "seconds",
+          "stat": "sum",
+          "value": 938.15
+        },
+        {
+          "metric": "previous_without_cue_per_second",
+          "label": "旧cue無し54件 / 延べ観測938.15秒",
+          "unit": "events_per_second",
+          "stat": "per_observed_second",
+          "value": 0.057560091669775625
+        },
+        {
+          "metric": "unexplained_events_per_second",
+          "label": "新しい未説明306件 / 同じ延べ観測938.15秒",
+          "unit": "events_per_second",
+          "stat": "per_observed_second",
+          "value": 0.3261738527953952
+        },
+        {
+          "metric": "review_first_events_per_second",
+          "label": "先頭表147件 / 同じ延べ観測938.15秒",
+          "unit": "events_per_second",
+          "stat": "per_observed_second",
+          "value": 0.1566913606566114
+        },
+        {
+          "metric": "i2v28_unexplained",
+          "label": "i2v28: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 0,
+          "n": 0
+        },
+        {
+          "metric": "i2v28_review_first_freeze",
+          "label": "i2v28: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 0,
+          "n": 0
+        },
+        {
+          "metric": "sample_r1_unexplained",
+          "label": "sample_r1: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 15,
+          "n": 45
+        },
+        {
+          "metric": "sample_r1_review_first_freeze",
+          "label": "sample_r1: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 2,
+          "n": 15
+        },
+        {
+          "metric": "sample_r2_unexplained",
+          "label": "sample_r2: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 21,
+          "n": 48
+        },
+        {
+          "metric": "sample_r2_review_first_freeze",
+          "label": "sample_r2: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 7,
+          "n": 21
+        },
+        {
+          "metric": "sample_r3_unexplained",
+          "label": "sample_r3: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 21,
+          "n": 48
+        },
+        {
+          "metric": "sample_r3_review_first_freeze",
+          "label": "sample_r3: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 7,
+          "n": 21
+        },
+        {
+          "metric": "main_r2_unexplained",
+          "label": "main_r2: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 67,
+          "n": 213
+        },
+        {
+          "metric": "main_r2_review_first_freeze",
+          "label": "main_r2: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 12,
+          "n": 30
+        },
+        {
+          "metric": "main_r3_unexplained",
+          "label": "main_r3: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 93,
+          "n": 283
+        },
+        {
+          "metric": "main_r3_review_first_freeze",
+          "label": "main_r3: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 11,
+          "n": 30
+        },
+        {
+          "metric": "main_r4_unexplained",
+          "label": "main_r4: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 89,
+          "n": 214
+        },
+        {
+          "metric": "main_r4_review_first_freeze",
+          "label": "main_r4: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 23,
+          "n": 30
+        }
+      ],
+      "headline": "同じ実制作の検品7報告・851件を再検出せずに表示だけ再分類し、旧一覧のcue無し54件に対し、未説明の信号を含む出来事は306件になった。freezeを含む106件はすべて未説明として残る。各報告の先頭最大30件には合計147件、そのうちfreezeは62件。検出率・真偽・閲覧時間は測っていない",
+      "limitations": [
+        "未説明306件は異常306件を意味しない。意図した静止なども含み得る。真偽を見ていないため、recall・precision・品質の向上とは言えない",
+        "先頭表は1報告につき最大30件で、未説明306件のうち147件だけが冒頭に出る。残り159件と演出と整合する545件も全件表・JSONから除かない",
+        "freezeの表示優先度の不備（画素差0が0点となり後ろへ落ちる）をこの再分類で発見し、保持コマ数の比へ修正して同じ記録を数え直した。これは報告の閲覧順の修正で、検出の閾値調整ではない",
+        "旧評価の21ファイルを識別する完全なmanifestと構造化された指摘ファイルは今回の探索では見つからなかった。旧評価のrecallを数え直していない",
+        "1作品の版違いを含む7報告で、互いに独立な制作の標本ではない。元映像の全検査や証拠画像の再生成はこの件数比較に含めない",
+        "候補密度の分母938.15秒は各clipの(inspected[1]-inspected[0])/fpsを合計した延べ観測秒。34クリップすべてdecode.okで全コマを見たと元報告に記録され、i2v28は28×81/16秒、見本3報告は各1376/30秒、本編3報告は各6588/30秒。版違いを含む延べ秒で、独立した作品の尺・検出精度・人の閲覧時間ではない。旧cue無し、新未説明全体、最大30件の先頭表を同じ母数で区別した"
+      ],
+      "not_measured": [
+        "元イベントが実際の傷かどうか、見落とし率・誤検出率",
+        "先頭表による人の確認時間・修正時間・トークンの差",
+        "今回の表示変更を使った新しい素材での再検出の結果"
+      ],
+      "source": "読み取り専用で取得した非公開の検品7報告と一致する6設定。公開する識別名はi2v28、sample_r1/r2/r3、main_r2/r3/r4のみ。各report/configのSHA-256と件数はdocs/evaluations.mdの「検品の表示再分類（2026-12-07）」に記録。私人情報・素材・取得元IDは含めない"
+    },
+    {
+      "id": "eval.external_image.nb3_trial.2026-12-10",
+      "date": "2026-12-10",
+      "recorded_on": "2026-12-10",
+      "kind": "static_proxy",
+      "question": "外部画像生成・編集アダプタ（scripts/image_gemini.py、Gemini Nano Banana 3 Interactions API）で edit / layers / cutout / depth / normal / upscale を実送信したとき、応答形式・所要時間・トークン消費と、mv handoff check --job --restore・mv handoff unpack・fx-shot/0.4 接続の機械計測値はどうなるか",
+      "targets": [
+        "mv.handoff.run",
+        "mv.handoff.check",
+        "mv.handoff.unpack",
+        "mv.fx.render"
+      ],
+      "design": "公開リポジトリ外の合成ポートレート 1 枚（1024×1024 RGB）と 16:9 アニメ調静止画 1 枚（1672×941 RGB、および cutout 結果から得た透過人物単体 2720×1530 RGBA）に対し、scripts/image_gemini.py（model: gemini-nano-banana-3, store: false, response_format: image/png）で 6 種・計 7 回の実 API 送信を実施した（エージェント比較なし・各条件 1 回）。返却画像を mv handoff check --job（--restore あり/なし）と mv handoff unpack（純 Pillow+NumPy）で機械計測し、layers の背景板は fx-shot/0.4（assets.background）へ渡して最大視差時の穴外ビット一致を確認した",
+      "results": [
+        {
+          "metric": "api_calls_succeeded",
+          "label": "実 API 送信 7 回中 1 回の同期 POST で PNG 画像が返却された件数",
+          "unit": "calls",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "edit_1k_outside_changed_pixels",
+          "label": "1K edit（1024×1024）: 範囲外で許容差 8 を超えた画素数（復元画像 vs 生出力）",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 0,
+          "without": 364,
+          "ratio": 0.0
+        },
+        {
+          "metric": "edit_1k_outside_max_diff",
+          "label": "1K edit（1024×1024）: 範囲外の最大 RGB 差（復元画像 vs 生出力）",
+          "unit": "rgb_levels",
+          "stat": "max",
+          "with": 0.0,
+          "without": 38.0,
+          "ratio": 0.0
+        },
+        {
+          "metric": "edit_1k_elapsed_s",
+          "label": "1K edit（1024×1024, hard mask）所要時間",
+          "unit": "seconds",
+          "stat": "single_run",
+          "value": 14.085
+        },
+        {
+          "metric": "edit_1k_total_tokens",
+          "label": "1K edit 総トークン数（入力 2,291 / 出力 1,120 / 思考 716）",
+          "unit": "tokens",
+          "stat": "single_run",
+          "value": 4127
+        },
+        {
+          "metric": "layers_scene_elapsed_s",
+          "label": "2K layers（16:9 静止画 → 5 層 2720×1530, thinking=high）所要時間",
+          "unit": "seconds",
+          "stat": "single_run",
+          "value": 139.097
+        },
+        {
+          "metric": "layers_scene_total_tokens",
+          "label": "2K layers（5 層）総トークン数（入力 1,165 / 出力 8,400 / 思考 13,536）",
+          "unit": "tokens",
+          "stat": "single_run",
+          "value": 23101
+        },
+        {
+          "metric": "layers_scene_bg_outside_mae",
+          "label": "2K layers: 前景和集合外（62.4% 画素）の背景層 RGB MAE（ずれ 0,0）",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 2.2859
+        },
+        {
+          "metric": "layers_scene_recomp_fwd_mae",
+          "label": "2K layers: 順方向再合成の元絵との RGB MAE（中央値 3.0）",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 12.0509
+        },
+        {
+          "metric": "layers_body_elapsed_s",
+          "label": "2K layers（透過人物単体 → 6 層 2720×1530, thinking=high）所要時間",
+          "unit": "seconds",
+          "stat": "single_run",
+          "value": 207.917
+        },
+        {
+          "metric": "layers_body_total_tokens",
+          "label": "2K layers（透過人物 6 層）総トークン数（入力 1,201 / 出力 11,663 / 思考 12,120）",
+          "unit": "tokens",
+          "stat": "single_run",
+          "value": 24984
+        },
+        {
+          "metric": "cutout_elapsed_s",
+          "label": "2K cutout（16:9 静止画 → 2720×1530 RGBA）所要時間",
+          "unit": "seconds",
+          "stat": "single_run",
+          "value": 23.03
+        },
+        {
+          "metric": "cutout_total_tokens",
+          "label": "2K cutout 総トークン数（入力 1,155 / 出力 1,680 / 思考 918）",
+          "unit": "tokens",
+          "stat": "single_run",
+          "value": 3753
+        },
+        {
+          "metric": "cutout_cleaned_low_alpha_pixels",
+          "label": "2K cutout: 除去された低アルファ塵画素数（alpha 1..15、全体の 0.32%）",
+          "unit": "pixels",
+          "stat": "count",
+          "value": 13475
+        },
+        {
+          "metric": "cutout_opaque_color_mae",
+          "label": "2K cutout: 不透明領域の元絵との RGB MAE（中央値 6.0、ずれ 0,0）",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 19.0736
+        },
+        {
+          "metric": "depth_elapsed_s",
+          "label": "2K depth（16:9 静止画 → 2720×1530 Turbo RGB, thinking=high）所要時間",
+          "unit": "seconds",
+          "stat": "single_run",
+          "value": 68.064
+        },
+        {
+          "metric": "depth_total_tokens",
+          "label": "2K depth 総トークン数（入力 1,147 / 出力 1,680 / 思考 6,720）",
+          "unit": "tokens",
+          "stat": "single_run",
+          "value": 9547
+        },
+        {
+          "metric": "depth_turbo_undecodable_fraction",
+          "label": "2K depth: 復号後の Turbo LUT との RGB 距離が 64 を超えた画素の比率（16 bit 化）",
+          "unit": "fraction",
+          "stat": "ratio",
+          "value": 0.006501
+        },
+        {
+          "metric": "depth_span_p02_p98",
+          "label": "2K depth: 16 bit 復号後の p02〜p98 深度レンジ幅（0.043〜0.912）",
+          "unit": "normalized_depth",
+          "stat": "span",
+          "value": 0.868627
+        },
+        {
+          "metric": "normal_elapsed_s",
+          "label": "2K normal（16:9 静止画 → 2720×1530 RGB, thinking=high）所要時間",
+          "unit": "seconds",
+          "stat": "single_run",
+          "value": 69.49
+        },
+        {
+          "metric": "normal_total_tokens",
+          "label": "2K normal 総トークン数（入力 1,167 / 出力 2,787 / 思考 7,413）",
+          "unit": "tokens",
+          "stat": "single_run",
+          "value": 11367
+        },
+        {
+          "metric": "normal_within_015_fraction",
+          "label": "2K normal: ベクトル長が 1.0±0.15 以内の画素比率",
+          "unit": "fraction",
+          "stat": "ratio",
+          "value": 0.933682
+        },
+        {
+          "metric": "normal_z_positive_fraction",
+          "label": "2K normal: カメラ向き法線（z > 0）の画素比率",
+          "unit": "fraction",
+          "stat": "ratio",
+          "value": 0.999279
+        },
+        {
+          "metric": "upscale_4k_elapsed_s",
+          "label": "4K upscale（1672×941 → 5376×3072, text/aspect_ratio なし）所要時間",
+          "unit": "seconds",
+          "stat": "single_run",
+          "value": 29.741
+        },
+        {
+          "metric": "upscale_4k_total_tokens",
+          "label": "4K upscale 総トークン数（入力 1 / 出力 3,780 / 思考 0）",
+          "unit": "tokens",
+          "stat": "single_run",
+          "value": 3781
+        },
+        {
+          "metric": "upscale_4k_aspect_error_fraction",
+          "label": "4K upscale: 64 px の倍数寸法の出力（5376×3072）の元絵比アスペクト比誤差（1.51%、補正後 5376×3026）",
+          "unit": "fraction",
+          "stat": "ratio",
+          "value": 0.015102
+        },
+        {
+          "metric": "upscale_4k_downscale_box_mae",
+          "label": "4K upscale: 補正版を元解像度へ BOX 縮小戻しした際の RGB MAE（中央値 2.0、ずれ 0,0）",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 4.453
+        }
+      ],
+      "headline": "Gemini Nano Banana 3 実 API の 6 種・7 送信は全 7 件とも 1 回の同期 POST（store: false）で PNG を返却（14.1〜207.9 秒、3,753〜24,984 トークン）。1K edit で範囲外の RGB 差が許容差 8 を超えたのは 364 画素（最大差 38）で、復元画像の範囲外は元絵と一致した。2K layers の背景層は前景外 MAE 2.29（fx-shot/0.4 で穴外ビット一致）、cutout は低アルファ画素 13,475 個を除去。depth は Turbo LUT からの RGB 距離が 64 を超えた画素が 0.65%、normal は長さが 1.0±0.15 内の画素が 93.4%、z>0 が 99.9%。4K upscale では縦横比誤差 1.51% を補正し、BOX 縮小戻し MAE は 4.45 だった（元絵 2 枚と派生画像 1 枚、各条件 1 回）",
+      "limitations": [
+        "合成ポートレート 1 枚とアニメ調 16:9 静止画 1 枚（＋透過人物単体 1 枚）に対する各 1 回の単発試行であり、複数作品・複数画風での統計ではない",
+        "Nano Banana 3 は seed を指定できないため、同一依頼を再送したときのばらつき（再現性）は測っていない",
+        "すべての数値は機械計測（画素差・LUT 残差・法線長・アスペクト比誤差）であり、絵の美しさやアニメ調の破綻有無を判定したものではない",
+        "cutout の不透明領域 RGB MAE（19.07）は、元絵下部の霧・演出をモデルが除去した差と再描画の差が混在しており、色精度単独の指標ではない",
+        "Batch API（非同期バッチ）や三面図生成（generate + check.three_view）の実送信は今回の 7 送信に含まれない"
+      ],
+      "not_measured": [
+        "複数画像・複数画風での歩留まり・再送率・ばらつき",
+        "既存の GPU 前処理（Depth Anything・BiRefNet・Real-ESRGAN 等）との同一素材セット上の品質・時間比較",
+        "外部画像アダプタを組み込んだ MV 本編・Shorts のエンドツーエンド制作時間と AI エージェントのトークン・手戻り差",
+        "人または匿名判定役による動画の仕上がり品質評価"
+      ],
+      "source": "2026-12-10 の実 API 試行（6 種 7 送信の result.json・handoff_report.json・unpack_report.json、および fx-shot/0.4 の背景合成確認）。公開記録は試行者が報告した集計値。元データ・作品名・素材・API 鍵・料金・ローカルパスは公開しない"
+    },
+    {
+      "id": "eval.external_image.nb3_full_mv.2026-12-12",
+      "date": "2026-12-12",
+      "recorded_on": "2026-12-12",
+      "kind": "records_review",
+      "question": "長尺 MV 1 作品（4:40・80 カット）の実制作で、mv handoff run（scripts/image_gemini.py、NB3 2K generate）と mv gate / mv inspect を通したときの応答安定性・所要時間・トークン消費と、機械検品で捕捉できた実異常の範囲はどうだったか",
+      "targets": [
+        "mv.handoff.request",
+        "mv.handoff.run",
+        "mv.inspect.check",
+        "mv.gate.flashes",
+        "mv.gate.tail"
+      ],
+      "design": "リポジトリ外の 1080p・24 fps・4:40.17（6,724 コマ・80 カット）の長尺 MV 制作記録から集計。キーフレーム原画生成では mv handoff run + scripts/image_gemini.py（model: gemini-nano-banana-3、16:9・2K・thinking_level: high、複数参照画、store: false）を 38 パケット・39 実行（--force による history/run_NNN/ 退避 1 回）投入した。書き出した本編 7 版（v4〜v10）に対して mv gate flashes・mv gate tail・mv inspect check（79 カット点・設定画 3 枚、マスク無し合成動画）を実行し、未説明信号の証拠静止画と全カット目視監査を照合した。",
+      "results": [
+        {
+          "metric": "nb3_packets_succeeded",
+          "label": "mv handoff run（NB3 2K generate）で ok を返したパケット数",
+          "unit": "packets",
+          "stat": "count",
+          "value": 38,
+          "n": 38
+        },
+        {
+          "metric": "nb3_elapsed_median_s",
+          "label": "NB3 2K generate 所要時間の中央値（最小 34.2 秒・最大 102.5 秒、n=38）",
+          "unit": "seconds",
+          "stat": "median",
+          "value": 61.5
+        },
+        {
+          "metric": "nb3_total_tokens_median",
+          "label": "NB3 2K generate 総トークン数の中央値（最小 8,290・最大 16,304、n=38）",
+          "unit": "tokens",
+          "stat": "median",
+          "value": 12339
+        },
+        {
+          "metric": "gate_flashes_tail_pass",
+          "label": "v4〜v10 の 7 版で mv gate flashes と mv gate tail がともに pass した版数",
+          "unit": "versions",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "inspect_real_anomalies",
+          "label": "6,724 コマ mv inspect check の未説明信号のうち実異常と確認した件数（修正後 v5 vs 修正前 v4）",
+          "unit": "events",
+          "stat": "count",
+          "with": 0,
+          "without": 2,
+          "ratio": 0.0
+        }
+      ],
+      "headline": "長尺 MV 実制作（4:40・80 カット）で mv handoff run（NB3 2K generate）は 38/38 パケット成功（所要中央値 61.5 秒・総トークン中央値 12,339）。全 6,724 コマの mv inspect check は 4 コマ停止と +0.085 輝度段差の実異常 2 件を捕捉し修正後に 0 件を確認（mv gate flashes/tail は 7 版とも pass）。マスク無し動画の衣装・形状崩れは自動検査 skipped のため目視シートを併用した。",
+      "limitations": [
+        "単一作品・単一画風の制作記録からの集計であり、別作品・別画風での一般化や再現性（NB3 は seed 指定不可）は保証しない",
+        "mv handoff run の実制作確認は kind: generate のみであり、edit・layers・cutout・depth・normal・upscale・take・check --job・Batch API の長尺通し確認は含まない",
+        "マスク無しの合成済み完成動画では mv inspect の shape・motion.position・costume・continuity.vanish・reference はすべて skipped となり、遠景の衣装崩れや物理破綻は機械検品だけでは拾えない",
+        "エージェントの有無比較・匿名品質評価は行っておらず、作品採用や外部動画生成モデルの品質を Orpheus が保証するものではない"
+      ],
+      "not_measured": [
+        "Orpheus を使う側と使わない側のエンドツーエンド制作時間・トークン・手戻り回数の対照比較",
+        "人物マスク付きまたは --vlm 併用時の mv inspect の衣装・形状検出率（recall）",
+        "mv handoff edit / layers / Batch API を組み込んだ長尺 MV の通し実績"
+      ],
+      "source": "2026-12-12 の長尺 MV 制作ログ（mv handoff run 38 パケットの result.json、および v4〜v10 7 版の mv gate / mv inspect 報告の集計。docs/evaluations.md・docs/recipes/external-video-nb3-gemini.md 参照。作品名・素材・API 鍵・料金・個人パス・クラウド ID は非掲載）"
+    },
+    {
+      "id": "eval.media.command-timeout.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.gate.check",
+        "mv.layer.render"
+      ],
+      "question": "1 回で終わる外部処理が停止しても、検査やレイヤーの描画から戻れるか",
+      "design": "Windows で 2 秒後に終了する代役を指定し、環境変数 ORPHEUS_PROCESS_TIMEOUT_S を 0.7 にして検査側と描画側をそれぞれ実行。代役の終了を待つか、処理を時間切れとして打ち切るかを変更前後で見た。",
+      "results": [
+        {
+          "metric": "bounded",
+          "label": "PROCESS_TIMEOUT で中断した経路（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "検査とレイヤーの描画の 2 経路で時間切れを通知。描画の途中のログも残った。",
+      "limitations": [
+        "代役を使った機械的な中断試験。上限にはプロセスの起動や終了処理の時間を含まない。"
+      ],
+      "not_measured": [
+        "あらゆる外部処理の停止、実制作全体の時間や作品の採否"
+      ],
+      "source": "ローカルでの合成試験と test_media_timeout.py。"
+    },
+    {
+      "id": "eval.dance.cache.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "Windows の長い保存先で人物の位置を再利用できるか。解析結果の一部が変更された場合に測り直せるか",
+      "targets": [
+        "mv.dance.render"
+      ],
+      "design": "Windows、Python 3.13.17。8×12 の合成画像 2 コマで fit と rows の結果を保存し、中心位置の列を削除・短縮する、人物の高さまたはコマ数を 0 にする、中心の数値 1 個を変える、の 4 条件ずつを試行。UTF-8 JSON は読める状態に保ち、画像の再読み取りと再生成した値を確認。別に長い日本語の保存先と、ダンスのデモを実際に描画する比較でも確認した。",
+      "results": [
+        {
+          "metric": "before_recovered",
+          "label": "変更前に正しい値を復元した条件",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 8
+        },
+        {
+          "metric": "after_recovered",
+          "label": "変更後に正しい値を復元した条件",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        }
+      ],
+      "headline": "解析結果の変更を 8 条件すべてで検出して再計算。Windows の fit の保存名は 134 文字から 69 文字になった。",
+      "limitations": [
+        "合成素材で、解析キャッシュだけを変更した試験。照合用の .check がない旧形式は最初に測り直す。",
+        "Windows のあらゆるパス長を扱える保証はない。照合情報まで一緒に書き替える操作は対象外。"
+      ],
+      "not_measured": [
+        "実写に対する人物位置の正しさ、再利用による速度差"
+      ],
+      "source": "合成素材のキャッシュ復旧試験と Windows 上でのダンスデモの再描画。"
+    },
+    {
+      "id": "eval.song.timeline.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "歌詞が見える区間と各コマの記録を維持しながら、実測時間を短縮できるか",
+      "targets": [
+        "mv.gate.timeline",
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17。実曲 110.44 秒の試写から 1280×720、24 fps、19 行の透過 PNG 2,651 枚を固定し、同じ props で build(..., split_on_gaps=True) を実行。全ファイルの読み取りと SHA-256 計算を含む。従来の逐次処理と、RGBA の複製を省き最大 4 枚を並行して測る処理を交互に先にして 6 組比較。timeline と差分報告は辞書全体を照合した。",
+      "results": [
+        {
+          "metric": "measure",
+          "label": "歌詞連番の計測時間",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 3.612191,
+          "without": 10.060231,
+          "ratio": 0.359,
+          "pairs": [
+            {
+              "with": 3.7885,
+              "without": 12.538599
+            },
+            {
+              "with": 3.651658,
+              "without": 9.914023
+            },
+            {
+              "with": 3.561283,
+              "without": 10.04457
+            },
+            {
+              "with": 3.554459,
+              "without": 10.075892
+            },
+            {
+              "with": 3.600277,
+              "without": 10.019639
+            },
+            {
+              "with": 3.624105,
+              "without": 10.333891
+            }
+          ]
+        },
+        {
+          "metric": "same_report",
+          "label": "全コマの SHA-256 を含めて 2 つの記録が一致した比較",
+          "stat": "count",
+          "unit": "pairs",
+          "value": 6,
+          "n": 6
+        }
+      ],
+      "headline": "同じ 2,651 コマの実測は中央値 10.06 秒から 3.61 秒。6 組で時刻・箱・全コマの記録が一致。",
+      "limitations": [
+        "1 台、1 曲の比較。PNG の圧縮率や重複数、ストレージ、同時負荷で変動する。",
+        "小さい画像や大きな作業領域になる画像では逐次処理に戻す。ほかの行の切り分け方は計測対象外。"
+      ],
+      "not_measured": [
+        "動画全体の書き出し、生成した歌詞と歌声の同期精度、ピークメモリ"
+      ],
+      "source": "ローカルの同一連番を使った変更前後の計時と計測結果全体の照合。"
+    },
+    {
+      "id": "eval.gate.prefetch.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "書き出した直後の歌詞の画像を、読み取ったバイト列と測定内容を変えずに速く確認できるか",
+      "targets": [
+        "mv.gate.timeline",
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17。実曲の歌詞連番 2651 枚（1280×720、24 fps）を毎回一つずつ新規ファイルに書き、書き終わった直後と、同じ連番を直後に再度検査する時間を別々に計測。split_on_gaps の build を、順に読む場合と最大 4 枚を先読みする場合で交互に先にして 4 組。両方で PNG 展開は同じ上限。測定タイムラインと各行の結果は入出力パス以外を元の試写と照合。",
+      "results": [
+        {
+          "metric": "new_files",
+          "label": "書き出し直後の連番検査",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 10.65377,
+          "without": 29.5803745,
+          "ratio": 0.36,
+          "pairs": [
+            {
+              "with": 10.518226,
+              "without": 30.153332
+            },
+            {
+              "with": 10.454719,
+              "without": 29.567359
+            },
+            {
+              "with": 10.923959,
+              "without": 29.260114
+            },
+            {
+              "with": 10.789314,
+              "without": 29.59339
+            }
+          ]
+        },
+        {
+          "metric": "repeat",
+          "label": "同じ連番をもう一度調べる時間",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 4.6613075,
+          "without": 4.582877,
+          "ratio": 1.017,
+          "pairs": [
+            {
+              "with": 4.838781,
+              "without": 5.048909
+            },
+            {
+              "with": 4.658329,
+              "without": 4.461999
+            },
+            {
+              "with": 4.646522,
+              "without": 4.61557
+            },
+            {
+              "with": 4.664286,
+              "without": 4.550184
+            }
+          ]
+        },
+        {
+          "metric": "identical",
+          "label": "両方式で全コマの SHA-256 と検査内容が元の試写と一致した回数（直後と再検査の合計）",
+          "unit": "runs",
+          "stat": "count",
+          "value": 16,
+          "n": 16
+        }
+      ],
+      "headline": "新規の 2651 枚は中央値 29.58 秒から 10.65 秒、再検査は 4.58 秒から 4.66 秒。全 16 回で結果が一致。",
+      "limitations": [
+        "同じ端末と 1 曲の連番で計測。OS やディスクの状態で差が出る。再検査が速くなるという結果は得られていない。",
+        "先読みは並行展開できる大きさの画面の PNG のみ。1 枚あたり最大 1 MiB を目安とし、上限を超えた画像は順番が来てから読み直す。"
+      ],
+      "not_measured": [
+        "動画の出力全体、利用者の待ち時間、ほかの OS・ストレージでの速度"
+      ],
+      "source": "ローカルで新規作成した実曲の透過 PNG 連番を用いた時間の測定と全コマ・全行の照合。"
+    },
+    {
+      "id": "eval.gate.threshold-types.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.gate.check",
+        "mv.workflow.check"
+      ],
+      "question": "検査のしきい値の書き間違いで判定を誤らないか",
+      "design": "Windows で 2 行の歌い出し、表示時刻、一致する確認済み行を合成。設定の型違い、項目名の誤り、範囲違いなど 11 例と正常な 3 例で gate を実行。正常例は検査の全行・しきい値・総合結果を照合。",
+      "results": [
+        {
+          "metric": "rejected",
+          "label": "設定のエラーとして拒否できた場合（変更前は 1）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 11,
+          "n": 11
+        },
+        {
+          "metric": "preserved",
+          "label": "正常な設定で検査の行と判定が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は不正な 11 例のうち 7 例で判定が進み、3 例で型の例外。変更後はすべて設定の誤りとして案内し、正常な 3 例の結果は変わらなかった。",
+      "limitations": [
+        "合成した歌詞と入力の検査。許容値の妥当性そのものは試していない。"
+      ],
+      "not_measured": [
+        "実曲での歌詞の同期や作品の採否"
+      ],
+      "source": "test_gate.py の合成 timeline と gate の設定を使った再試験。"
+    },
+    {
+      "id": "eval.handoff.packet-replacement.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.handoff.request"
+      ],
+      "question": "画像編集の依頼を作り直すとき、前のファイルと次の依頼の対応を維持できるか",
+      "design": "Windows で 512×512 の合成 PNG を使用。参考画像付きの依頼から、白い画素がない無効なマスクを指定し、その後参考画像のない別の依頼に切り替えた。さらに準備中の画像保存と、ファイルやフォルダの入れ替え 6 か所の例外を個別に再現した。",
+      "results": [
+        {
+          "metric": "rollback",
+          "label": "切り替え時に例外を入れ、直前の全ファイルのハッシュが保たれた場合",
+          "unit": "cases",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "unchanged",
+          "label": "正常な request.json が変更前と同じ SHA-256 だった組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "変更前は無効なマスクで中断しても元絵とマスクが差し替わり、次の依頼に古い参考画像が残った。変更後は前の依頼を保持し、切り替え失敗 6 例でも復元した。",
+      "limitations": [
+        "ファイルの入れ替えに 1 回だけ例外を発生させた。プロセス強制終了や復元中の二重障害は未検証。"
+      ],
+      "not_measured": [
+        "外部サービスへの送信、生成結果の品質や作品の採否"
+      ],
+      "source": "ローカルの画像と test_handoff_job.py の回帰試験。"
+    },
+    {
+      "id": "eval.catalog.production-goals.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.handoff.check",
+        "mv.workflow.check",
+        "mv.audio.grid",
+        "mv.audio.lows",
+        "mv.fx.masks",
+        "mv.fx.clips",
+        "mv.fx.timeline.new"
+      ],
+      "question": "日本語で制作の目的を入力したとき、対応する操作を検索の上位 3 件から見つけられるか",
+      "design": "手元のソース版で build_catalog(runtime=False) と search_catalog(limit=3) を使用。作画・音声解析・演出・進捗などの目的文に対し、事前に決めた候補 ID の少なくとも 1 件が出るかを確認した。最初の 23 問、言い換えなどの 25 問、追加した 22 問とも開発中の調整に使用した。同じ語の一部を含む無関係な 13 問も別に試した。",
+      "results": [
+        {
+          "metric": "before",
+          "label": "変更前に上位 3 件で見つかった目的文",
+          "unit": "cases",
+          "stat": "count",
+          "value": 6,
+          "n": 70
+        },
+        {
+          "metric": "after",
+          "label": "変更後に上位 3 件で見つかった目的文",
+          "unit": "cases",
+          "stat": "count",
+          "value": 69,
+          "n": 70
+        },
+        {
+          "metric": "first",
+          "label": "変更後に 1 件目で見つかった目的文",
+          "unit": "cases",
+          "stat": "count",
+          "value": 67,
+          "n": 70
+        },
+        {
+          "metric": "other",
+          "label": "変更後に候補が出なかった無関係な質問（変更前も 11 件）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 11,
+          "n": 13
+        }
+      ],
+      "headline": "上位 3 件に入ったのは 6/70 → 69/70。未解決は「絵コンテを順につなげる」。無関係な質問にも 2/13 件で候補が出た。",
+      "limitations": [
+        "別名を調整した同じ質問での再試験。一般の検索精度を示さず、複数工程が必要な目的では入口や素材を準備する手段が上位にあれば数えた。"
+      ],
+      "not_measured": [
+        "初見の利用者による検索や、見つけた後の作業完了率"
+      ],
+      "source": "tests/test_production_discovery.py に候補を確認できた 69 問を収録。質問と候補 ID の対応を照合。"
+    },
+    {
+      "id": "eval.inspect.cue-inputs.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.inspect.check"
+      ],
+      "question": "検品で使う演出時刻の資料に読み取れない値や欠落があれば、該当の欄を案内できるか",
+      "design": "Windows で、3D のトラック 8 例、照明の拍の記録 4 例、合成動画を指定した検品設定 6 例を作成。負の fps、座標の欠落、無限大に変換される値などへの読み込み処理を調べた。各種の正常例 1 件ずつも確認。",
+      "results": [
+        {
+          "metric": "actionable",
+          "label": "設定の項目を示すエラーで読み込みを中止した場合（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 18,
+          "n": 18
+        },
+        {
+          "metric": "valid",
+          "label": "正常に読み込めた設定",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は不正な 12 例を受け入れ、6 例で内部の例外。変更後は不正な 18 例を読み込み時に案内し、正常な 3 例は受け入れた。",
+      "limitations": [
+        "演出の記録と設定を読み込むまでの検査。合成したトラックと照明の資料は検品の読み込み関数に直接渡した。"
+      ],
+      "not_measured": [
+        "動画の検出精度、実制作での異常の発生頻度や採否"
+      ],
+      "source": "test_inspect_cues.py の入力試験と短い合成動画。"
+    },
+    {
+      "id": "eval.dance.settings-ja.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "targets": [
+        "mv.dance.plan",
+        "mv.dance.passes",
+        "mv.dance.finish"
+      ],
+      "question": "ダンスの設定形式を誤っても内部エラーを避け、見直すファイルと入力を日本語で案内できるか",
+      "design": "Windows で dance plan、dance passes、dance finish を別プロセスで実行。各コマンドでファイルなし、構文エラー、配列、版の欠落・配列・オブジェクト・未知の文字列、必須項目不足の 8 通りを試した。終了コードと応答の形式、設定の保全と描画物の有無も照合。",
+      "results": [
+        {
+          "metric": "guided",
+          "label": "エラー本文に日本語を含む例（変更前は 12）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 24,
+          "n": 24
+        },
+        {
+          "metric": "located",
+          "label": "入力ファイルを示した例（変更前は 6）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 24,
+          "n": 24
+        },
+        {
+          "metric": "internal",
+          "label": "内部エラーになった例（変更前は 2）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 24
+        }
+      ],
+      "headline": "24 例すべてで入力ファイルを示し、日本語で案内した。版を配列やオブジェクトにした場合も内部エラーがなくなった。",
+      "limitations": [
+        "日本語の判定は本文に平仮名があるか、ファイルの判定は復旧情報の入力パスが一致するかを調べた。検証器が返す技術情報には英語も含む。"
+      ],
+      "not_measured": [
+        "第三者が案内に沿って直せるか、全エラーの翻訳率や制作時間"
+      ],
+      "source": "合成した不正な設定を各コマンドに渡し、test_spec_recovery.py でも回帰を検査。"
+    },
+    {
+      "id": "eval.dance.frame-records.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.dance.passes",
+        "mv.dance.finish"
+      ],
+      "question": "3D のコマ一覧や照明記録が不正なとき、誤ったコマ・前後関係・動画の設定を使わず、原因を伝えられるか",
+      "design": "Windows で要素別の一覧 10 例、完成コマの一覧 9 例、光のトラック 8 例に不正なデータを設定。重複した T、負の fps、文字列の near、コマ番号の小数、キーの欠落などを試した。各種類で正常な例も 1 件ずつ確認した。",
+      "results": [
+        {
+          "metric": "invalid",
+          "label": "内部例外を出さず入力エラーとして停止した例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 27,
+          "n": 27
+        },
+        {
+          "metric": "valid",
+          "label": "正常な記録を読み込めた例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は不正な 16 例を読み込み、11 例で内部例外が発生。変更後は 27 例とも該当項目を示して停止し、正常な 3 例は読み込めた。",
+      "limitations": [
+        "合成画像から作成した記録の読み込み。3D 側のファイル仕様や書き出し処理は変更していない。"
+      ],
+      "not_measured": [
+        "3D 描画の速度、実制作での出現頻度や効果"
+      ],
+      "source": "test_dance_passes.py、test_dance_phantoms.py、test_dance_finish_frames.py の合成素材を利用。"
+    },
+    {
+      "id": "eval.dance.decoder-cleanup.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.dance.render"
+      ],
+      "question": "ダンスの描画を準備する途中で失敗した場合、起動した動画の読み手が残らないか",
+      "design": "Windows 上でデモの 0.3 形式を使用。背景のコマ数取得、2 本目の素材の欠落、カメラ初期化、フック初期化の 4 例で停止させた。FFmpeg の開始を記録して例外直後の終了状態を確認し、残ったプロセスは検証側で停止。通常の 0.1・0.2・0.3 形式も 180×320、12 fps、4 秒で描き、各 48 コマ分の RGB の SHA-256 を比較した。",
+      "results": [
+        {
+          "metric": "clean",
+          "label": "例外直後に FFmpeg が残らなかった場合（変更前は 1）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "matched",
+          "label": "全コマの RGB が一致した形式",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は背景・素材・カメラの失敗でそれぞれ 1・2・5 プロセスが生存。変更後は 4 例とも残存ゼロで、3 形式の正常な映像の画素も以前と一致。",
+      "limitations": [
+        "デモの合成素材による検査。背景の読み込み・カメラ・フックの初期化エラーは模擬した。"
+      ],
+      "not_measured": [
+        "実制作時のエラー頻度、長時間稼働時の消費メモリ"
+      ],
+      "source": "dance.demo.create で作った映像と test_dance_v02.py の起動・終了確認。"
+    },
+    {
+      "id": "eval.adapter.children.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.handoff.run",
+        "mv.inspect.check"
+      ],
+      "question": "手元の外部プログラムを時間切れで止めた後、配下の処理が書き込みを続けないか",
+      "design": "Windows で外部通信しない Python の代役を使用。制限時間は 0.8 秒。標準出力を継承した子プロセスが 1.8 秒後に書き込むファイルの有無と途中のログを 2 経路で確認した。各経路で巨大な整数と無限大の設定も試した。",
+      "results": [
+        {
+          "metric": "stopped",
+          "label": "子プロセスの書き込みが止まり途中のログを保持した経路",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "invalid",
+          "label": "設定の項目を示して止めた不正な値",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "変更前は 2 経路で子プロセスが書き込んだ。変更後は 2 経路で書き込みがなく、ログが残った。不正な 4 例は timeout_s を案内。",
+      "limitations": [
+        "Windows のローカルな親子プロセスでの確認。OS やプロセスの分離方法によって停止できない場合がある。"
+      ],
+      "not_measured": [
+        "外部サービス側の処理停止や課金の取り消し"
+      ],
+      "source": "test_adapter_process.py と同種のローカルプログラム。素材の送信なし。"
+    },
+    {
+      "id": "eval.production.cuts.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "画面差から得た候補が実際の境界をどれだけ拾うか。",
+      "targets": [
+        "mv.inspect.cuts",
+        "mv.inspect.init",
+        "mv.sheet"
+      ],
+      "design": "実曲3本で53境界をハードカットと重ねた完成版に分けた。同じ絵の5境界を含む。既定と差0.06・最短6コマを比較し、無編集3本で余計な候補を数えた。",
+      "results": [
+        {
+          "metric": "hard",
+          "label": "既定で拾ったハードカット",
+          "unit": "件",
+          "stat": "count",
+          "value": 17,
+          "n": 53
+        },
+        {
+          "metric": "edited",
+          "label": "既定で拾った完成版の境界",
+          "unit": "件",
+          "stat": "count",
+          "value": 1,
+          "n": 53
+        },
+        {
+          "metric": "hard_more",
+          "label": "設定変更後のハードカット",
+          "unit": "件",
+          "stat": "count",
+          "value": 42,
+          "n": 53
+        },
+        {
+          "metric": "edited_more",
+          "label": "設定変更後の完成版の境界",
+          "unit": "件",
+          "stat": "count",
+          "value": 15,
+          "n": 53
+        },
+        {
+          "metric": "false_positive",
+          "label": "無編集映像の余計な候補",
+          "unit": "件",
+          "stat": "count",
+          "without": 1,
+          "with": 21
+        }
+      ],
+      "headline": "既定で拾ったハードカットは17/53件。設定を変えると42件に増え、無編集3本で余計な候補も1→21件に増えた。",
+      "limitations": [
+        "設定変更は事後試行。ハードカットは一致、重ねた場合は切り替え開始から4コマ後までを許容。"
+      ],
+      "not_measured": [
+        "未知作品の適正なしきい値と検品の短縮時間。"
+      ],
+      "source": "docs/production-checks.md の「カット候補の限界」。"
+    },
+    {
+      "id": "eval.inspect.cut-context.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "前後の文脈を見る方式は、色の近い切り替えと重なりのある切り替えの見落としを、余計な候補を増やさずに減らせるか。",
+      "targets": [
+        "mv.inspect.cuts"
+      ],
+      "design": "境界の分かる合成動画（1 本 14 ショット、320×180、24 fps）を使い、値を決めた 6 本とは別の 10 本で数えた。境界はハードカット 69・クロスフェード 36・黒か白をはさむ切り替え 25。光・画面移動・照明の切り替え・分割画面を含む。",
+      "results": [
+        {
+          "metric": "cut",
+          "label": "ハードカットの検出",
+          "unit": "件",
+          "stat": "count",
+          "without": 60,
+          "with": 68,
+          "n": 69
+        },
+        {
+          "metric": "crossfade",
+          "label": "クロスフェードの検出",
+          "unit": "件",
+          "stat": "count",
+          "without": 0,
+          "with": 35,
+          "n": 36
+        },
+        {
+          "metric": "fade",
+          "label": "黒か白をはさむ切り替えの検出",
+          "unit": "件",
+          "stat": "count",
+          "without": 0,
+          "with": 25,
+          "n": 25
+        },
+        {
+          "metric": "extra",
+          "label": "余計な候補",
+          "unit": "件",
+          "stat": "count",
+          "without": 85,
+          "with": 2
+        },
+        {
+          "metric": "extra_low",
+          "label": "既定の方式の差を 0.06 に下げたときの余計な候補",
+          "unit": "件",
+          "stat": "count",
+          "value": 484
+        }
+      ],
+      "headline": "合成の 10 本 130 境界で、検出は既定の 60 件から 128 件に増え、余計な候補は 85 件から 2 件に減った。",
+      "limitations": [
+        "合成素材だけの結果で、値を決めた素材と同じ描き方。実際の編集での率ではない。",
+        "非公開の実素材 7 本では境界の検出が同じか増えた一方、編集票に無い候補も増えた（分割画面の多い 4 本で 12〜24 件）。既定の方式は変えていない。"
+      ],
+      "not_measured": [
+        "以前の 53 境界の実素材での値、検品にかかる時間。"
+      ],
+      "source": "docs/inspect.md の「前後の文脈を見る方式（--method context）」。"
+    },
+    {
+      "id": "eval.inspect.foreground-ghost.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "緑背景でない動画の人物の推定と、二重写しの検査はどこまで使えるか。",
+      "targets": [
+        "mv.inspect.check",
+        "mv.inspect.init"
+      ],
+      "design": "正解のマスクが分かる合成動画で、依存なしの推定との重なり（IoU の中央値）を動きと背景を変えて測った。二重写しは、合成の 12 本（48 コマ、種 3 × 動き 4）で、前後のコマを混ぜたコマを入れた版と入れない版を比べた。",
+      "results": [
+        {
+          "metric": "motion_best",
+          "label": "背景差の推定。人物が背景の前を大きく動くときの IoU",
+          "unit": "比",
+          "stat": "max",
+          "value": 0.94
+        },
+        {
+          "metric": "motion_small",
+          "label": "背景差の推定。動きが小さいときの IoU の目安",
+          "unit": "比",
+          "stat": "median",
+          "value": 0.3
+        },
+        {
+          "metric": "grabcut_worst",
+          "label": "箱からの推定。込み入った背景での最小の IoU",
+          "unit": "比",
+          "stat": "min",
+          "value": 0.4
+        },
+        {
+          "metric": "ghost_false",
+          "label": "混ぜていない合成動画での二重写しの候補",
+          "unit": "件",
+          "stat": "count",
+          "value": 0,
+          "n": 12
+        }
+      ],
+      "headline": "推定の切り抜きは動きと背景しだいで IoU 0〜0.94 と大きく揺れ、本番には外部の切り抜きかマスクが要る。二重写しは速い動きでだけ見つかり、混ぜていない 12 本で誤検出は 0。",
+      "limitations": [
+        "実際の i2v 2 本では正解が無く、目で見た限り、推定は暗い背景の黒髪を落とし、背景差はほとんど使えなかった。",
+        "20 px しか動かない人物では、混ぜたコマを 1 つも見つけられなかった。"
+      ],
+      "not_measured": [
+        "実素材での再現率と適合率、外部の切り抜きプログラムをつないだときの値、生成の途中の半透明の検出。"
+      ],
+      "source": "docs/inspect.md の「緑背景でない動画（人物の切り抜き）」と「任意の検査（`extras`）」。"
+    },
+    {
+      "id": "eval.production.flashes.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "画面全体の明るさの変化と、1秒ずつ数え直した最大値は同じ条件の別の計算と一致するか。",
+      "targets": [
+        "mv.gate.flashes"
+      ],
+      "design": "BT.709・30 fpsの完成版3本と別編集14本で輝度差0.10と0.02を指定した。別計算では幅320画素の各色の度数から相対輝度を求め、全編と各窓で計数した。さらに原寸と4分割の差を調べた。",
+      "results": [
+        {
+          "metric": "matching",
+          "label": "全編の組と窓の最大値が一致",
+          "unit": "条件",
+          "stat": "count",
+          "value": 34,
+          "n": 34
+        },
+        {
+          "metric": "changes",
+          "label": "変化の位置と向きが一致",
+          "unit": "件",
+          "stat": "count",
+          "value": 142,
+          "n": 142
+        },
+        {
+          "metric": "pairs",
+          "label": "往復のコマが一致",
+          "unit": "組",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "limit",
+          "label": "上限0と1で終了状態が一致",
+          "unit": "件",
+          "stat": "count",
+          "value": 10,
+          "n": 10
+        },
+        {
+          "metric": "different_size",
+          "label": "輝度差0.02で原寸と往復の位置が違う",
+          "unit": "本",
+          "stat": "count",
+          "value": 2,
+          "n": 17
+        },
+        {
+          "metric": "local_only",
+          "label": "輝度差0.02で4分割時にのみ窓内の往復がある",
+          "unit": "本",
+          "stat": "count",
+          "value": 7,
+          "n": 17
+        }
+      ],
+      "headline": "34条件で変化142件と往復7組、1秒窓の最大回数が別計算と一致。原寸では位置が最大6コマずれた。",
+      "limitations": [
+        "復号と縮小は同じ方式。窓の最大値は0回か1回。上限変更は5本で追加計測。"
+      ],
+      "not_measured": [
+        "原寸での位置保証、色だけの変化、局所的な光の検出性能、規格適合や安全性。"
+      ],
+      "source": "docs/production-checks.md の「全画面の明滅の計数」。"
+    },
+    {
+      "id": "eval.decompile.shots.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "動画から背景とキメの候補を抽出し、予め指定したカットと自動検出の結果を区別できるか",
+      "targets": [
+        "mv.decompile"
+      ],
+      "design": "自作の15秒動画2本を使用。30 fpsの5カットの編集票を自動検出と比較し、24 fpsの別映像は自動と12ショット指定で別々に実行。さらに単色に図形を置いた合成360コマに1コマと2コマの閃光を挿入。各条件のJSONとNPZのSHA-256を比較した。",
+      "results": [
+        {
+          "metric": "known_edits",
+          "label": "5カットの映像で編集票と一致した境界（先頭を除く）",
+          "unit": "count",
+          "stat": "single",
+          "value": 4
+        },
+        {
+          "metric": "detected_shots",
+          "label": "別映像で自動検出した区間",
+          "unit": "count",
+          "stat": "single",
+          "value": 18
+        },
+        {
+          "metric": "supplied_shots",
+          "label": "同じ別映像で指定した区間",
+          "unit": "count",
+          "stat": "single",
+          "value": 12
+        },
+        {
+          "metric": "replay_files",
+          "label": "2本の実映像、3条件で一致したファイル",
+          "unit": "count",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "false_flash",
+          "label": "合成の一過性の閃光による余分な境界",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "5カットの4境界が一致し、別映像は自動で18区間、指定で12区間。3条件で台帳を再現した。",
+      "limitations": [
+        "2本のうち1本では編集票と映像内の切り替わり位置が異なる。指定値の再現は自動検出の精度に含めない。"
+      ],
+      "not_measured": [
+        "音楽上のキメの正解率",
+        "別OSでの一致"
+      ],
+      "source": "docs/evaluations.md の「動画を自動で分けた場合と編集票で分けた場合を照合する」"
+    },
+    {
+      "id": "eval.decompile.pose.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "端の靴を拡大しても骨長とカメラを保ったままキメを再現できるか",
+      "targets": [
+        "mv.decompile",
+        "workflow.daedalus"
+      ],
+      "design": "同じ合成投影で靴の面積だけを変え、2回の処理とヤコビアン法線を照合した。別に、実映像の手指定12区間でレイアウトを付けた35枚を2回解析し、カメラを別環境で読んだ。",
+      "results": [
+        {
+          "metric": "boot_scale",
+          "label": "標準の靴に対する長さ倍率",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 2.9
+        },
+        {
+          "metric": "verified_camera_rows",
+          "label": "別環境で読んだカメラ",
+          "unit": "count",
+          "stat": "single",
+          "value": 360
+        },
+        {
+          "metric": "anchor_count",
+          "label": "レイアウト指定数",
+          "unit": "count",
+          "stat": "single",
+          "value": 35
+        },
+        {
+          "metric": "matching_files",
+          "label": "バイトが一致したファイル",
+          "unit": "count",
+          "stat": "single",
+          "value": 3
+        }
+      ],
+      "headline": "合成の靴は2.9倍を復元し、カメラ・骨格は不変。手指定した35枚から作った360コマのカメラを読み、台帳を含む3ファイルが一致した。",
+      "limitations": [
+        "合成投影の既知値と手指定レイアウトの再現だけを検証した。実映像の画面外には低信頼度の体幹推定を含み、最も遠い印は約171画素ずれた。"
+      ],
+      "not_measured": [
+        "未知のレンズの絶対精度",
+        "衣装変更後の転写精度"
+      ],
+      "source": "docs/evaluations.md の「遠近の誇張をカメラから切り分ける」"
+    },
+    {
+      "id": "eval.mv.decompile-recast.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "別の体格と衣装で演出台帳を再演した際、衣装と瞳の検査結果やカラーと深度を再現できるか。",
+      "targets": [
+        "mv.decompile-recast",
+        "terpsichore.recast",
+        "daedalus.recast",
+        "aether.render"
+      ],
+      "design": "自作映像の12カットと35個の確認済みのキメを使い、脚長比0.898、別衣装のモデルで24 fps、960×540の15秒を再演した。初回はカメラの回り込み、次は目印を見直して身体を旋回させ、各条件で2回ずつ作った。spin_で始まる指標は後者、ほかは初回の結果。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "出力コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 360
+        },
+        {
+          "metric": "matched_files",
+          "label": "一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 746
+        },
+        {
+          "metric": "affected_frames",
+          "label": "補正前に衣装の侵入を検出したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 46
+        },
+        {
+          "metric": "peak_before",
+          "label": "補正前の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 13.53614221
+        },
+        {
+          "metric": "peak_after",
+          "label": "補正後の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "sole_deviation",
+          "label": "接地時の靴底の最大絶対偏差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.78e-13
+        },
+        {
+          "metric": "iris_frames",
+          "label": "可視の瞳の検査を行ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 305
+        },
+        {
+          "metric": "remaining_frames",
+          "label": "指定前景の遮蔽が残ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "petal_error",
+          "label": "花弁の目標点までの最大検算誤差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 6.385e-06
+        },
+        {
+          "metric": "spin_matched_files",
+          "label": "旋回時に一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 746
+        },
+        {
+          "metric": "spin_affected_frames",
+          "label": "旋回時に補正前の衣装の侵入を検出したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 55
+        },
+        {
+          "metric": "spin_peak_before",
+          "label": "旋回時に補正する前の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 22.7385541
+        },
+        {
+          "metric": "spin_peak_after",
+          "label": "旋回時に補正した後の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "spin_chain_after",
+          "label": "旋回時に補正した後の鎖の余白への最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0.36751636
+        },
+        {
+          "metric": "spin_sole_deviation",
+          "label": "旋回時の接地の靴底の最大絶対偏差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.64e-13
+        },
+        {
+          "metric": "spin_iris_frames",
+          "label": "旋回時に可視の瞳を検査したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 309
+        },
+        {
+          "metric": "spin_remaining_frames",
+          "label": "旋回時に指定前景の遮蔽が残ったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "カメラの回り込みと身体の旋回を別々に再演し、どちらも衣装面の侵入が補正後0 mm、2回の出力が全746ファイルで一致した。",
+      "limitations": [
+        "検査は登録した三角形と人体のカプセル、可視の瞳と指定前景、各出力コマに限る。",
+        "足の目印70点中67点は推定。元の映像の関節や画面外の動きの正解を測った結果ではない。"
+      ],
+      "not_measured": [
+        "機種をまたぐ再現性",
+        "衣装の自己衝突、コマ間の連続衝突と人による演技の採否"
+      ],
+      "source": "docs/evaluations.md の「衣装と体格を替えた十二カットの再演」"
+    },
+    {
+      "id": "eval.aether.relay.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "描画前の検査と入力の照合を通過した合成動作を、1・2ワーカーで同じ動画に仕上げられるか。",
+      "targets": [
+        "mv.dance.revisions",
+        "daedalus.contact",
+        "daedalus.inbetween",
+        "daedalus.preflight",
+        "mv.gate.preflight",
+        "aether.render",
+        "aether.keyflow",
+        "mv.dance.finish"
+      ],
+      "design": "体格に合わせた合成人形の8拍、120コマを192×224、30 fpsで処理。両袖の方向を指定し、透視投影で原画を確定。検査後に3層で描画し輪郭補正を使って補間した。再利用なしで2ワーカー、1ワーカーの順に出力先を分け、SHA-256を比較した。続いて左前腕の30コマとカメラの別の10コマを統合し、修正前の結果を再利用する場合と全計算の出力も比較した。修正の前後で全コマを直接描画し、先に決めた原画時刻で単層、3層、3層と輪郭補正を比較した。",
+      "results": [
+        {
+          "metric": "keys",
+          "label": "直接描画した原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 28
+        },
+        {
+          "metric": "generated",
+          "label": "中割りしたコマ",
+          "stat": "single",
+          "unit": "frames",
+          "value": 92
+        },
+        {
+          "metric": "contact",
+          "label": "腕まわりの布と胴の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 4.417011
+        },
+        {
+          "metric": "matched_files",
+          "label": "物理から中割りまでで一致した全ファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 491
+        },
+        {
+          "metric": "matched_movies",
+          "label": "バイト列が一致した動画",
+          "stat": "single",
+          "unit": "files",
+          "value": 1
+        },
+        {
+          "metric": "reused_keys",
+          "label": "修正後も使えた原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 16
+        },
+        {
+          "metric": "redrawn_keys",
+          "label": "修正後に描き直した原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 12
+        },
+        {
+          "metric": "matched_after_edit",
+          "label": "修正後の全計算と再利用で一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 491
+        },
+        {
+          "metric": "fresh_two",
+          "label": "2ワーカー指定の全計算",
+          "stat": "mean",
+          "unit": "s",
+          "value": 35.57
+        },
+        {
+          "metric": "reuse_two",
+          "label": "2ワーカー指定の再利用",
+          "stat": "mean",
+          "unit": "s",
+          "value": 34.45
+        },
+        {
+          "metric": "fresh_one",
+          "label": "1ワーカーの全計算",
+          "stat": "mean",
+          "unit": "s",
+          "value": 27.93
+        },
+        {
+          "metric": "reuse_one",
+          "label": "1ワーカーの再利用",
+          "stat": "mean",
+          "unit": "s",
+          "value": 28.88
+        },
+        {
+          "metric": "original_single_error",
+          "label": "修正前の単層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.587844
+        },
+        {
+          "metric": "original_layered_error",
+          "label": "修正前の3層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.848369
+        },
+        {
+          "metric": "original_sharp_error",
+          "label": "修正前の3層と輪郭補正で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.757572
+        },
+        {
+          "metric": "edited_single_error",
+          "label": "修正後の単層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.592339
+        },
+        {
+          "metric": "edited_layered_error",
+          "label": "修正後の3層で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.848524
+        },
+        {
+          "metric": "edited_sharp_error",
+          "label": "修正後の3層と輪郭補正で色差が32を超えた全画面の割合",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.757223
+        }
+      ],
+      "headline": "合成120コマの5検査と4入力の照合を通過。原画28枚と中割り92枚で、1・2ワーカーの全491ファイルと完成動画が一致した。",
+      "limitations": [
+        "同じWindows環境と固定した依存での試験。仕上げの実行時刻、作業ログ、実行番号を含む記録は比較対象外。",
+        "既定の実表面検査は頂点と重心。すべての三角形の連続的な距離を保証しない。",
+        "差分の試験は同じ原画時刻の合成例。変更範囲や計画によって再利用できる枚数は変わる。",
+        "修正後の通し時間は同じPCの別の試験の負荷も受けた。並列数ごとに実行順を変え、各2回を平均した。",
+        "時間は依存の版を統一する前の計測。統一後も同じ環境内では全件一致。依存の版をまたぐと姿勢・投影点・照合値など15ファイルが異なり、画像と動画は一致した。",
+        "画素の差はRGBを各軸σ=2 pxでぼかし、いずれかの絶対差が32を超えた面積の全画面比。単層と3層は深度の許容幅も異なる。"
+      ],
+      "not_measured": [
+        "複雑な衣装での交差の見え方、実制作の所要時間、別の機種での一致"
+      ],
+      "source": "docs/evaluations.md の「接触補正から動画までの照合」"
+    }
+  ]
+}

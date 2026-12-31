@@ -1,0 +1,2450 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.story.timing_advice.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "外部の予定ショットを補助に使うと、音から割り出した切り替え位置、指定の保持、計画の所要時間はどう変わるか",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.check"
+      ],
+      "design": "既知の実曲218秒。時刻なしの同じ6場面で、Orpheus、Mondo v1.12.6 のローカル MCP プレビュー、両方の処理を含む直列連携を順序を替えて計測。解析から各3回、解析の再利用で各6回。起動・音源搬入・台帳の作成は除外。48 kHz 上で前後250 ms 以内の主要境界を重複なく対応。別に24パネルの指定を渡した。with は連携、without は Orpheus 単体。",
+      "results": [
+        {
+          "metric": "plan_seconds",
+          "label": "解析込みの計画",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 13.355925,
+          "without": 4.627669
+        },
+        {
+          "metric": "external_seconds",
+          "label": "外部プレビュー単体の解析込みの計画",
+          "unit": "seconds",
+          "stat": "median",
+          "value": 8.278605
+        },
+        {
+          "metric": "replan_seconds",
+          "label": "解析再利用時の計画",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.596815,
+          "without": 0.031353
+        },
+        {
+          "metric": "boundary_hits",
+          "label": "主要23境界との一致数",
+          "unit": "matches",
+          "stat": "count",
+          "with": 3,
+          "without": 3
+        },
+        {
+          "metric": "detail_hits",
+          "label": "細部163境界との一致数",
+          "unit": "matches",
+          "stat": "count",
+          "with": 16,
+          "without": 16
+        },
+        {
+          "metric": "specified_spans",
+          "label": "両端とパネルが指定に合う9区間",
+          "unit": "spans",
+          "stat": "count",
+          "with": 9,
+          "without": 9
+        },
+        {
+          "metric": "time_table_tokens",
+          "label": "番号、パネル、始終サンプルの全件 JSON を o200k_base で数えた量",
+          "unit": "tokens",
+          "stat": "count",
+          "with": 1090,
+          "without": 1090
+        }
+      ],
+      "headline": "既知の実曲1曲で、解析込みの計画は Orpheus 単体4.63秒、Mondo 単体8.28秒、直列連携13.36秒。連携で自動境界が2点動き、主要23境界との一致は単体の3件から増えなかった。",
+      "limitations": [
+        "同じ曲の反復。外部は211ショット、単体と連携は各55ショット。外部の12件の一致は、同密度で時刻をずらした中央値11件に近い。指定版の構造化入力と外部の文章入力は用途が異なる。",
+        "連携では同じパネル内で近い候補に0.23加点した。通常の計画は変更しない。時刻表に内部受け渡しは含まれない。"
+      ],
+      "not_measured": [
+        "未知曲での再現、映像生成の品質、制作者の作業時間、エージェントの総トークン"
+      ],
+      "source": "docs/evaluations.md の「絵コンテの時刻候補の比較」。接続例は examples/story/mondo_timing.py。非公開の実験入力と原記録はリポジトリ外に保管。"
+    },
+    {
+      "id": "eval.story.structure_and_replan.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "構造解析、重要度、複数の演出案、局所修正と外部接続の簡略化は計画と修正の負担をどう変えるか",
+      "targets": [
+        "mv.story.analyze",
+        "mv.story.plan",
+        "mv.story.compare",
+        "mv.story.replan",
+        "mv.story.check"
+      ],
+      "design": "1曲218秒の時刻指定なし6場面。旧方式、構造解析付き標準、Mondo v1.12.6ローカルMCP、直列・並列・並列圧縮を解析込みで各5回、解析再利用を各14回。起動・原音搬入を除く。最終実装の再確認は各3回と8回。主要23点・細部163点を48 kHz上で前後250 ms以内に重複なく対応。別に20コマ静止を追加し範囲外を照合。with は各指標の前者。",
+      "results": [
+        {
+          "metric": "retained_outside",
+          "label": "範囲外の元カットの完全一致。部分対全体",
+          "unit": "shots",
+          "stat": "count",
+          "with": 51,
+          "without": 18
+        },
+        {
+          "metric": "cold_joint",
+          "label": "初回。並列と圧縮対直列",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 15.030743,
+          "without": 21.905812
+        },
+        {
+          "metric": "warm_joint",
+          "label": "解析済み。保存時刻の照合対プレビュー再実行",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.153879,
+          "without": 0.867434
+        },
+        {
+          "metric": "cold_single",
+          "label": "解析込みの単体。構造あり対従来",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 8.01834,
+          "without": 7.256499
+        },
+        {
+          "metric": "cold_external",
+          "label": "解析込みの外部プレビュー",
+          "unit": "seconds",
+          "stat": "median",
+          "value": 14.490153
+        },
+        {
+          "metric": "scene_error_ms",
+          "label": "場面境界5点の絶対誤差の合計。標準対従来",
+          "unit": "milliseconds",
+          "stat": "count",
+          "with": 50167,
+          "without": 51733
+        },
+        {
+          "metric": "major_hits",
+          "label": "主要23境界との一致。標準対従来",
+          "unit": "matches",
+          "stat": "count",
+          "with": 3,
+          "without": 3
+        },
+        {
+          "metric": "detail_hits",
+          "label": "細部163境界との一致。標準対従来",
+          "unit": "matches",
+          "stat": "count",
+          "with": 12,
+          "without": 16
+        },
+        {
+          "metric": "confirmed_spans",
+          "label": "時刻・場面・素材指定に適合した区間",
+          "unit": "spans",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        },
+        {
+          "metric": "review_seconds",
+          "label": "原画付き3案。サムネイル共有対個別作成",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 11.306039,
+          "without": 28.290819
+        },
+        {
+          "metric": "bridge_bytes",
+          "label": "ローカル受け渡しの応答本体。圧縮対全文",
+          "unit": "bytes",
+          "stat": "count",
+          "with": 1919,
+          "without": 318582
+        },
+        {
+          "metric": "tick_tokens",
+          "label": "ローカルの圧縮時刻対プレビュー全文の o200k_base 計数",
+          "unit": "tokens",
+          "stat": "count",
+          "with": 1064,
+          "without": 96731
+        },
+        {
+          "metric": "patch_tokens",
+          "label": "部分修正のカット列。復元差分対全行の o200k_base 計数",
+          "unit": "tokens",
+          "stat": "count",
+          "with": 543,
+          "without": 2484
+        },
+        {
+          "metric": "release_comparison",
+          "label": "最終実装の再確認。並列連携対単体",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 15.721508,
+          "without": 8.930081
+        },
+        {
+          "metric": "release_warm",
+          "label": "最終実装の再確認。照合済み時刻対単体",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.130567,
+          "without": 0.114355
+        }
+      ],
+      "headline": "既知の実曲1曲で、部分再計画は範囲外51カットを全て保持。全体の再計画では18カット。初回の連携は直列21.91秒から並列・時刻圧縮15.03秒に短縮。単体と連携の差は1か所で1コマ。",
+      "limitations": [
+        "既知の実曲1曲。回数は同じ曲の反復。単体と連携54カット、外部211カット。指定あり24場面は時刻の推定試験に含めない。",
+        "内部の仮推薦に完成版は使わない。長短三和音と区間・類似の候補に実曲の正解ラベルはない。変更1か所は同じ場面内の自動切替。細部の一致数は減少した。",
+        "時間は負荷によって変動。主実験と最終版は別時点。圧縮はMCP応答を受けた後のローカル転送で、再利用は条件が同一の場合に限る。"
+      ],
+      "not_measured": [
+        "未知の曲での再現性、演出の芸術的な評価、完成動画の生成・品質、制作者の作業時間、実際の総トークン消費"
+      ],
+      "source": "docs/evaluations.md の「音楽の構造と演出案の再比較」。実装は src/mv_pipeline/story と examples/story。非公開の試験記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.pacing_and_pulses.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "static_proxy",
+      "question": "場面の配分とカット数を分離し、台本と歌の手掛かりを使うと編集位置にどこまで近づくか",
+      "targets": [
+        "mv.story.analyze",
+        "mv.story.plan",
+        "mv.story.check",
+        "mv.story.compare",
+        "mv.story.propose"
+      ],
+      "design": "最初の比較では4曲の時刻なし台本を同じ本数で計画し、うち3曲に場面境界の参照値あり。追加の3曲は1場面の自由案で細部を、台本ありで場面を別々に評価。曲ごとに前後250ミリ秒で順序を保った1対1の一致を求め、F1を等重みで平均。with は各指標の前者。",
+      "results": [
+        {
+          "metric": "panel_error_first",
+          "label": "時刻なしの台本。場面境界の平均絶対誤差",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 8.2592778,
+          "without": 13.6197222,
+          "n": 3
+        },
+        {
+          "metric": "panel_error_later",
+          "label": "追加3曲の台本。原音追跡と従来の境界誤差",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 4.8377315,
+          "without": 6.0997377,
+          "n": 3
+        },
+        {
+          "metric": "panel_duration_later",
+          "label": "追加3曲の場面尺の平均絶対誤差",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 5.9963973,
+          "without": 7.9881818,
+          "n": 3
+        },
+        {
+          "metric": "same_panel",
+          "label": "同じ場面が占める時間の割合",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.8204312,
+          "without": 0.7643719,
+          "n": 3
+        },
+        {
+          "metric": "timed_section",
+          "label": "事後試験。時刻付き歌詞の見出しあり対同じ歌詞で見出し無効",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 1.7739969,
+          "without": 2.844213,
+          "n": 3
+        },
+        {
+          "metric": "fine_first",
+          "label": "初回4曲での細部のF1",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.2869547,
+          "without": 0.3020442,
+          "n": 4
+        },
+        {
+          "metric": "fine_replication",
+          "label": "追加3曲。原音追跡と従来の細部のF1",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.2504291,
+          "without": 0.1321334,
+          "n": 3
+        },
+        {
+          "metric": "fine_bpm",
+          "label": "追加3曲。BPM・拍数指定と自動推定の細部のF1",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.3306296,
+          "without": 0.2504291,
+          "n": 3
+        },
+        {
+          "metric": "directed_primary",
+          "label": "固定時刻ありの主要23点と一致した点数",
+          "unit": "matches",
+          "stat": "count",
+          "with": 23,
+          "without": 21,
+          "n": 23
+        },
+        {
+          "metric": "manual_review",
+          "label": "固定時刻ありの未承認属性",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2
+        },
+        {
+          "metric": "prepare",
+          "label": "解析済み。原音追跡後の仮割りと検査対従来",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.0395921,
+          "without": 0.0325048,
+          "n": 7
+        },
+        {
+          "metric": "follow",
+          "label": "原音からの拍候補の作成",
+          "unit": "seconds",
+          "stat": "median",
+          "value": 0.5024856,
+          "n": 7
+        },
+        {
+          "metric": "payload",
+          "label": "拍だけの受渡しと最終プレビューの全文",
+          "unit": "bytes",
+          "stat": "sum",
+          "with": 39328,
+          "without": 5492263,
+          "n": 25
+        },
+        {
+          "metric": "text_proxy",
+          "label": "同じJSONのo200k_base計数",
+          "unit": "tokens",
+          "stat": "sum",
+          "with": 25008,
+          "without": 1639660,
+          "n": 25
+        }
+      ],
+      "headline": "最初の3曲で場面境界のずれが13.62秒から8.26秒、追加3曲は6.10秒から4.84秒。追加3曲で原音から拍を追った案は細部の一致が1勝1分1敗。",
+      "limitations": [
+        "既存の編集との時刻の一致。新作での一般化や芸術的評価は未確認。原音追跡と楽節名照合は別条件で、後者は事後検討。",
+        "拍子・BPM・時刻付き歌詞と固定点を渡した条件は別枠。見えない部位の制作指示は観測値にならず、2原画は人による確認が必要。",
+        "速度は同一環境で解析3回、追跡5回、計画と検査9回の各曲中央値の中央値。JSON量はMCPの後のローカル転送を対象とする。"
+      ],
+      "not_measured": [
+        "映像の仕上がり、作者の採否、総作業時間、実際のエージェントの総トークン、未知曲への一般化"
+      ],
+      "source": "docs/evaluations.md の「楽節と拍を使った場面配分と切替の比較」。実装は src/mv_pipeline/story と examples/story。個別作品の記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.dogfood.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "records_review",
+      "question": "同じ2曲から初稿を作り、見せ場を指定し、部分修正して試写すると、従来の手順とどこに差が出るか。",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.check",
+        "mv.story.revise",
+        "mv.story.replan",
+        "mv.fx.draft",
+        "workflow.lyric_mv_draft"
+      ],
+      "design": "同一のAI作業者。音源・時刻付き歌詞・原画候補を曲ごとにそろえ、主比較は55カットと69カット。各曲で5か所の場面転換を指定。手組みは自動案を見る前に用意。見せ場は事前に選んだ原画または静止の照合。各対の with はラベルの前者。速度はカット表の用意後、同じ機材で順番を入れ替え、各方式3回の中央値。追加の外部時刻の比較は保存済みプレビューを再使用した計画だけの追試。",
+      "results": [
+        {
+          "metric": "directed_examples",
+          "label": "見せ場指定後と自動初稿で事前に選んだ条件と一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "with": 15,
+          "without": 6
+        },
+        {
+          "metric": "authored_examples",
+          "label": "手組みで事前に選んだ条件と一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "value": 15
+        },
+        {
+          "metric": "untouched_shots",
+          "label": "部分再計画と手組みで範囲外の原画・時刻・カメラを維持",
+          "unit": "shots",
+          "stat": "count",
+          "n": 113,
+          "with": 113,
+          "without": 113
+        },
+        {
+          "metric": "linked_same_files",
+          "label": "初稿と見せ場指定で接続の有無にかかわらず動画のハッシュが同じ組",
+          "unit": "pairs",
+          "stat": "count",
+          "n": 4,
+          "value": 4
+        },
+        {
+          "metric": "different_plans",
+          "label": "総数自動で楽曲に合わせる方式と既定方式。外部時刻で切替が動いた音源",
+          "unit": "件",
+          "stat": "count",
+          "n": 15,
+          "with": 0,
+          "without": 9
+        },
+        {
+          "metric": "draft_55",
+          "label": "55カットの試写と検査。mv fx draft と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 30.35,
+          "without": 41.203
+        },
+        {
+          "metric": "draft_69",
+          "label": "69カットの試写と検査。mv fx draft と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 40.256,
+          "without": 60.397
+        }
+      ],
+      "headline": "事前に選んだ15例の一致は初稿6、見せ場の指定後15、手組み15。範囲外の113カットは手組みと部分再計画でどちらも維持。",
+      "limitations": [
+        "同一の作業者が手組みと照合条件を決めた。指定後の一致は条件の再現性を示し、演出の独立評価には使えない。未確認の原画を含む試写。部分修正は同じ自動初稿から開始。",
+        "試写は1280×720、30 fps。字幕とカメラの描画手順や検査範囲は異なる。初回に目視で全角空白の欠けを発見し、書体を替えて出し直した後の値。",
+        "15音源は2作品を含む14作品分で別音源が1つある。内蔵の拍推定を使用し、主比較の共通の拍とは分けた。時刻の変化が演出の改善を示すとは限らない。"
+      ],
+      "not_measured": [
+        "独立した制作担当者の比較、習熟を含む制作総時間、実消費トークン、歌唱の聴感同期、作品の採否、3D・最終合成、他の作品への一般化"
+      ],
+      "source": "docs/evaluations.md の「実曲2作品の絵コンテ・修正・試写と外部の時刻候補」。本番版 ebb30244。個別の入力、試写、計測記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.retake.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "records_review",
+      "question": "既存のカット時刻を保ったまま演出と連続静止をどこまで直せるか。字幕の全角空白を補正し、歌詞の表記を選択した後にも演出の対応を保てるか。",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.refine",
+        "mv.story.kanji",
+        "mv.story.apply-kanji",
+        "mv.story.draft",
+        "mv.fx.draft"
+      ],
+      "design": "同一のAI作業者。前回のドッグフーディングで使用した2作品の音源、時刻付き歌詞、原画候補と15照合点を再使用。既存の実装と見直しなし、演出のみ、連続静止のみ、両方を比較。with は各ラベルの前者。空白は実際の字幕マスクで各幅中央の66%に画素があるか調べた。速度は手組みの同一カット表から試写と検証まで、同一機材で順序を替え各3回。表記は別原稿なし、他行から独立に1語ずつかなに戻し元の1行と一致するかを測定。",
+      "results": [
+        {
+          "metric": "initial_success",
+          "label": "自動初稿の見直しありとなし。見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "with": 12,
+          "without": 6
+        },
+        {
+          "metric": "initial_held",
+          "label": "自動初稿の見直しありとなし。同じ絵の連続静止",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 11
+        },
+        {
+          "metric": "initial_jump",
+          "label": "自動初稿の見直しありとなし。同じ絵で倍率が飛ぶ境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 4
+        },
+        {
+          "metric": "initial_repeated",
+          "label": "自動初稿の見直しありとなし。同一原画が連続する境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 19,
+          "without": 19
+        },
+        {
+          "metric": "directed_success",
+          "label": "見せ場の指定後の見直しありとなし。見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "with": 15,
+          "without": 15
+        },
+        {
+          "metric": "directed_held",
+          "label": "見せ場の指定後の見直しありとなし。同じ絵の連続静止",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 14
+        },
+        {
+          "metric": "directed_jump",
+          "label": "見せ場の指定後の見直しありとなし。同じ絵で倍率が飛ぶ境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 7
+        },
+        {
+          "metric": "directed_repeated",
+          "label": "見せ場の指定後の見直しありとなし。同一原画が連続する境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 21,
+          "without": 26
+        },
+        {
+          "metric": "intent_only",
+          "label": "演出見直しだけの場合の見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "value": 12
+        },
+        {
+          "metric": "three_pins",
+          "label": "外れた3点を追加指定した追試の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "value": 15
+        },
+        {
+          "metric": "ink_in_space",
+          "label": "空白幅の中央に描画あり。補正後と元の書体",
+          "unit": "件",
+          "stat": "count",
+          "n": 72,
+          "with": 0,
+          "without": 72
+        },
+        {
+          "metric": "intact_font",
+          "label": "全角空白を表示できる書体で同一の字形マスク",
+          "unit": "件",
+          "stat": "count",
+          "n": 69,
+          "value": 69
+        },
+        {
+          "metric": "still_1",
+          "label": "静止区間1。全画面指定とカメラのみで圧縮前に異なる画面の数",
+          "unit": "frames",
+          "stat": "count",
+          "n": 30,
+          "with": 1,
+          "without": 14
+        },
+        {
+          "metric": "still_2",
+          "label": "静止区間2。全画面指定とカメラのみで圧縮前に異なる画面の数",
+          "unit": "frames",
+          "stat": "count",
+          "n": 30,
+          "with": 1,
+          "without": 6
+        },
+        {
+          "metric": "proposed",
+          "label": "実曲の原文69行に拡張版と標準版が提示した箇所数",
+          "unit": "件",
+          "stat": "count",
+          "n": 69,
+          "with": 37,
+          "without": 27
+        },
+        {
+          "metric": "new_terms_five",
+          "label": "本編2曲71語での拡張最終版と初版。上位5件での元表記の復元",
+          "unit": "件",
+          "stat": "count",
+          "n": 71,
+          "with": 60,
+          "without": 60
+        },
+        {
+          "metric": "new_terms_top",
+          "label": "本編2曲71語での拡張最終版と初版。先頭候補での元表記の復元",
+          "unit": "件",
+          "stat": "count",
+          "n": 71,
+          "with": 52,
+          "without": 53
+        },
+        {
+          "metric": "quote_sync",
+          "label": "引用を合わせた案と歌詞だけを変更した案。1曲の見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 7,
+          "with": 6,
+          "without": 4
+        },
+        {
+          "metric": "draft_v_55",
+          "label": "55カットの試写と検証。見直し導入後と導入前の同一手組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 38.6611,
+          "without": 39.8943
+        },
+        {
+          "metric": "draft_b_55",
+          "label": "55カットの試写と検証。Orpheus 利用と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 38.6611,
+          "without": 67.2157
+        },
+        {
+          "metric": "draft_v_69",
+          "label": "69カットの試写と検証。見直し導入後と導入前の同一手組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 50.3957,
+          "without": 50.1854
+        },
+        {
+          "metric": "draft_b_69",
+          "label": "69カットの試写と検証。Orpheus 利用と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 50.3957,
+          "without": 89.3246
+        },
+        {
+          "metric": "other_tracks",
+          "label": "原画未指定の追加音源でカットを変更しなかった件数。各音源で保存済み外部時刻ありとなしを合計",
+          "unit": "件",
+          "stat": "count",
+          "n": 1232,
+          "value": 1232
+        }
+      ],
+      "headline": "同じ初稿で見せ場は6/15から12/15、同じ絵で続く静止は11境界から0。全角空白72か所を補正。歌詞表記は人が選択。",
+      "limitations": [
+        "前回の比較を見て開発しており、15点は回帰確認。原画のIDまたはその瞬間のカメラが条件に合うかを比較した。演技・絵の内容、停止の長さや完成度はこれだけでは評価できない。",
+        "残り3点の時刻と絵を入力した追試と全点を指定した試写の一致は自動の結果と分けた。未確認素材の使用は試写に限定した。Mondoは保存済みの時刻だけを使用。",
+        "読みは辞書を使った機械的な加工で、表記は作者の選択。追加の2作品71語は原稿を既に見た上で、先行する301例とは表記・読みの重ならない語を選んだ追試。追加候補の初版と最終版で上位5件は横ばい。",
+        "速度の記録はカット表の用意後に限る。FFmpegの直接利用は字幕・カメラの描画や証跡の範囲が異なる。"
+      ],
+      "not_measured": [
+        "独立した制作者の評価、実消費トークン、修正を含めた制作総時間、歌唱の発音と同期、作品の最終採否、外部サービスの最新応答"
+      ],
+      "source": "docs/evaluations.md の「実曲2作品の演出と連続静止の見直しと字幕表記」。前回の計画は ebb30244。実作品の個別記録・映像はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.prepare.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "records_review",
+      "question": "通常の下書きで絵コンテ処理は走るか。音源・台本・台帳から初稿を作るとき、同じ出力と検査を保ち、配置確認までと試写までの処理時間や入力・出力を減らせるか。",
+      "targets": [
+        "mv.story.prepare",
+        "mv.story.analyze",
+        "mv.story.plan",
+        "mv.story.draft",
+        "mv.fx.draft"
+      ],
+      "design": "同じ Windows PC 上で既存の実曲2曲。現行版 666d6fa1 の story analyze、plan、draft、fx draft の配置確認と動画を、改善版の story prepare と fx draft に変更。with は改善版、without は現行版。各曲で拍情報ありと WAV からの解析を各4組、先行する版を交互に変更。出力先は毎回新規。秒は各 CLI の起動から正常終了までの実時間を合計。公表する短縮率は組ごとの比率の中央値。コマンド文字列、標準出力と標準エラーを o200k_base で個別に数えた。既存カット表から配置と動画だけの場合は導入前・現行・改善版の3版を同じ回で比較。初回と追試はそれぞれ各曲6組。補足で、改善版を既存のカット表、台本と拍情報、台本と解析結果から配置まで全6順で実行。追加秒は同じ回のカット表からの直接利用との差。",
+      "results": [
+        {
+          "metric": "existing_first_pre_55",
+          "label": "カット表あり・初回・55カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.9979
+        },
+        {
+          "metric": "existing_first_base_55",
+          "label": "カット表あり・初回・55カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.4629
+        },
+        {
+          "metric": "existing_first_pre_69",
+          "label": "カット表あり・初回・69カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 4.6911
+        },
+        {
+          "metric": "existing_first_base_69",
+          "label": "カット表あり・初回・69カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 4.7375
+        },
+        {
+          "metric": "existing_follow_pre_55",
+          "label": "カット表あり・追試・55カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.6771
+        },
+        {
+          "metric": "existing_follow_base_55",
+          "label": "カット表あり・追試・55カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.5507
+        },
+        {
+          "metric": "existing_follow_pre_69",
+          "label": "カット表あり・追試・69カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.32
+        },
+        {
+          "metric": "existing_follow_base_69",
+          "label": "カット表あり・追試・69カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.2355
+        },
+        {
+          "metric": "overhead_grid_55",
+          "label": "55カット。台本と拍情報から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.5932
+        },
+        {
+          "metric": "overhead_analysis_55",
+          "label": "55カット。台本と解析結果から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 1.6663
+        },
+        {
+          "metric": "overhead_grid_69",
+          "label": "69カット。台本と拍情報から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.561
+        },
+        {
+          "metric": "overhead_analysis_69",
+          "label": "69カット。台本と解析結果から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 1.4358
+        },
+        {
+          "metric": "grid_prepare_55",
+          "label": "拍情報あり・55カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 5.8937,
+          "without": 13.4702
+        },
+        {
+          "metric": "grid_full_55",
+          "label": "拍情報あり・55カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 40.7799,
+          "without": 48.8911
+        },
+        {
+          "metric": "grid_cli_55",
+          "label": "拍情報あり・55カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 822.0,
+          "without": 2477.0
+        },
+        {
+          "metric": "grid_prepare_69",
+          "label": "拍情報あり・69カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 6.1159,
+          "without": 11.6393
+        },
+        {
+          "metric": "grid_full_69",
+          "label": "拍情報あり・69カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 43.3466,
+          "without": 51.3407
+        },
+        {
+          "metric": "grid_cli_69",
+          "label": "拍情報あり・69カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 882.0,
+          "without": 2554.0
+        },
+        {
+          "metric": "wav_prepare_55",
+          "label": "WAV から・55カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 12.3802,
+          "without": 19.9039
+        },
+        {
+          "metric": "wav_full_55",
+          "label": "WAV から・55カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 45.5577,
+          "without": 54.844
+        },
+        {
+          "metric": "wav_cli_55",
+          "label": "WAV から・55カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 829.0,
+          "without": 2488.0
+        },
+        {
+          "metric": "wav_prepare_69",
+          "label": "WAV から・69カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 13.67,
+          "without": 19.4179
+        },
+        {
+          "metric": "wav_full_69",
+          "label": "WAV から・69カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 49.5843,
+          "without": 56.9277
+        },
+        {
+          "metric": "wav_cli_69",
+          "label": "WAV から・69カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 884.0,
+          "without": 2581.0
+        },
+        {
+          "metric": "reuse_prepare_55",
+          "label": "解析再利用・55カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 4.6856,
+          "without": 11.731
+        },
+        {
+          "metric": "reuse_cli_55",
+          "label": "解析再利用・55カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 304.0,
+          "without": 1775.0
+        },
+        {
+          "metric": "reuse_prepare_69",
+          "label": "解析再利用・69カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 5.09,
+          "without": 10.1507
+        },
+        {
+          "metric": "reuse_cli_69",
+          "label": "解析再利用・69カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 344.0,
+          "without": 1827.0
+        },
+        {
+          "metric": "prepare_time_reduction",
+          "label": "配置までの時間。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.433268
+        },
+        {
+          "metric": "draft_time_reduction",
+          "label": "動画検査までの時間。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.141165
+        },
+        {
+          "metric": "io_tokens_reduction",
+          "label": "動画検査までの入出力量。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.662149
+        },
+        {
+          "metric": "readback_tokens_reduction",
+          "label": "改善版で配置一覧を再読込した場合の入出力量。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.147277
+        },
+        {
+          "metric": "elapsed_wins",
+          "label": "動画検査までの実時間で短縮",
+          "unit": "組",
+          "stat": "count",
+          "n": 16,
+          "value": 16
+        },
+        {
+          "metric": "unchanged_movies",
+          "label": "MP4、絵コンテ、素材、配置見本と検査項目が一致",
+          "unit": "組",
+          "stat": "count",
+          "n": 16,
+          "value": 16
+        },
+        {
+          "metric": "unchanged_plans",
+          "label": "追加音源で計画・見直し・検査が一致した条件数",
+          "unit": "件",
+          "stat": "count",
+          "n": 26,
+          "value": 26
+        }
+      ],
+      "headline": "実曲2曲で台本から試写・全編検査までの操作を5回から2回に集約。16組中16組で短縮。各組の変化率の中央値で所要時間は14.1%減、CLI のテキスト量は66.2%減。",
+      "limitations": [
+        "2曲とも以前の評価に使用した素材。独立した制作者の比較ではない。既知の見せ場の照合は回帰確認。未確認の素材を試写に限定して扱った。",
+        "CPU負荷、実行順、OSのキャッシュで時間が変わる。出力の使い回しはせず、初回のライブラリ導入と一度だけ行われるコンパイルは対象外。通常の下書きはカット表が既にある。",
+        "トークンは CLI のテキスト量。出力の格納先や読む範囲に依存する。現行版の配置一覧を改善版でも読み直す感度分析は本測定と分けた。",
+        "準備だけを別途 Windows で各条件1回測定すると、6条件のいずれでも Python のピークメモリが約5〜25 MiB、合計 CPU 時間が約6〜25％増えた。ピークは各プロセスの最大ワーキングセットのうち最大の値。動画の生成や外部プロセスは含めていない。"
+      ],
+      "not_measured": [
+        "モデルの請求トークン、画像の読込費、操作間の思考・人による修正、台帳と台本の準備や作品採用を含む総制作時間、歌唱との同期と作品の評価"
+      ],
+      "source": "docs/evaluations.md の「台本からの試写と既存カット表での下書きにかかる時間と入出力」。実素材・個別ログ・試写はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.direction.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "提案段階の絵コンテを再入力せずに実行用設定へ渡せるか。字幕と発音時刻をどこまで機械的に下書きできるか。",
+      "targets": [
+        "mv.story.compile",
+        "mv.story.plan",
+        "mv.story.prepare",
+        "mv.fx.draft",
+        "mv.fx.timeline.render",
+        "mv.mora-draft"
+      ],
+      "design": "Windows で2曲の同じ素材を使い、30 fps のカット・試写・字幕コマと振付の再生成を照合。演出制約・配役・拍の強調、字幕配置、音響補正は別々に比較。保存済みの解析から配置図までの通常の準備は 412dea2b と今回の版を順序を入れ替えて計12組、枠付きの自動配置は今回の版だけで有無を計4組測定。出力先は毎回新規。補正の時刻誤差は4種類の標本化周波数で生成した合成音を使い、等分と比較した。",
+      "results": [
+        {
+          "metric": "compiled_shots",
+          "label": "カットの開始と終了が FX の再読込後に一致",
+          "unit": "カット",
+          "stat": "count",
+          "n": 124,
+          "value": 124
+        },
+        {
+          "metric": "verified_frames",
+          "label": "2曲の FX と字幕試写がそれぞれ全編復号でき、原音の尺に一致",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 14855,
+          "value": 14855
+        },
+        {
+          "metric": "replayed_takes",
+          "label": "振付の再実行で関節状態の指紋と切出し尺が一致",
+          "unit": "曲",
+          "stat": "count",
+          "n": 2,
+          "value": 2
+        },
+        {
+          "metric": "unchanged_drafts",
+          "label": "追加指定のない準備で成果物の指紋と CLI 応答が既存版と一致",
+          "unit": "組",
+          "stat": "count",
+          "n": 12,
+          "value": 12
+        },
+        {
+          "metric": "prepare_default_seconds",
+          "label": "通常の story prepare。without は統合前、with は今回の実装",
+          "unit": "秒",
+          "stat": "median",
+          "without": 8.84819,
+          "pairs": [
+            {
+              "without": 8.62092,
+              "with": 8.41629
+            },
+            {
+              "without": 9.46921,
+              "with": 8.76556
+            },
+            {
+              "without": 9.16012,
+              "with": 8.71459
+            },
+            {
+              "without": 8.41355,
+              "with": 8.38735
+            },
+            {
+              "without": 9.84179,
+              "with": 10.39529
+            },
+            {
+              "without": 10.32663,
+              "with": 12.12256
+            },
+            {
+              "without": 9.22464,
+              "with": 8.22721
+            },
+            {
+              "without": 8.04411,
+              "with": 8.22113
+            },
+            {
+              "without": 8.09455,
+              "with": 8.00361
+            },
+            {
+              "without": 8.59303,
+              "with": 8.71323
+            },
+            {
+              "without": 9.07545,
+              "with": 8.74133
+            },
+            {
+              "without": 8.17095,
+              "with": 7.98653
+            }
+          ],
+          "with": 8.56476
+        },
+        {
+          "metric": "prepare_autoplace_seconds",
+          "label": "保護枠付きの準備。今回の実装で without は自動配置なし、with は自動配置あり",
+          "unit": "秒",
+          "stat": "median",
+          "without": 12.95336,
+          "pairs": [
+            {
+              "without": 12.26148,
+              "with": 14.63762
+            },
+            {
+              "without": 12.93182,
+              "with": 13.80048
+            },
+            {
+              "without": 12.97491,
+              "with": 14.79814
+            },
+            {
+              "without": 14.42516,
+              "with": 14.8496
+            }
+          ],
+          "with": 14.71788
+        },
+        {
+          "metric": "eligible_lyrics",
+          "label": "保護枠と背景輝度の条件を満たす初期配置",
+          "unit": "行",
+          "stat": "count",
+          "n": 69,
+          "value": 55
+        },
+        {
+          "metric": "selected_overlap",
+          "label": "自動選択した配置に残る保護枠との重なり",
+          "unit": "行",
+          "stat": "count",
+          "n": 55,
+          "value": 0
+        },
+        {
+          "metric": "review_overlap",
+          "label": "元の配置を保った行に残る保護枠との重なり",
+          "unit": "行",
+          "stat": "count",
+          "n": 14,
+          "value": 3
+        },
+        {
+          "metric": "proposed_mora_moves",
+          "label": "実曲の仮読みに対して提案された移動。正誤は未測定",
+          "unit": "境界",
+          "stat": "count",
+          "n": 840,
+          "value": 186
+        },
+        {
+          "metric": "synthetic_step_mae",
+          "label": "合成音の変化点 2,000 境界。without は等分、with は音響補正",
+          "unit": "ms",
+          "stat": "mean_absolute_error",
+          "without": 37.544,
+          "with": 1.631
+        },
+        {
+          "metric": "synthetic_consonant_mae",
+          "label": "付加音を含む合成音の子音 2,400 境界。without は等分、with は音響補正",
+          "unit": "ms",
+          "stat": "mean_absolute_error",
+          "without": 38.58,
+          "with": 6.8
+        },
+        {
+          "metric": "synthetic_consonant_worse",
+          "label": "付加音を含む合成子音のうち等分より誤差が増えた境界",
+          "unit": "境界",
+          "stat": "count",
+          "n": 2400,
+          "value": 48
+        },
+        {
+          "metric": "synthetic_controls_moved",
+          "label": "打音などを重ね、境界が等分どおりの対照で生じた誤移動",
+          "unit": "境界",
+          "stat": "count",
+          "n": 5600,
+          "value": 31
+        }
+      ],
+      "headline": "実曲2曲124カットの境界を保って FX・振付へ変換。手で保護枠を付けた条件で字幕69行中55行に初期位置を選び、14行を要確認とした。",
+      "limitations": [
+        "2曲とも既存の試写素材。未確認の素材も仮割りとして使用。顔や見せ場の枠は目視による概算。枠外の被写体と、サンプル間の背景輝度は未確認。",
+        "計時は同一端末の少数試行で、ディスクと負荷の影響を受ける。CLI は入出力の文字列だけを換算した。設定ファイルの大きさと節約したトークン数は区別する。",
+        "合成音の正解は既知の信号変化点。実曲では行を一つの語と仮定した動作確認で、正解のモーラ時刻はない。"
+      ],
+      "not_measured": [
+        "制作者の修正時間・総制作時間・エージェント全体の課金トークン",
+        "振付の演技や手首補正、歌声への同期精度、作品の採否"
+      ],
+      "source": "docs/evaluations.md の「絵コンテからの実行設定と字幕配置と発音時刻の下書き」。原画・原音・字幕・個別の作業記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.placement.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "前の2曲とは別の縦型素材で、保護領域との重なりを避けられるか。歌声向けの下書きと振付の移植にどこまで効果があるか。",
+      "targets": [
+        "mv.story.prepare",
+        "mv.story.compile",
+        "mv.fx.draft",
+        "mv.mora-draft",
+        "workflow.terpsichore"
+      ],
+      "design": "同じ32秒・1080×1920・30 fps の歌入り素材で字幕を3条件比較。同曲の別テイクで配置を追加し、保存済みの2曲でも再検査。発音は合成音で境界を比較し、実曲は時刻と口形の出力を確認。振付は各テイクの生成動作を実リグ1体に移植し、各960コマを比較した。",
+      "results": [
+        {
+          "metric": "portrait_overlaps",
+          "label": "歌詞の描画が人物か他の文字に重なったコマ。従来の自動配置と追加候補",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 425,
+          "with": 0
+        },
+        {
+          "metric": "portrait_reviews",
+          "label": "1行を通して条件に合う配置がない行。従来の自動配置と追加候補",
+          "unit": "行",
+          "stat": "count",
+          "without": 4,
+          "with": 0
+        },
+        {
+          "metric": "portrait_changes",
+          "label": "位置変更の確認箇所。従来の自動配置と追加候補",
+          "unit": "箇所",
+          "stat": "count",
+          "without": 1,
+          "with": 2
+        },
+        {
+          "metric": "portrait_active",
+          "label": "960コマ中の歌詞を表示したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 867
+        },
+        {
+          "metric": "portrait_compact",
+          "label": "短辺基準の字高に切り替えた行",
+          "unit": "行",
+          "stat": "count",
+          "n": 7,
+          "value": 4
+        },
+        {
+          "metric": "earlier_reviews",
+          "label": "前の2曲の保護枠と明暗の条件を満たす固定配置がない行",
+          "unit": "行",
+          "stat": "count",
+          "without": 14,
+          "with": 0
+        },
+        {
+          "metric": "earlier_overlaps",
+          "label": "前の2曲で指定した保護枠に重なる行",
+          "unit": "行",
+          "stat": "count",
+          "without": 3,
+          "with": 0
+        },
+        {
+          "metric": "earlier_tested",
+          "label": "要確認だった14行のうち保護枠と重なる描画コマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 1828,
+          "value": 0
+        },
+        {
+          "metric": "synthetic_layout",
+          "label": "生成した648条件で適合した行。四隅・縦長・帯の試作と、2段組み・正方形も含む版",
+          "unit": "行",
+          "stat": "count",
+          "without": 468,
+          "with": 504
+        },
+        {
+          "metric": "synthetic_protection",
+          "label": "生成した別の正方形288条件。選択した配置が保護範囲に重なるコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 3584,
+          "value": 0
+        },
+        {
+          "metric": "second_overlaps",
+          "label": "同じ曲の別テイクで人物か題字枠に重なるコマ。従来の自動配置と追加候補",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 246,
+          "with": 0
+        },
+        {
+          "metric": "second_reviews",
+          "label": "別テイクの静止画6枚で適合する固定配置がない行。従来の自動配置と追加候補",
+          "unit": "行",
+          "stat": "count",
+          "without": 3,
+          "with": 0
+        },
+        {
+          "metric": "three_groups",
+          "label": "合成した3句の648条件で選択した行。右2列の試作と左右に対応した版",
+          "unit": "行",
+          "stat": "count",
+          "without": 332,
+          "with": 450
+        },
+        {
+          "metric": "tested_selected_frames",
+          "label": "合成1,872条件のうち自動で選択したコマでの保護範囲との重なり",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 21856,
+          "value": 0
+        },
+        {
+          "metric": "optimal_transitions",
+          "label": "4行の候補の組合せで切替最小化の結果が全探索の最小値と一致した件数",
+          "unit": "件",
+          "stat": "count",
+          "n": 20736,
+          "value": 20736
+        },
+        {
+          "metric": "moved_second",
+          "label": "別テイクで歌声向け補正が動かした境界",
+          "unit": "境界",
+          "stat": "count",
+          "n": 36,
+          "value": 6
+        },
+        {
+          "metric": "synthetic_singing_mae",
+          "label": "合成音1,120境界。等分と歌声向け補正",
+          "unit": "ms",
+          "stat": "mean_absolute_error",
+          "without": 23.09,
+          "with": 4.771
+        },
+        {
+          "metric": "moved_boundaries",
+          "label": "歌入りの抜粋。手で読みを入れた語の内部で歌声向け補正が動かした境界",
+          "unit": "境界",
+          "stat": "count",
+          "n": 33,
+          "value": 3
+        },
+        {
+          "metric": "wrist_projection_mean",
+          "label": "1体の左右1,920点。従来のカメラ補正と鎖骨・間隔の補助付き",
+          "unit": "px",
+          "stat": "mean",
+          "without": 20.986,
+          "with": 15.615
+        },
+        {
+          "metric": "mesh_contacts",
+          "label": "腕・衣装など17組のいずれかで干渉を検出したコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 288,
+          "with": 0
+        },
+        {
+          "metric": "mesh_outside",
+          "label": "元の画角で腕・袖の対象頂点が見切れたコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 200,
+          "with": 228
+        },
+        {
+          "metric": "wider_mesh_outside",
+          "label": "別の広い画角で補助付きの腕・袖の対象頂点が見切れたコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 0
+        },
+        {
+          "metric": "second_wrist_mean",
+          "label": "別テイクで同一の設定を使用。従来のカメラ補正と鎖骨・間隔の補助付きの平均投影誤差",
+          "unit": "px",
+          "stat": "mean",
+          "without": 21.709,
+          "with": 16.639
+        },
+        {
+          "metric": "second_mesh_contacts",
+          "label": "別テイクの17組のいずれかで干渉を検出したコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 275,
+          "with": 0
+        },
+        {
+          "metric": "second_mesh_outside",
+          "label": "別テイクの元の画角で腕・袖の対象頂点が見切れたコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 216,
+          "with": 243
+        },
+        {
+          "metric": "second_wider_mesh",
+          "label": "別テイクの広い画角で補助付きの腕・袖の対象頂点が見切れたコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 0
+        },
+        {
+          "metric": "mesh_linear_midpoints",
+          "label": "2テイクの変形済み頂点を線形補間した中点1,918点のうち、17組のいずれかが交差した時点。従来のカメラ補正と補助付き",
+          "unit": "時点",
+          "stat": "count",
+          "without": 563,
+          "with": 0
+        },
+        {
+          "metric": "stress_px_mean",
+          "label": "独立した合成条件で従来のカメラ補正から平均投影誤差が減った条件",
+          "unit": "条件",
+          "stat": "count",
+          "n": 48,
+          "value": 48
+        },
+        {
+          "metric": "stress_acceleration",
+          "label": "合成条件で手首の加速度の95パーセンタイルが増えた条件",
+          "unit": "条件",
+          "stat": "count",
+          "n": 48,
+          "value": 12
+        },
+        {
+          "metric": "prepare_compat_seconds",
+          "label": "静止画6枚の準備。従来版と今回の版の自動配置",
+          "unit": "秒",
+          "stat": "median",
+          "without": 4.1620349999999995,
+          "pairs": [
+            {
+              "without": 4.22241,
+              "with": 3.53096
+            },
+            {
+              "without": 4.0166,
+              "with": 3.57021
+            },
+            {
+              "without": 4.07247,
+              "with": 3.59998
+            },
+            {
+              "without": 4.13587,
+              "with": 3.58836
+            },
+            {
+              "without": 4.1578,
+              "with": 3.58257
+            },
+            {
+              "without": 4.16627,
+              "with": 3.58294
+            },
+            {
+              "without": 3.93859,
+              "with": 3.60137
+            },
+            {
+              "without": 4.14028,
+              "with": 3.56844
+            },
+            {
+              "without": 4.20102,
+              "with": 3.63107
+            },
+            {
+              "without": 4.17257,
+              "with": 4.89255
+            },
+            {
+              "without": 7.4194,
+              "with": 6.37258
+            },
+            {
+              "without": 6.78751,
+              "with": 6.15675
+            }
+          ],
+          "with": 3.59417
+        },
+        {
+          "metric": "prepare_compat_tokens",
+          "label": "静止画6枚の準備。従来版と今回の版の自動配置。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 451.0,
+          "with": 451.0
+        },
+        {
+          "metric": "prepare_rescue_seconds",
+          "label": "静止画6枚の準備。今回の版での追加候補の有無",
+          "unit": "秒",
+          "stat": "median",
+          "without": 3.59417,
+          "pairs": [
+            {
+              "without": 3.53096,
+              "with": 3.73895
+            },
+            {
+              "without": 3.57021,
+              "with": 3.74284
+            },
+            {
+              "without": 3.59998,
+              "with": 3.77064
+            },
+            {
+              "without": 3.58836,
+              "with": 3.72345
+            },
+            {
+              "without": 3.58257,
+              "with": 3.60323
+            },
+            {
+              "without": 3.58294,
+              "with": 3.76199
+            },
+            {
+              "without": 3.60137,
+              "with": 3.71313
+            },
+            {
+              "without": 3.56844,
+              "with": 3.71681
+            },
+            {
+              "without": 3.63107,
+              "with": 3.74546
+            },
+            {
+              "without": 4.89255,
+              "with": 7.02428
+            },
+            {
+              "without": 6.37258,
+              "with": 6.68596
+            },
+            {
+              "without": 6.15675,
+              "with": 6.19524
+            }
+          ],
+          "with": 3.7441500000000003
+        },
+        {
+          "metric": "prepare_rescue_tokens",
+          "label": "静止画6枚の準備。今回の版での追加候補の有無。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 451.0,
+          "with": 336.0
+        },
+        {
+          "metric": "video_compat_seconds",
+          "label": "動画背景960枚の配置表。従来版と今回の版の自動配置",
+          "unit": "秒",
+          "stat": "median",
+          "without": 103.82728499999999,
+          "pairs": [
+            {
+              "without": 107.74501,
+              "with": 31.43405
+            },
+            {
+              "without": 103.33806,
+              "with": 36.17265
+            },
+            {
+              "without": 100.3755,
+              "with": 32.75477
+            },
+            {
+              "without": 104.19833,
+              "with": 38.28203
+            },
+            {
+              "without": 112.17717,
+              "with": 33.74791
+            },
+            {
+              "without": 103.45624,
+              "with": 39.12023
+            }
+          ],
+          "with": 34.96028
+        },
+        {
+          "metric": "video_compat_tokens",
+          "label": "動画背景960枚の配置表。従来版と今回の版の自動配置。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 844.0,
+          "with": 844.0
+        },
+        {
+          "metric": "video_rescue_seconds",
+          "label": "動画背景960枚の配置表。今回の版での追加候補の有無",
+          "unit": "秒",
+          "stat": "median",
+          "without": 34.96028,
+          "pairs": [
+            {
+              "without": 31.43405,
+              "with": 32.48817
+            },
+            {
+              "without": 36.17265,
+              "with": 33.46193
+            },
+            {
+              "without": 32.75477,
+              "with": 33.81
+            },
+            {
+              "without": 38.28203,
+              "with": 35.75414
+            },
+            {
+              "without": 33.74791,
+              "with": 36.13547
+            },
+            {
+              "without": 39.12023,
+              "with": 37.75886
+            }
+          ],
+          "with": 34.782070000000004
+        },
+        {
+          "metric": "video_rescue_tokens",
+          "label": "動画背景960枚の配置表。今回の版での追加候補の有無。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 844.0,
+          "with": 698.0
+        },
+        {
+          "metric": "input_check",
+          "label": "背景960枚の内容照合1回。逐次と4並列",
+          "unit": "秒",
+          "stat": "median",
+          "without": 1.6816275,
+          "pairs": [
+            {
+              "without": 1.681526,
+              "with": 0.547014
+            },
+            {
+              "without": 1.707792,
+              "with": 0.519376
+            },
+            {
+              "without": 1.589358,
+              "with": 0.518772
+            },
+            {
+              "without": 1.570838,
+              "with": 0.50455
+            },
+            {
+              "without": 1.681729,
+              "with": 0.544242
+            },
+            {
+              "without": 1.69719,
+              "with": 0.552878
+            },
+            {
+              "without": 1.686565,
+              "with": 0.561301
+            },
+            {
+              "without": 1.657624,
+              "with": 0.545375
+            }
+          ],
+          "with": 0.5448085
+        },
+        {
+          "metric": "retarget_speed",
+          "label": "1,014コマの移植計算。鎖骨と間隔を補助する試作と同じ計算をまとめた版",
+          "unit": "秒",
+          "stat": "median",
+          "without": 1.6320895,
+          "pairs": [
+            {
+              "without": 1.611586,
+              "with": 1.243477
+            },
+            {
+              "without": 1.650769,
+              "with": 1.216206
+            },
+            {
+              "without": 1.631702,
+              "with": 1.224303
+            },
+            {
+              "without": 1.597324,
+              "with": 1.203361
+            },
+            {
+              "without": 1.642835,
+              "with": 1.185075
+            },
+            {
+              "without": 1.647462,
+              "with": 1.246373
+            },
+            {
+              "without": 1.632477,
+              "with": 1.215722
+            },
+            {
+              "without": 1.558632,
+              "with": 1.143911
+            }
+          ],
+          "with": 1.215964
+        },
+        {
+          "metric": "retarget_extra",
+          "label": "1,014コマの移植計算。従来のカメラ補正と鎖骨・間隔の補助付き",
+          "unit": "秒",
+          "stat": "median",
+          "without": 0.180349,
+          "pairs": [
+            {
+              "without": 0.1976,
+              "with": 1.243477
+            },
+            {
+              "without": 0.180379,
+              "with": 1.216206
+            },
+            {
+              "without": 0.179043,
+              "with": 1.224303
+            },
+            {
+              "without": 0.180319,
+              "with": 1.203361
+            },
+            {
+              "without": 0.184057,
+              "with": 1.185075
+            },
+            {
+              "without": 0.180712,
+              "with": 1.246373
+            },
+            {
+              "without": 0.169015,
+              "with": 1.215722
+            },
+            {
+              "without": 0.178228,
+              "with": 1.143911
+            }
+          ],
+          "with": 1.215964
+        },
+        {
+          "metric": "weighted_json_delta",
+          "label": "仮の音価を1語ずつ与えたときに増える入力全体の量。行の全時刻と語の音価比",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 158,
+          "with": 9
+        }
+      ],
+      "headline": "縦型の歌詞と人物・既存文字との重なりは425コマから0コマ。4行で文字が小さくなり、位置変更は1回増えた。1体での手首の平均ずれは20.99 px から15.62 px。",
+      "limitations": [
+        "全コマに素材由来の保護枠を与えた条件。指定しない装飾は保護されない。静止画の条件は別集計。",
+        "歌声の例は推定時刻。合成音の誤差は歌唱の正解とのずれに換算できない。",
+        "振付の目標は生成した動作の関節位置。実際の被写体の観測値とは異なる。間隔の設定は対象リグ用。検査は指定17組の各コマと線形補間した中点のみ。"
+      ],
+      "not_measured": [
+        "制作者の修正時間・全工程のトークン・作品採否",
+        "全身の接触・全時刻を対象にした連続衝突判定・他の実リグでの精度"
+      ],
+      "source": "docs/evaluations.md の「縦型動画で字幕と発音と振付を合わせる」。非公開素材・歌詞・リグ・試写ファイル・個別の記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.boundaries.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "カット・字幕・口元は同じ座標や時刻を使うか。暗帯を揃えるとき、振付で画角を変えるときの効果と限界は何か。",
+      "targets": [
+        "mv.story.prepare",
+        "mv.story.compile",
+        "mv.fx.draft",
+        "mv.mora-draft",
+        "workflow.terpsichore"
+      ],
+      "design": "変更前 c4ad9fe2 と比較。保護枠は合成条件で原画の寸法、表示寸法、移動を変更。保存済みの3曲4テイクで字幕と発音時刻を再計算し、同じリグ1体の2テイクで余白と画角を変更した。別に実演の小節頭を使った減速と拍子変更の2区間で変換を試した。合成の一定速度3,264入力も、分数で計算した切り出しと整数拍に照合した。1ミリ秒刻みの時刻と半コマの近傍で拍の目印を十進数の偶数丸めと比べた。",
+      "results": [
+        {
+          "metric": "box_max",
+          "label": "合成条件で画面内の字幕保護枠と FX 顔枠の最大座標差",
+          "unit": "px",
+          "stat": "max",
+          "without": 10.913597163,
+          "with": 0.001011433
+        },
+        {
+          "metric": "box_half",
+          "label": "画面内の22,098件のうち枠の座標差が0.5 px を超えた件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 9982,
+          "with": 0
+        },
+        {
+          "metric": "box_visibility",
+          "label": "合成26,040件で画面内外が独立した計算と一致しない件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 4,
+          "with": 0
+        },
+        {
+          "metric": "panel_switch",
+          "label": "33行の曲で隣接行の暗帯の有無が変わる回数。未指定と空き1.5秒以内での統一",
+          "unit": "回",
+          "stat": "count",
+          "without": 7,
+          "with": 2
+        },
+        {
+          "metric": "panel_added",
+          "label": "同じ曲で帯を付けた行",
+          "unit": "行",
+          "stat": "count",
+          "without": 12,
+          "with": 25
+        },
+        {
+          "metric": "panel_in_run",
+          "label": "同じ曲で空き1.5秒以内の切り替え",
+          "unit": "回",
+          "stat": "count",
+          "without": 5,
+          "with": 0
+        },
+        {
+          "metric": "panel_geometry",
+          "label": "3曲4テイクで暗帯統一後も位置と字組みを保った行",
+          "unit": "行",
+          "stat": "count",
+          "n": 83,
+          "value": 83
+        },
+        {
+          "metric": "panel_in_section",
+          "label": "33行の曲で仮の楽節名が同じ隣接行の切り替え。指定なしと楽節ごとの統一",
+          "unit": "回",
+          "stat": "count",
+          "without": 1,
+          "with": 0
+        },
+        {
+          "metric": "panel_all_sections",
+          "label": "同じ仮の楽節名を使ったときの曲全体の切り替え",
+          "unit": "回",
+          "stat": "count",
+          "without": 7,
+          "with": 6
+        },
+        {
+          "metric": "panel_section_lines",
+          "label": "同じ仮の楽節名を使ったときの帯付きの行",
+          "unit": "行",
+          "stat": "count",
+          "without": 12,
+          "with": 13
+        },
+        {
+          "metric": "vowel_edges",
+          "label": "仮の読みを含む4テイクで表示した語内の連母音候補",
+          "unit": "境界",
+          "stat": "count",
+          "value": 126
+        },
+        {
+          "metric": "retained_mora",
+          "label": "同じ試験で時刻を保ったモーラ",
+          "unit": "モーラ",
+          "stat": "count",
+          "n": 1077,
+          "value": 1077
+        },
+        {
+          "metric": "lip_frames",
+          "label": "各テイクで口形配列が一致した出力の総コマ数",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 16775
+        },
+        {
+          "metric": "outside_a",
+          "label": "腕・袖の対象頂点が画面外に出たコマ。元の画角と関節の余白27 px の焦点距離案",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 228,
+          "with": 0
+        },
+        {
+          "metric": "outside_b",
+          "label": "別テイクで同じ比較",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 243,
+          "with": 0
+        },
+        {
+          "metric": "outside_zero_a",
+          "label": "同じ姿勢で余白0 px の焦点距離案を採用したときの見切れ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 47
+        },
+        {
+          "metric": "outside_zero_b",
+          "label": "別テイクで同じ余白0 px の見切れ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 53
+        },
+        {
+          "metric": "dance_rejected",
+          "label": "小節頭に基づく減速または拍子変更の2区間で振付変換を中止した区間",
+          "unit": "区間",
+          "stat": "count",
+          "without": 2,
+          "with": 2
+        },
+        {
+          "metric": "dance_location",
+          "label": "中止時に矛盾する拍の番号・秒・カットを返した区間",
+          "unit": "区間",
+          "stat": "count",
+          "without": 0,
+          "with": 2
+        },
+        {
+          "metric": "fx_without_dance",
+          "label": "同じ2区間で振付を省き FX を変換できた区間",
+          "unit": "区間",
+          "stat": "count",
+          "without": 2,
+          "with": 2
+        },
+        {
+          "metric": "clock_rejections",
+          "label": "一定速度3,264入力のうち、220 BPM を推定時に誤って拒否した件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 8,
+          "with": 0
+        },
+        {
+          "metric": "sparse_clock",
+          "label": "同じ拍列で最初の小節頭の有無を変えた組のうち、両方変換できて切り出しや尺に差が出た組数",
+          "unit": "件",
+          "stat": "count",
+          "without": 154,
+          "with": 0
+        },
+        {
+          "metric": "bpm_clock",
+          "label": "BPM 明記と両端推定の組のうち、両方変換できて切り出しや尺に差が出た組数",
+          "unit": "件",
+          "stat": "count",
+          "without": 49,
+          "with": 0
+        },
+        {
+          "metric": "skipped_stage",
+          "label": "振付の変換を止めた2区間で素材の複製・タイムライン作成・字幕配置まで進んだ区間",
+          "unit": "件",
+          "stat": "count",
+          "without": 2,
+          "with": 0
+        },
+        {
+          "metric": "retained_clock",
+          "label": "元の同期表とジョブを維持した既存2曲のカット",
+          "unit": "カット",
+          "stat": "count",
+          "n": 124,
+          "value": 124
+        },
+        {
+          "metric": "event_mapping",
+          "label": "カット ID・コマを含む拍・小節頭・打点の記録が一致した件数",
+          "unit": "件",
+          "stat": "count",
+          "n": 4033,
+          "value": 4033
+        },
+        {
+          "metric": "take_examples",
+          "label": "振付側でも実行し総コマ数を確認した合成ジョブ",
+          "unit": "件",
+          "stat": "count",
+          "n": 20,
+          "value": 20
+        },
+        {
+          "metric": "decimal_clock",
+          "label": "1ミリ秒刻み、8通りの fps の80万件で拍の目印が十進数の最近接コマと異なる件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 1058,
+          "with": 0
+        },
+        {
+          "metric": "half_clock",
+          "label": "半コマ近傍の9,000件で拍の目印が十進数の最近接コマと異なる件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 1425,
+          "with": 0
+        }
+      ],
+      "headline": "合成条件で字幕と FX の枠の最大差は10.914 px から0.0011 px 未満。33行の1曲で帯の切り替えは7回から2回、帯付きは12行から25行。実リグ1体の2テイクで画角を広げると対象頂点の見切れはともに0コマ。",
+      "limitations": [
+        "暗帯が必要な行は1曲に集中。楽節名は2曲で推定区間を仮に使用。切り替え回数は隣接行の比較。演出の良し悪しは測っていない。",
+        "連母音は入力した読みから探す。909モーラは1行を1語とみなした試験。歌声との同期精度は測っていない。",
+        "画角は対象リグの関節を基準に求め、腕・袖の頂点で別途確認した。他のモデルや衣装、全身の見切れには一般化できない。",
+        "実演の注釈は小節頭。小節内は等分した。自動推定した等間隔の格子から実演の変速は判定できない。"
+      ],
+      "not_measured": [
+        "作品の採否、手直し時間、全工程のトークン数",
+        "実歌の発音正解との誤差、音源からの変拍子の自動検出、別のリグでの見切れ"
+      ],
+      "source": "docs/evaluations.md の「字幕と振付と時刻の受け渡し」。Schubert Winterreise Dataset 2.0 の出典と利用区間は同節。音源、歌詞、試写、リグは同梱しない。"
+    },
+    {
+      "id": "eval.production.story.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "実曲の編集と再生成で、参照・コマ・拍の対応を保てるか。",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.check",
+        "mv.story.record",
+        "mv.story.restore",
+        "mv.story.compile",
+        "mv.audio.grid",
+        "mv.gate.check",
+        "workflow.lyric_mv_fx"
+      ],
+      "design": "3曲の使用記録を再使用し、初稿を指定拍に合わせて編集。独立した編集票と実行ファイル、試写、台帳復元後の再生成結果を照合した。",
+      "results": [
+        {
+          "metric": "out_of_policy",
+          "label": "初回案の許可外の動き・効果",
+          "unit": "カット",
+          "stat": "count",
+          "value": 0,
+          "n": 57
+        },
+        {
+          "metric": "violations",
+          "label": "初回3案と低強度の別編集で禁止された演出を拒否",
+          "unit": "件",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "matching_shots",
+          "label": "最終版の開始・終了が一致",
+          "unit": "カット",
+          "stat": "count",
+          "value": 56,
+          "n": 56
+        },
+        {
+          "metric": "matched_events",
+          "label": "元時刻・コマ・所属カットが一致",
+          "unit": "件",
+          "stat": "count",
+          "value": 957,
+          "n": 957
+        },
+        {
+          "metric": "replay",
+          "label": "再生成後の指紋が一致",
+          "unit": "ファイル",
+          "stat": "count",
+          "value": 132,
+          "n": 132
+        },
+        {
+          "metric": "off_beat",
+          "label": "指定拍から1コマ超の切り替え、初稿と拍編集",
+          "unit": "か所",
+          "stat": "count",
+          "without": 27,
+          "with": 0
+        }
+      ],
+      "headline": "実曲3曲で56カットと拍・打点957件の対応を確認。復元後の再生成で132ファイルが一致した。",
+      "limitations": [
+        "既知のテンポと位相を入力した。27件のずれの修正には再編集を含む。"
+      ],
+      "not_measured": [
+        "演出の優劣、テンポの自動探索精度、作業時間やトークン消費の差。"
+      ],
+      "source": "docs/production-checks.md の「絵コンテと拍の変換」。"
+    },
+    {
+      "id": "eval.production.lyrics.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "指定した保護枠、読み、音価、休符が試写と書き出しに反映されるか。",
+      "targets": [
+        "mv.story.prepare",
+        "mv.fx.draft",
+        "mv.fx.draft-copy",
+        "mv.mora-draft",
+        "mv.lipsync",
+        "mv.lyric-motion",
+        "mv.cue-movie",
+        "workflow.lyric_mv_draft"
+      ],
+      "design": "実音源3曲を試聴し、絵・表示・発音時刻を調整。最終編集の透過連番と別に作った固定位置の口形をそれぞれ全コマで照合した。",
+      "results": [
+        {
+          "metric": "overlap",
+          "label": "最終版で字幕と保護枠が重なるコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 0,
+          "n": 2779
+        },
+        {
+          "metric": "weighted",
+          "label": "音価が指定比に一致した語",
+          "unit": "語",
+          "stat": "count",
+          "value": 25,
+          "n": 25
+        },
+        {
+          "metric": "closed",
+          "label": "指定した休符の内側で閉口画像に一致",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 436,
+          "n": 436
+        },
+        {
+          "metric": "mora",
+          "label": "台本と試写で一致したモーラ",
+          "unit": "モーラ",
+          "stat": "count",
+          "value": 274,
+          "n": 274
+        }
+      ],
+      "headline": "21行の最終配置で指定保護枠との重なり0/2,779コマ。274モーラの時刻を試写で確認した。",
+      "limitations": [
+        "保護枠と読みは入力済み。手直しを含み、主旋律の休符にも伴奏や合いの手がある。"
+      ],
+      "not_measured": [
+        "自動配置単独の改善量、実歌の音素境界の正解率や可読性の主観評価。"
+      ],
+      "source": "docs/production-checks.md の「発音と口形」。"
+    },
+    {
+      "id": "eval.production.motion.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "別体格への振付移植で手首と画角にどの程度差が出るか。",
+      "targets": [
+        "mv.story.compile",
+        "model3d.plan",
+        "model3d.run",
+        "workflow.terpsichore"
+      ],
+      "design": "3曲の生成振付を実モデル2体に移植。同じカメラで手首を比較し、その後レンズだけを調整して対象頂点を全コマで投影した。",
+      "results": [
+        {
+          "metric": "mean_wrist_1",
+          "label": "モデル1の手首の平均ずれ、同じ画角",
+          "unit": "px",
+          "stat": "mean",
+          "without": 30.69,
+          "with": 7.68
+        },
+        {
+          "metric": "mean_wrist_2",
+          "label": "モデル2の手首の平均ずれ、同じ画角",
+          "unit": "px",
+          "stat": "mean",
+          "without": 19.94,
+          "with": 0.15
+        },
+        {
+          "metric": "cropped_1",
+          "label": "縦の対象頂点が画面外、モデル1",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 222,
+          "with": 0
+        },
+        {
+          "metric": "cropped_2",
+          "label": "縦の対象頂点が画面外、モデル2",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 284,
+          "with": 0
+        },
+        {
+          "metric": "reopen",
+          "label": "保存後の関節始点の最大差が0.001mm未満",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 6672,
+          "n": 6672
+        }
+      ],
+      "headline": "縦の手・袖などの見切れは2体で222→0、284→0コマ。保存後6,672コマの関節始点の差は0.001mm未満。",
+      "limitations": [
+        "振付は一定テンポから生成した。体格ごとに骨とクリアランスを設定し、画角は手で調整した。"
+      ],
+      "not_measured": [
+        "単眼復元、衣装の衝突全般、別の骨格への一般化。"
+      ],
+      "source": "docs/production-checks.md の「振付と実モデルの受け渡し」。"
+    },
+    {
+      "id": "eval.production.lookup.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "READMEに掲げた6つの機能名で表に挙げたコマンドを引けるか。",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.check",
+        "mv.story.compile",
+        "mv.fx.draft",
+        "mv.mora-draft",
+        "mv.gate.flashes"
+      ],
+      "design": "同じ検索関数で別名を補う前と後を比較。READMEの6見出しと、明滅の検査を示す1件、既存の表現10件で上位3件の識別子を照合した。",
+      "results": [
+        {
+          "metric": "match",
+          "label": "見出し6件で対象の操作が1位",
+          "unit": "件",
+          "stat": "count",
+          "without": 1,
+          "with": 6
+        },
+        {
+          "metric": "flashes",
+          "label": "明滅の検査で対象の操作が1位",
+          "unit": "件",
+          "stat": "count",
+          "without": 0,
+          "with": 1
+        },
+        {
+          "metric": "held",
+          "label": "既存表現で上位3件と順番が不変",
+          "unit": "件",
+          "stat": "count",
+          "value": 10,
+          "n": 10
+        }
+      ],
+      "headline": "表に挙げたコマンドが最初に出る見出しは1件から6件。既存10表現では上位3件の識別子と順番が不変。",
+      "limitations": [
+        "見出し自体を別名に加えた。対象を決めた検索例の回帰検査。"
+      ],
+      "not_measured": [
+        "未知の表現での検索性能、制作時間やトークン消費量。"
+      ],
+      "source": "docs/production-checks.md の「見出しからの逆引き」。"
+    },
+    {
+      "id": "eval.story.ledger-compact.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "長い編集履歴を持つ台帳は、差分と控え点の形式 2 にすると、起動と保存量がどれだけ変わるか。",
+      "targets": [
+        "mv.story.migrate",
+        "mv.story.verify",
+        "mv.story.history"
+      ],
+      "design": "300 項目・2,000 件の合成の履歴を形式 1 で作り、形式 2 へ移して比べた。ディスクへの書き込みの同期は止め、1 台の Windows PC で各 1 回。without が形式 1、with が形式 2。",
+      "results": [
+        {
+          "metric": "open_s",
+          "label": "起動（履歴を開くまで）",
+          "unit": "秒",
+          "stat": "single_run",
+          "without": 28.77,
+          "with": 0.028
+        },
+        {
+          "metric": "history_mb",
+          "label": "履歴の保存量",
+          "unit": "MB",
+          "stat": "single_run",
+          "without": 111.9,
+          "with": 4.0
+        },
+        {
+          "metric": "migrate_s",
+          "label": "形式 2 への移行",
+          "unit": "秒",
+          "stat": "single_run",
+          "value": 46.4
+        },
+        {
+          "metric": "verify_s",
+          "label": "形式 2 の全件の検証",
+          "unit": "秒",
+          "stat": "single_run",
+          "value": 5.6
+        }
+      ],
+      "headline": "合成の 2,000 件の履歴で、起動は 28.8 秒から 0.03 秒、保存量は 111.9 MB から 4.0 MB。移行に 46 秒、全件の検証に 6 秒かかった。",
+      "limitations": [
+        "各 1 回だけの計測で、揺れの幅は分からない。",
+        "形式 2 の起動は控え点の後だけを確かめる。全件を確かめるのは verify。"
+      ],
+      "not_measured": [
+        "実素材の台帳、書き込みの同期ありでの時間、Linux と macOS。"
+      ],
+      "source": "docs/story.md の「差分で保存する台帳と検証（mv story migrate、mv story verify）」。"
+    },
+    {
+      "id": "eval.story.harmony-synthetic.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "和音の推定は、正解の分かる合成音でどれだけ当たるか。",
+      "targets": [
+        "mv.story.harmony"
+      ],
+      "design": "7 種類の和音を並べた 60 個の合成音を、倍音の強さなどを変えた 8 条件で作り、根音・低音・和音の種類の推定を正解と照らした。",
+      "results": [
+        {
+          "metric": "kind_weak_min",
+          "label": "和音の種類。倍音の弱い 6 条件のうち最少",
+          "unit": "個",
+          "stat": "min",
+          "value": 59,
+          "n": 60
+        },
+        {
+          "metric": "kind_strong_min",
+          "label": "和音の種類。倍音の強い 2 条件のうち最少",
+          "unit": "個",
+          "stat": "min",
+          "value": 48,
+          "n": 60
+        },
+        {
+          "metric": "root_bass_min",
+          "label": "根音と低音。8 条件のうち最少",
+          "unit": "個",
+          "stat": "min",
+          "value": 60,
+          "n": 60
+        }
+      ],
+      "headline": "合成の和音 60 個 × 8 条件で、根音と低音は全部一致。和音の種類は、倍音の弱い 6 条件で 59〜60 個、強い 2 条件で 48〜49 個。",
+      "limitations": [
+        "合成音だけ。sus・テンション・omit は含まず、近い和音に寄せる。"
+      ],
+      "not_measured": [
+        "実曲での和音・調・区間の名前の当たり方。"
+      ],
+      "source": "docs/story.md の「和音・転調・区間名の候補（mv story harmony）」。"
+    }
+  ]
+}

@@ -1,0 +1,324 @@
+{
+  "assessments": [
+    {
+      "ids": [
+        "daedalus.contact"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "合成の剛体と衣装で、距離場の再利用、複数群の並列実行、変形後の三角形との距離を確認した。動作の局所修正後に差分計算と全計算も照合した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "受け側の剛体近似とサンプリングに誤差がある。変形後の見た目は人が確認する。",
+      "scope": "有限な受け側をボーンに固定し、相互作用しない衣装の頂点と鎖を押し出す。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## ボーンごとの距離場で接触を補正する",
+          "summary": "接触計画の条件と実表面での検査方法。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_body_distance.py",
+          "section": "def test_contact_determinism_and_independent_surface_check",
+          "summary": "合成の剛体と衣装で直列と並列の全ファイルを照合し、別の方法で貫入を測る。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_body_distance.py",
+          "section": "def test_target_relay_selects_connected_components_without_shared_mutable_state",
+          "summary": "片手の修正が依存する群にだけ伝わり、再実行が全計算と一致することを確認する。"
+        }
+      ],
+      "limitations": [
+        "開口部を持つ立体の内外は二方向以上で面に挟まれるかで近似する。結合した鎖は同一群として再積分する。布同士の衝突は対象外。時間窓の境界での連続性と見た目は保証しない。"
+      ],
+      "promotion_criteria": [
+        "異なる衣装と動作で高密度の実表面距離と計算時間を記録し、変形品質を確認する。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.preflight"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "合成した骨格、メッシュ、軌道と既存の合成デモで静的検査を確認した。",
+      "next_review": "投影規則の変更時か、別のリグを使った検証時。",
+      "reason": "合成データでの境界値と再現性を確認した段階。",
+      "scope": "固定カメラ、骨行列、有限の衝突形状、キメの虹彩、靴底と直接描画の推奨。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 描画前の骨格と揺れの検査（`daedalus preflight`）",
+          "summary": "合成軌道で貫入、遮蔽、浮き、停止、投影速度と深度逆転を作り、同一入力の報告をバイト比較した。"
+        }
+      ],
+      "limitations": [
+        "衝突形状と投影の推奨は近似。全メッシュの接触や中割り画像の品質は保証しない。"
+      ],
+      "promotion_criteria": [
+        "複数のリグと画角で見逃しと誤警告を記録し、直接描画した参照との比較で閾値を検証する。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.inbetween"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-30",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成人形の歩行と一回転、実際のキャラクターの踊りを陰の付いた原画から描いた記録で確かめた。",
+      "scope": "固定した正投影での関節・鎖の自動投影、部品ごとの変形と原画への着地。全コマの姿勢を使うときの、写っていない面の検算と原画のコマの選択、陰の付いた原画からの光の逆算と色の自己検算。透視投影の骨格軌道と描画前のキー選択。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "### 透視投影の原画計画を描画前に決める",
+          "summary": "カットと回転、投影曲線、速度の検査で原画時刻を決める。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_projected_keys.py",
+          "section": "def test_projected_plan_has_no_art_and_uses_all_pose_samples",
+          "summary": "合成配列だけで投影座標と繰り返し時の全ファイル一致を確かめる。"
+        },
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 原画から歩行を中割りする",
+          "summary": "固定した正投影での関節・鎖の自動投影、部品ごとの変形と原画への着地。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 原画を頼むコマをエンジンが決めたときの枚数と画素差",
+          "summary": "模様を塗った合成人形の歩行・一回転・二回転と、描き込んだ見本の一回転での枚数と画素差。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 陰の付いた原画から光を外して中割りしたとき",
+          "summary": "実際のキャラクターの踊りを、同じ 3D から描いた原画で中割りし、全コマの描画と色むらを比べた。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_inbetween_light.py",
+          "section": "def test_the_light_is_found_taken_off_and_put_back",
+          "summary": "光を当てた合成人形の一回転で、光の向き、間のコマの色、自己検算を確かめる。"
+        }
+      ],
+      "limitations": [
+        "透視投影の 0.3 は骨格と補助点から計画を作る。隠面の色や仕上がりは判定しない。",
+        "原画の姿勢だけを使う 0.1 は、キメの間で隠れていた動作や速い回転を復元できない。",
+        "全コマの姿勢を使う 0.2 は、形が take と画素単位で合う絵で確かめた。人が描いた絵と画像生成の絵では確かめていない。光は 1 つの向きとして扱う。"
+      ],
+      "promotion_criteria": [
+        "複数の実制作で遮蔽と動きの採否を記録する。描いた絵を渡した制作を 1 本含める。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.drawings"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成原画と短い顔のカットで線と再生成を確認した。",
+      "scope": "登録した原画の間の顔・髪・房飾りと手の動き、まばたきと独立した文字レイヤー。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 少数の顔の原画から中割りを作る",
+          "summary": "登録した原画の間の顔・髪・房飾りと手の動き、まばたきと独立した文字レイヤー。"
+        }
+      ],
+      "limitations": [
+        "目印と輪郭の指定が必要。画面の外から入る髪や隠れていた部分の塗りには推定が含まれる。"
+      ],
+      "promotion_criteria": [
+        "画面端、横顔、指の交差と字幕の消し跡を異なる原画で検収する。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.perform"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "一組の実素材と合成した設定画で再生成を確認した。",
+      "scope": "正面の腕の分離、横顔、8方向の回転と拍に合わせた演技の合成。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 多方向の設定画で演技する",
+          "summary": "正面の腕の分離、横顔、8方向の回転と拍に合わせた演技の合成。"
+        }
+      ],
+      "limitations": [
+        "正面の登録点と袖の輪郭は素材ごとに必要。視点の切り替えで隠れた指や髪形は推定になる。"
+      ],
+      "promotion_criteria": [
+        "別衣装の制作で接地と腕の重なりを検収する。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.score"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-30",
+      "review_basis": "合成入力、実物由来の駆動と観測、回帰テストで係数と再生結果を照合した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成した既知の5成分を取り出せた。実物由来の4区間では毛先の欠測誤差が線形補間より大きかった。",
+      "scope": "有限辞書からの編集候補の推定と、1軸8節の自由運動の再生。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 揺れの観測から編集用の譜面を作る",
+          "summary": "推定と再生、編集点の保存、保留した観測との比較と利用範囲。"
+        }
+      ],
+      "limitations": [
+        "未知の動きや接触を予測できない。自由運動は編集点を通るとは限らない。"
+      ],
+      "promotion_criteria": [
+        "別の演技で保留点の誤差と編集点の再現を確認し、実際の骨格と衣装に対して衝突と骨の長さを検査する。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.recast"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成衣装の回帰試験と短い再演で差し替え後の検査を行った。",
+      "scope": "数値化した鎖、衣装の三角形と指定した人体カプセルの検査、描画専用の誇張と接写。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 別衣装の動作と接写を再生成する",
+          "summary": "数値化した鎖、衣装の三角形と指定した人体カプセルの検査、描画専用の誇張と接写。"
+        }
+      ],
+      "limitations": [
+        "判定は宣言した衣装とカプセルの組み合わせ、各出力コマに限る。"
+      ],
+      "promotion_criteria": [
+        "形状と素材の異なる衣装で突き抜けと光学的な隠れを検収する。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.demo"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-25",
+      "review_basis": "合成人形を作るデモの、契約と再生成のテストを確かめた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成人形を作るデモで、実制作の確認を示すものではない。",
+      "scope": "合成素材による人形・塗膜・リグ・ビューアーの一式の生成。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## まず合成人形を動かす",
+          "summary": "合成人形の生成と、単一 HTML で確かめる手順。"
+        }
+      ],
+      "limitations": [
+        "合成デモの成功は、実キャラクターの制作の品質や採否を示さない。"
+      ],
+      "promotion_criteria": [
+        "デモは合成のままにする。ほかの操作の確認とは分けて扱う。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.crops",
+        "daedalus.head"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-27",
+      "review_basis": "現行のコードとテスト、非公開の実キャラクター 3 体のレイヤー分解図での実行と目視。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "答えの分かっている架空の頭 1 つと、その髪型を描き変えた 7 種、実キャラクター 3 体の一作目まで。一作目から完成まで仕上げた制作は、まだ無い。",
+      "scope": "レイヤーに分けた正面・左の横顔・目の絵からの、頭の設計書の書き出しと、設定画の切り出し・レイヤー分解の依頼文。組んだ頭に付く、まばたきと、髪・飾りの揺れを含む。首から下は含まない。",
+      "evidence": [
+        {
+          "path": "docs/daedalus-drawn.md",
+          "section": "## 確かめたことと、まだ無い物",
+          "summary": "架空の頭での答え合わせ、髪型を変えた 7 種の試し、実キャラクター 3 体での束の数・重なり・残った粗。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_drawn.py",
+          "section": "def test_the_face_is_found_where_it_was_drawn",
+          "summary": "描いた目・口・横顔の位置と色を、読んだ表と照らす。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_drawn.py",
+          "section": "def test_the_head_is_built_from_the_tables_and_lies_on_the_drawing",
+          "summary": "読んだ表から組んだ頭が、検査を通り、描いた絵に重なる。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_drawn.py",
+          "section": "def test_the_open_eyes_close",
+          "summary": "描いた瞳が、閉じた目では正面からも横からも見えない。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_drawn.py",
+          "section": "def test_the_hair_of_a_head_swings_and_its_face_does_not",
+          "summary": "髪だけが鎖で動き、顔と首は頭の骨に付いたまま。"
+        }
+      ],
+      "limitations": [
+        "絵に描かれていない所（真上、後ろの絵が無いときの後頭部、耳の裏）は、まわりの束から補う。斜めの見え方は、斜めの設定画を渡したときの頬の線のほかは、絵の側から照合できない。",
+        "二つ結びやお団子のように、頭から離れて下がる髪は表せない。後ろ髪と 1 つのかさにまとめる。",
+        "髪・角・飾り・鼻と口の色と形は、渡した絵から直に読む。使ってよい絵だけを渡す。",
+        "レイヤーに分ける画像生成は含まない。分けた絵の描き足しや消し忘れは、人が見て直す。",
+        "まばたきと揺れは絵に描かれていないので、決めた式で作る。首を大きく動かすと、毛先が肌に少し入ることがある。髪が避けるのは頭と首だけで、首に巻いた物と肩は避けない。"
+      ],
+      "promotion_criteria": [
+        "一作目を直して仕上げた実キャラクターの制作 1 本を、読んだ表から描画の照合まで通して記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "daedalus.look"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "現行のコードとテスト、合成の見本での照合と計時。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の見本だけで、台帳を使った絵と一度に描いた絵の一致を確かめた。実キャラクターの制作ではまだ使っていない。",
+      "scope": "影・肌・ひだの明暗と輪郭線の付いた絵を、姿勢と向きごとに描き、画素ごとの部品の番号と、設定画からはみ出した所・空いた所の部品名を出す。--ledger を付けると（build も同じ）、変わったブロックだけを作り直す。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 変わった部位だけ作り直す",
+          "summary": "命令、できるファイル、見本の人形で測った一致と秒数。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_sheets.py",
+          "section": "def test_laid_together_it_is_the_figure_drawn_at_once",
+          "summary": "ブロックごとに描いて重ねた絵・部品の番号・影が、立ち姿でも動かした姿勢でも、一度に描いた物と同じになる。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_blocks.py",
+          "section": "def test_every_file_of_a_build_is_the_same_bit_for_bit",
+          "summary": "台帳を使って 1 か所だけ変えた組み立てが、台帳なしの組み立てと全部のファイルで同じになる。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_proxy.py",
+          "section": "def test_details_that_come_later_move_as_the_rough_shell_did",
+          "summary": "粗い殻の中に置いた細部が、どの姿勢でも殻の中にとどまる。"
+        }
+      ],
+      "limitations": [
+        "形と重なりを確かめる絵で、つや・光のにじみ・髪の下から透ける眉・表情は入らない。仕上がりは viewer.html で見る。",
+        "組立コードをブロックに分けていない設計書では、部品は毎回作り直す。",
+        "組立コードが自分でパスを書いて開くファイルの変化には気づかない。設計書の files に登録した物だけを見る。",
+        "はみ出しと隙間は、場所と部品名だけを言い、良い悪いは言わない（accepted は常に false）。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの制作 1 本を、ブロックに分けた組立コードと台帳で最後まで通し、台帳なしの組み立てとの一致と、かかった時間を記録する。"
+      ]
+    }
+  ]
+}

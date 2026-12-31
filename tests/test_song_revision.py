@@ -85,7 +85,7 @@ def test_explicit_replacement_bypasses_reuse(tmp_path, capsys, demo):
 
 
 def test_incomplete_still_cache_is_optional(demo, tmp_path):
-    from mv_pipeline.song_revision import still_hashes
+    from mv_pipeline.song.revision import still_hashes
 
     assert still_hashes(tmp_path, 3) is None
     assert still_hashes(demo, 4) is None
@@ -155,7 +155,7 @@ def test_source_and_destination_are_distinct(tmp_path, capsys, demo):
 
 
 def test_motion_and_measurement_are_both_part_of_the_lyric_cache(tmp_path, demo):
-    from mv_pipeline.song_revision import FrameCache
+    from mv_pipeline.song.revision import FrameCache
 
     result = read_json(demo / "result.json")
     props = read_json(demo / "props.json")

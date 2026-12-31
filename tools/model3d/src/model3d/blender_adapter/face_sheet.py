@@ -241,7 +241,7 @@ def main(argv=None):
     try:
         names = image_names([label for label, _ in settings["combos"]], [view["name"] for view in settings["views"]])
     except ValueError as error:
-        raise SystemExit(str(error))
+        raise SystemExit(str(error)) from error
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     os.makedirs(a.out_dir, exist_ok=True)
     head = bpy.data.objects.get(settings["object"])

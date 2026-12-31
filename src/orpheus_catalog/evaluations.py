@@ -10,7 +10,7 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
-from .resources import parse_record
+from .resources import merge_record_shards, parse_record
 from .schemas import load_schema
 
 EVALUATIONS_SCHEMA = "orpheus-evaluations/0.2"
@@ -28,11 +28,37 @@ class EvaluationError(ValueError):
         self.errors = errors
 
 
+def _extract_shard_evaluations(shard: Any, name: str) -> list[Any]:
+    if not isinstance(shard, dict):
+        raise ValueError(f"{name}: JSON object が必要です")
+    if "evaluations" in shard:
+        allowed = {"evaluations", "schema_version"}
+        if not set(shard) <= allowed:
+            raise ValueError(f"{name}: 未知のトップレベル欄があります: {sorted(set(shard) - allowed)}")
+        if "schema_version" in shard and shard["schema_version"] != EVALUATIONS_SCHEMA:
+            raise ValueError(f"{name}: schema_version が不正です: {shard['schema_version']}")
+        rows = shard["evaluations"]
+        if not isinstance(rows, list):
+            raise ValueError(f"{name}: evaluations は配列が必要です")
+        return rows
+    if "id" in shard:
+        return [shard]
+    raise ValueError(f"{name}: 'evaluations' 配列または単一の評価レコードが必要です")
+
+
 def load_evaluations() -> dict[str, Any]:
-    """配布物に同梱した効果の記録を読む。素材・外部サービスにはアクセスしない。"""
-    resource = files("orpheus_catalog").joinpath("evaluations.json")
+    """配布物に同梱した効果の記録（ルートおよび evaluations_d/*.json シャード）を読む。素材・外部サービスにはアクセスしない。"""
+    package = files("orpheus_catalog")
+    resource = package.joinpath("evaluations.json")
     try:
-        return parse_record(resource.read_text(encoding="utf-8"))
+        document = parse_record(resource.read_text(encoding="utf-8"))
+        if isinstance(document, dict) and isinstance(document.get("evaluations"), list):
+            document["evaluations"] = merge_record_shards(
+                package, "evaluations_d", "evaluations", document["evaluations"], _extract_shard_evaluations,
+            )
+            if "count" in document:
+                document["count"] = len(document["evaluations"])
+        return document
     except (OSError, ValueError) as error:
         raise EvaluationError([{"code": "UNREADABLE_EVALUATIONS", "reason": str(error)}]) from error
 

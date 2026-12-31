@@ -28,7 +28,7 @@ def regular_polygon(sides, radius):
 
 def sash_mesh():
     vertices, uv = [], []
-    for panel, sign in (("left", 1.0), ("right", -1.0)):
+    for _panel, sign in (("left", 1.0), ("right", -1.0)):
         for row in range(SASH_ROWS):
             z = SASH_Z0 + SASH_DZ * row
             y = SASH_Y_IN if row in INSIDE_ROWS else SASH_Y_NEAR if row in NEAR_ROWS else SASH_Y_OUT

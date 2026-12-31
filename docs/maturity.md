@@ -54,7 +54,7 @@ uv run orpheus validate
 ```
 
 カタログの `maturity_assessment` には、確認日、見直しの根拠、対象範囲、資料の場所、限界、次の昇格条件、次に見直す契機を載せる。
-正典は [`maturity_assessments.json`](../src/orpheus_catalog/maturity_assessments.json)。コマンド・3D 操作・workflow の **完全な ID** で照合する。
+査定は `src/orpheus_catalog/maturity_d/` の各 JSON と、[共通の見直し情報](../src/orpheus_catalog/maturity_assessments.json) に含まれる記録を合わせて読む。追加は該当分野の `assessments` 配列に追記するか、`ids` を持つ査定 1 件を新しい JSON ファイルに保存する。コマンド・3D 操作・workflow の **完全な ID** で照合する。
 同じグループの別の操作や、新しく追加した操作には昇格を引き継がせない。導入されていない optional component は、
 `availability` にその理由を残し、過去の確認状況とは分ける。
 
@@ -123,7 +123,7 @@ uv run orpheus readiness --check compatibility     # 指定した条件で止ま
 
 ## 操作ごとの見直し
 
-以下は `maturity_assessments.json` と同じ評価単位で記載する。作品名・素材・個人のパス・非公開の照合台本は含めない。
+以下は分野別の査定と同じ評価単位で記載する。作品名・素材・個人のパス・非公開の照合台本は含めない。
 
 <!-- assessment-table:start -->
 | 操作・工程 | 状態 | 確認した範囲・根拠 | 限界と次の条件 |

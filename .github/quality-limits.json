@@ -2,14 +2,14 @@
   "ty": {
     "tests": 560,
     "tools/model3d/src": 94,
-    "tools/model3d/tests": 130,
+    "tools/model3d/tests": 118,
     "tools/terpsichore": 0
   },
   "B023": {},
   "B905": {
     "src": 173,
     "tests": 92,
-    "tools/model3d": 155
+    "tools/model3d": 147
   },
   "complexity": {}
 }

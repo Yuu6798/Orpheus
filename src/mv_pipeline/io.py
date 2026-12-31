@@ -1,14 +1,12 @@
 """Atomic files, hashes, and strictly project-relative paths."""
-import hashlib
 import json
 import math
 import os
 import re
-import tempfile
-import time
 from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
+from orpheus_catalog.foundation import atomic_replace, atomic_write_json, sha256_digest
 from orpheus_catalog.resources import ROOT as REPO
 
 from . import process
@@ -64,8 +62,7 @@ def schema_error(message, errors, *, path=None):
 
 
 def sha256(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+    return sha256_digest(path)
 
 
 def read_json(path, *, finite_floats=False):
@@ -161,30 +158,11 @@ def spec_error(label: str, detail: str, errors, *, path=None, message=None) -> R
 
 def replace_file(source, target):
     """os.replace。Windows では、相手が読んでいる一瞬（mv status・ウイルス検査など）だけ断られるので、短く待ってやり直す。"""
-    attempts = 20 if os.name == "nt" else 1
-    for attempt in range(attempts):
-        try:
-            return os.replace(source, target)
-        except PermissionError:
-            if attempt == attempts - 1:
-                raise
-            time.sleep(0.05)
+    atomic_replace(source, target)
 
 
 def atomic_json(path, data):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(data, stream, ensure_ascii=False, indent=2, allow_nan=False)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        replace_file(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    atomic_write_json(path, data)
 
 
 IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}   # 見るための画像（mv sheet・mv fx guides）の拡張子 → Pillow の形式
@@ -217,7 +195,7 @@ def atomic_image(path, image, option="--out"):
             Image.fromarray(image).save(stream, format=kind, **({"quality": JPEG_QUALITY} if kind == "JPEG" else {}))
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     finally:
         if tmp.exists():
             tmp.unlink()

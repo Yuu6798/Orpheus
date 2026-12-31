@@ -136,7 +136,7 @@ def test_a_tight_search_box_measures_the_same_line_as_the_wide_window():
     """close_halo なら、閉じる処理は探す範囲の外の縁も使うので、印のすぐ外まで狭めた範囲でも、広い範囲と同じ形に測る（浅い弧の線が、
     狭い範囲の縁で塗りつぶした箱にならない）。既定は台本と同じ（探す範囲の中だけで閉じる）。"""
     image = np.full((40, 60, 3), SKIN, dtype=np.uint8)
-    for i, x in enumerate(range(20, 41)):                                # 幅 21 の浅い U の線（両端 y=10、真ん中 y=12）
+    for x in range(20, 41):                                              # 幅 21 の浅い U の線（両端 y=10、真ん中 y=12）
         y = 10 + round(2 * (1 - ((x - 30) / 10) ** 2))
         image[y, x] = (200, 60, 70)
     wide = color_marks.measure_mark(image, RULE, [0, 0, 60, 40], halo=True)

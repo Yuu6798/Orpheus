@@ -288,10 +288,10 @@ def sealed_frames(inputs, filename, plan, camera):
     return [t - 1 for t in keys]
 
 
-def projected(take, filename, plan, target):
+def projected(take, filename, plan, target, *, default_poses=None):
     inputs = Inputs(take)
     root = Path(filename).resolve(strict=True).parent
-    poses = _file(root, plan["poses"]) if "poses" in plan else None
+    poses = _file(root, plan["poses"]) if "poses" in plan else default_poses
     if poses and poses.suffix.lower() != ".npz":
         raise ValueError("use poses.npz for a projected key plan")
     track = inputs.track(poses, None)

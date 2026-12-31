@@ -10,7 +10,7 @@ uv run orpheus evaluations --brief --kind paired_agent_run --target workflow.lyr
 
 - `paired_agent_run` は課題を別の参加者に依頼した比較。`static_proxy` は出力量などの代替指標、`records_review` は制作ログや不具合の検証記録。件数の増加だけでは制作が速くなったとは言えない。
 - `--brief` は種類ごとに最新 3 件を表示する。対象を広げるなら `--per-kind 10`、1 件の条件・内訳・限界は `uv run orpheus evaluations --id EVAL_ID` で読める。今回の下書き比較では各組の個別記録を非公開とし、平均や中央値、減少した組数を掲載した。
-- 全件は `uv run orpheus evaluations`。正典は [`src/orpheus_catalog/evaluations.json`](../src/orpheus_catalog/evaluations.json)。[出力形式と絞り込み](capabilities.md#効果の記録orpheus-evaluations)も参照。
+- 全件は `uv run orpheus evaluations`。記録は `src/orpheus_catalog/evaluations_d/` の JSON に分野ごとに保存する。従来の [`evaluations.json`](../src/orpheus_catalog/evaluations.json) にある記録も合わせて読む。[出力形式と絞り込み](capabilities.md#効果の記録orpheus-evaluations)も参照。
 
 PR の本文だけに書いた結果は、資料を読んで動くエージェントには見えない（2026-11-28 の比較は、2026-12-01 まで PR の本文にしか無く、ロードマップには「未測定」と残っていた）。
 2026-12-01 の比較では、資料の節だけを読む入口は、当時の分割前の資料（`docs/model3d.md`）を引く調べものでトークンを約 2 割減らし、中くらいの資料の調べものでは小さな差だった。
@@ -713,7 +713,7 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
    ```
 
 集計は問いごとに、`with`・`without`・同じ・分からない、の数を出す。どちらが良いかの結論は出さない。
-ファイル名は伏せるが、絵柄・字の癖・尺・音量の違いは残る。作った本人は見る人に入れない。記録するときは `evaluations.json` に、人数と組の数、見た人が作り手を知っていたかを書く。
+ファイル名は伏せるが、絵柄・字の癖・尺・音量の違いは残る。作った本人は見る人に入れない。記録するときは、人数と組の数、見た人が作り手を知っていたかを書く。
 
 ## 測る前に決めたこと（2026-12-01。検品の見落とし率）
 
@@ -993,7 +993,8 @@ Mondo v1.12.6 はローカル MCP のプレビューまで、Orpheus は計画�
 
 ## 記録のしかた
 
-- `evaluations.json` に 1 件足し、上の表に 1 行足す。表の「結果の要点」は `headline` と同じ文にする（テストが照らし合わせる）。
+- `src/orpheus_catalog/evaluations_d/` の該当分野の `evaluations` 配列に 1 件足すか、評価レコード 1 件を新しい JSON ファイルに保存する。上の表にも 1 行足す。表の「結果の要点」は `headline` と同じ文にする（テストが照らし合わせる）。
+- 同日登録の抜粋順を保つため、分割前の記録は `record_order.json` の順に復元する。新しい記録はファイル名順、同じファイルでは配列順で後に続く。追加時に順序のファイルを編集する必要はない。
 - `targets` には、カタログの ID（`mv.`・`model3d.`・`workflow.` で始まる）か、この CLI のコマンド（`orpheus.docs` など）を書く。`uv run orpheus show ID` と `uv run orpheus evaluations --target ID` に出る。
 - `kind` は、エージェントを走らせて比べたものが `paired_agent_run`、走らせずに数えた代理の指標が `static_proxy`、過去の制作記録から数えた実測が `records_review`。
 - 結果の行は、比べた値（`with`・`without`、任意で `ratio`・`pairs`）か、数えた値（`value`、任意で分母 `n`・95% 区間 `ci95`・偶然の基準 `chance`）。`value` は `n` を超えられない（`validate` が拾う）。

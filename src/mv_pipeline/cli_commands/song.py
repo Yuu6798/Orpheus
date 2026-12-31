@@ -67,7 +67,7 @@ def render_song(args, progress):
 
 
 def song_command(args):
-    from ..song_performance import summary
+    from ..song.performance import summary
 
     result = render_song(args, (lambda _: None) if args.quiet else _progress)
     if args.json:

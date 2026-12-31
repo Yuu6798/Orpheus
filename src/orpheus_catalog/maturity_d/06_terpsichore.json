@@ -1,0 +1,129 @@
+{
+  "assessments": [
+    {
+      "ids": [
+        "terpsichore.demo",
+        "terpsichore.run",
+        "terpsichore.observe",
+        "terpsichore.sam3d",
+        "terpsichore.match",
+        "terpsichore.verify",
+        "terpsichore.handoff",
+        "terpsichore.replay",
+        "terpsichore.freeze",
+        "terpsichore.blender",
+        "terpsichore.recipe"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の振付と、手元の 1 制作の再計算で確かめた。ほかの映像や体格での精度は確かめていない。",
+      "scope": "振付の生成、動画からの骨格の復元と移植、照合、固定、Blender への焼き込み、試写の工程表。",
+      "evidence": [
+        {
+          "path": "docs/terpsichore.md",
+          "section": "## 確かめたこと",
+          "summary": "再計算の一致、合成例の範囲、未確認の点。"
+        }
+      ],
+      "limitations": [
+        "単眼からの奥行きは推定。検査に通っても採用を意味しない。別の Python 環境が要る。"
+      ],
+      "promotion_criteria": [
+        "別の撮影条件と体格の素材で、接地・投影・書き戻しを確かめ直す。"
+      ]
+    },
+    {
+      "ids": [
+        "terpsichore.dance.demo",
+        "terpsichore.dance.new",
+        "terpsichore.dance.draft",
+        "terpsichore.dance.words",
+        "workflow.terpsichore_dance"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "実制作の 1 曲を作った計算を汎用の形に移し、移す前と後の数値を途中の段階まで照合した。その後の実制作で、足技の踊りの作り直しと、前の版から続けた計算を、全編の計算と比べた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "実制作の 1 曲（1,558 コマ）と別の短い踊りで、移す前の計算とビット単位で一致した。同じキャラを作り直した別のモデルで、足技の踊り 3 本と、それをつないで直した 3,030 コマを作った。作ったのは 1 人で、別のキャラと別の PC では未確認。",
+      "scope": "譜面の検査、足の道と体重の移動、体幹と頭、重さのある腕、足の支えの計算、移植先の体での支えの確認、下書きと申告表、前の版から変わった所の前後だけの解き直し。",
+      "evidence": [
+        {
+          "path": "docs/terpsichore-dance.md",
+          "section": "## 確かめたこと",
+          "summary": "元の計算との一致、別の踊り・テンポ・体格での支え、未確認の点。"
+        },
+        {
+          "path": "tools/terpsichore/tests/test_choreography.py",
+          "section": "def test_the_soles_of_the_character_carry_every_frame",
+          "summary": "別の体格の合成の骨格で、全コマの支えを計算と別の方法で確かめる。"
+        },
+        {
+          "path": "tools/terpsichore/tests/test_next_version.py",
+          "section": "def test_the_next_version_from_the_command_line",
+          "summary": "前の版から続けたとき、解いた範囲の外がビット単位で同じことと、プロセスの数・固定・再計算で数値が変わらないことを、短い踊りで確かめる。"
+        }
+      ],
+      "limitations": [
+        "振付は考えない。踊りの良し悪し・目線・表情・布と髪は扱わない。検査に通っても採用を意味しない。ジャンプは書けない。",
+        "前の版から続けた結果は、前の版にも左右される。実制作で確かめたのは踊り 1 本・1 体・1 台の PC で、何十回も続けた場合は調べていない。"
+      ],
+      "promotion_criteria": [
+        "別のキャラと別の曲の制作 1 本で、申告から描画の照合まで通して記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "terpsichore.rig.probe",
+        "terpsichore.rig.apply",
+        "terpsichore.rig.surfaces"
+      ],
+      "maturity": "experimental",
+      "reason": "合成の人型の骨格でだけ確かめた。実際のキャラクターでは未確認。",
+      "scope": "既存の人型の骨格の対応表、複製への動きの書き戻しと全コマの読み戻し、衣装の検査に渡す面の取り出し。",
+      "evidence": [
+        {
+          "path": "docs/terpsichore.md",
+          "section": "## 確かめたこと",
+          "summary": "VRM 1.0 の合成の骨格と、縮尺・向きの違う骨格で、書き戻しと読み戻しの差を測った。"
+        },
+        {
+          "path": "tools/terpsichore/tests/test_rig.py",
+          "section": "def test_scaled_and_turned_armature_round_trips_through_blender",
+          "summary": "縮尺と向きの違う合成の骨格を Blender で往復させる。"
+        }
+      ],
+      "limitations": [
+        "骨の位置が合っても、皮膚や衣装がきれいに曲がるとは限らない。揺れもの・表情・視線・補助の骨は動かさない。"
+      ],
+      "promotion_criteria": [
+        "実際のキャラクターの制作 1 本で、対応表から描画と衣装の検査まで通して記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "terpsichore.recast"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "実装と回帰テスト、コマごとの照合と再生成の記録を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成した体格と短い実映像の確認済み台帳で足の高さを検査した。",
+      "scope": "キメの体格変換、接地、関節長と衣装の慣性を加味した予備動作。",
+      "evidence": [
+        {
+          "path": "docs/terpsichore.md",
+          "section": "## 演出台帳を新しい体格に合わせる",
+          "summary": "キメの体格変換、接地、関節長と衣装の慣性を加味した予備動作。"
+        }
+      ],
+      "limitations": [
+        "画面外の関節は推定。タメの量は力学的な近似である。"
+      ],
+      "promotion_criteria": [
+        "異なる体格と歩幅の演技で接地とキメを人が検収する。"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {clockText, describe, filled, inTurn, takeKey} from "../../src/mv_pipeline/workbench.mjs";
+import {clockText, describe, filled, inTurn, takeKey} from "../../src/mv_pipeline/ui/workbench.mjs";
 
 function store(kept = null) {
   const cells = new Map(kept ? [["orpheus-key", kept]] : []);

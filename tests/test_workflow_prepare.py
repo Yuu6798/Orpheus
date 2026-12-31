@@ -10,7 +10,7 @@ from test_workflow_fx import build
 
 from mv_pipeline import cli, workflow
 from mv_pipeline.io import atomic_json, read_json, sha256
-from mv_pipeline.workflow_prepare import prepare
+from mv_pipeline.workflow.prepare import prepare
 
 
 def test_empty_request_lists_inputs_and_their_flags_without_starting_render(tmp_path, capsys):
@@ -338,7 +338,7 @@ def test_nested_gate_references_and_auto_faces_are_preserved(production, tmp_pat
 
 def test_known_source_failure_keeps_precise_path_and_status_in_prepare(tmp_path):
     from mv_pipeline.io import input_error
-    from mv_pipeline.workflow_prepare import Preparation
+    from mv_pipeline.workflow.prepare import Preparation
     state = Preparation({}, tmp_path / "prepared")
     missing = tmp_path / "original audio.wav"
     def operation():

@@ -1,0 +1,304 @@
+{
+  "assessments": [
+    {
+      "ids": [
+        "mv.story"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
+      "scope": "mv.story 以下の操作を探す入口。",
+      "evidence": [
+        {
+          "path": "src/orpheus_catalog/_capability_catalog_impl.py",
+          "section": "def _mv_capabilities()",
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
+        }
+      ],
+      "limitations": [
+        "現在または将来追加される未確認 leaf へ検証済み状態を継承しない。"
+      ],
+      "promotion_criteria": [
+        "グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.propose",
+        "mv.story.review",
+        "mv.story.diff",
+        "mv.story.history",
+        "mv.story.restore",
+        "mv.story.export",
+        "mv.story.record"
+      ],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "原典3版の素材照合、提案の棄却、2回の復元で使用記録7件の保持を確認した。",
+      "scope": "提案、差分、採否、履歴、復元、原画の書き出しとショットの使用記録。",
+      "evidence": [
+        {
+          "path": "docs/production-checks.md",
+          "section": "原典の改訂と再使用",
+          "summary": "原典3版の素材照合、提案の棄却、2回の復元で使用記録7件の保持を確認した。"
+        }
+      ],
+      "limitations": [
+        "登録された原典と素材のみ。台帳の複製は外部バックアップや電子署名ではない。",
+        "動画の計測（--measure-clips）、形式2の台帳（--ledger-format 2）と分岐（--branch）は合成素材でだけ確認した。"
+      ],
+      "promotion_criteria": [
+        "台帳の版と保管形式の互換性、旧記録の移行と障害時の復元手順を固定する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.analyze",
+        "mv.story.plan",
+        "mv.story.compare",
+        "mv.story.replan",
+        "mv.story.refine",
+        "mv.story.revise",
+        "mv.story.check"
+      ],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲の初回57カットで4方式の配役と許可表を照合。時代違い、許可外の動き、参照不足を拒否した。",
+      "scope": "固定格子を使う曲の区間解析、案の比較、部分修正、配役と演出の静的検査。",
+      "evidence": [
+        {
+          "path": "docs/production-checks.md",
+          "section": "演出と配役",
+          "summary": "3曲の初回57カットで4方式の配役と許可表を照合。時代違い、許可外の動き、参照不足を拒否した。"
+        }
+      ],
+      "limitations": [
+        "全4強度帯のうち、低強度は別編集の冒頭24コマのみ。楽節推定、演技の適否や人物の外見は保証しない。",
+        "動画のカット、stage・effects・look・auto_moves、確認ページの取り消し・自動保存・再生は合成素材でだけ確認した。"
+      ],
+      "promotion_criteria": [
+        "区間・境界の丸めと再計画で維持する項目を固定する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.migrate",
+        "mv.story.verify"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成素材の自動テストと1台のWindows PCでの計測。実制作では未使用。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成の履歴2,000件で移行の前後の設定・使用記録が一致し、書き換えた履歴を検出した。",
+      "scope": "形式1から形式2への書き直しと、履歴・設定・控え点・保管素材の全件照合。",
+      "evidence": [
+        {
+          "path": "docs/story.md",
+          "section": "差分で保存する台帳と検証（`mv story migrate`、`mv story verify`）",
+          "summary": "合成の履歴での起動・保存量・移行・検証の時間。"
+        }
+      ],
+      "limitations": [
+        "実素材の長い台帳、停電などの障害、複数の端末からの同時の書き込みは確かめていない。"
+      ],
+      "promotion_criteria": [
+        "実制作の台帳を移行し、既存の絵コンテと使用記録の再利用を確認する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.branch",
+        "mv.story.merge"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成素材の自動テストと1台のWindows PCでの計測。実制作では未使用。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成の設定で、重ならない変更の合流、衝突の一覧と人の選択、古い提案の合わせ直しを確認した。",
+      "scope": "採用版からの分岐と、欄ごとの3方向の合流。",
+      "evidence": [
+        {
+          "path": "docs/story.md",
+          "section": "分岐と合流（`mv story branch`、`mv story merge`）",
+          "summary": "合流の単位と、衝突を人が選ぶ手順。"
+        }
+      ],
+      "limitations": [
+        "合流した設定の内容の良し悪しは判断しない。分岐は形式2の台帳だけ。"
+      ],
+      "promotion_criteria": [
+        "実制作の別案を合流し、衝突の単位が使いやすいかを確かめる。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.harmony"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成素材の自動テストと1台のWindows PCでの計測。実制作では未使用。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成音の和音・転調と、固定した表による区間名の規則を確認した。",
+      "scope": "7度・転回形・転調・区間名の候補を、解析記録とは別のファイルに出す。",
+      "evidence": [
+        {
+          "path": "docs/story.md",
+          "section": "和音・転調・区間名の候補（`mv story harmony`）",
+          "summary": "合成音での一致数と、人の指定を優先する規則。"
+        }
+      ],
+      "limitations": [
+        "実曲の精度は未測定。sus・テンション・歪んだ音・打楽器の多い区間、名前の付け方が違う曲には合わない。"
+      ],
+      "promotion_criteria": [
+        "人が付けた和音と区間の記録がある実曲で一致を測る。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.kanji",
+        "mv.story.apply-kanji"
+      ],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "各曲1件の表記を選んで反映し、入力が変わった3件の再適用を拒否した。",
+      "scope": "照合用原文と辞書を指定した日本語表記の候補と選択適用。",
+      "evidence": [
+        {
+          "path": "docs/production-checks.md",
+          "section": "原典の改訂と再使用",
+          "summary": "各曲1件の表記を選んで反映し、入力が変わった3件の再適用を拒否した。"
+        }
+      ],
+      "limitations": [
+        "用意した表記違いの確認。正しい読みや表記の自動判定は含まない。",
+        "自分の辞書（--user-dictionary）、長いよみ（--max-span）、確認ページの取り消し・自動保存・再生は合成の歌詞でだけ確認した。"
+      ],
+      "promotion_criteria": [
+        "異なる辞書と未登録語で候補表示の限界を確認し、適用前後の互換性を固定する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.draft"
+      ],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "復元後の台帳から3曲の素材を再生成し、試写側でカットと原画の指紋を照合した。",
+      "scope": "音源と原画の照合、歌詞・カット表の受け渡しと再読込。",
+      "evidence": [
+        {
+          "path": "docs/production-checks.md",
+          "section": "原典の改訂と再使用",
+          "summary": "復元後の台帳から3曲の素材を再生成し、試写側でカットと原画の指紋を照合した。"
+        },
+        {
+          "path": "docs/story.md",
+          "section": "確かめたこと",
+          "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"
+        }
+      ],
+      "limitations": [
+        "確認した画像とフォントに限る。演出の候補を自動で適用しない。",
+        "動画のカットの受け渡しは合成動画でだけ確認した。"
+      ],
+      "promotion_criteria": [
+        "カット表と素材の参照規則を固定し、旧版からの再読込を維持する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.evidence"
+      ],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3本で計画と尺を、1本の80コマで隣接差79組を別計算と照合した。",
+      "scope": "計画と描画の対応、全尺復号、指定した静止区間のRGB隣接差。",
+      "evidence": [
+        {
+          "path": "docs/production-checks.md",
+          "section": "絵コンテと拍の変換",
+          "summary": "3本で計画と尺を、1本の80コマで隣接差79組を別計算と照合した。"
+        },
+        {
+          "path": "docs/story.md",
+          "section": "確かめたこと",
+          "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"
+        }
+      ],
+      "limitations": [
+        "静止の意図や画面上の人物は測れない。BT.709の試写を使用。"
+      ],
+      "promotion_criteria": [
+        "復号条件と許容差を別環境で照合して固定する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.prepare"
+      ],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲で仮割りの再読込に成功し、保護枠と要確認行を試写と照合した。",
+      "scope": "既存解析と台帳からの仮割り、保護枠付きの字幕候補、下書き素材と確認用の一覧。",
+      "evidence": [
+        {
+          "path": "docs/production-checks.md",
+          "section": "字幕配置と試写",
+          "summary": "3曲で仮割りの再読込に成功し、保護枠と要確認行を試写と照合した。"
+        }
+      ],
+      "limitations": [
+        "明示した保護枠が対象。読みやすさや連続画面での配置は目で見直す。"
+      ],
+      "promotion_criteria": [
+        "確認用ファイルと既存解析の対応、手動指定の優先順を固定する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.story.compile"
+      ],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲56カットと957件の所属・時刻が一致し、2体への移植を再計算した。",
+      "scope": "絵コンテからFX・素材・同期表への変換、保護枠による字幕候補、一定テンポの振付と既存モデルへの移植。",
+      "evidence": [
+        {
+          "path": "docs/production-checks.md",
+          "section": "絵コンテと拍の変換",
+          "summary": "3曲56カットと957件の所属・時刻が一致し、2体への移植を再計算した。"
+        },
+        {
+          "path": "docs/production-checks.md",
+          "section": "振付と実モデルの受け渡し",
+          "summary": "2体×3曲の切り出し、投影、保存後の関節位置を確認。"
+        }
+      ],
+      "limitations": [
+        "固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。",
+        "動画のショット、stage・effects・look、--fx-version と --crf の変更は合成素材でだけ確認した。",
+        "測った拍を渡す --dance-tempo measured は、合成の拍表でだけ確認した。実曲の拍と実際の動きでは未確認。"
+      ],
+      "promotion_criteria": [
+        "版別の秒・コマ・拍・投影座標の互換性と再生成条件を固定する。"
+      ]
+    }
+  ]
+}

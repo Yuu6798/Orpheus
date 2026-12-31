@@ -122,7 +122,7 @@ class Shots(Keyed):
         self.width, self.height = (float(v) for v in p["camera"]["resolution"])
         self.shots = p["shots"]
         self.spans = spans(self.shots, self.clock, "shots", start=self.offset)
-        for n, (shot, (start, end)) in enumerate(zip(self.shots, self.spans)):
+        for n, (shot, (_start, end)) in enumerate(zip(self.shots, self.spans, strict=True)):
             if "orbit" in shot:
                 keys = shot["orbit"]["keys"]
                 times = [self.clock(k[0], f"shots[{n}].orbit.keys[{i}]") for i, k in enumerate(keys)]

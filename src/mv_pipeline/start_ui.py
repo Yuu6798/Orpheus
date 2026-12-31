@@ -9,8 +9,8 @@ from tkinter import ttk
 from PIL import ImageTk
 
 from .i18n import message
-from .song_demo import _landscape
-from .song_performance import summary
+from .song.demo import _landscape
+from .song.performance import summary
 from .start import Request, cancel, describe_progress, explain, run
 from .start_bench import Bench
 from .start_words import Button, Checkbutton, Label, filedialog, messagebox

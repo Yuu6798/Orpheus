@@ -327,7 +327,7 @@ def _run_assemble_stage(cli, config, inputs, job, work, execute):
             # Symlinks need extra privilege on Windows (WinError 1314); hand over a verified copy instead.
             shutil.copyfile(source, destination)
             if digest(destination) != item["sha256"]:
-                raise ValueError("Assembly frame copy differs from the render record")
+                raise ValueError("Assembly frame copy differs from the render record") from None
     execute([*cli, "assemble", "--job", job, "--output", work / "dance.mp4"])
     report = read(work / "dance.json")
     if report["frames"] != len(config["selected_frames"]) or report.get("audio") is not False:

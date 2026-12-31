@@ -1,6 +1,7 @@
 import ast
 import json
 import re
+from typing import Any
 
 import numpy as np
 import pytest
@@ -60,7 +61,7 @@ def test_generated_foreground_and_full_image_boxes():
     code = next("".join(cell["source"]) for cell in notebook()["cells"] if "def person_box" in "".join(cell["source"]))
     box_function = next(node for node in ast.parse(code).body
                         if isinstance(node, ast.FunctionDef) and node.name == "person_box")
-    sandbox = {"np": np, "cv2": cv2, "box_mode": "plain_background"}
+    sandbox: dict[str, Any] = {"np": np, "cv2": cv2, "box_mode": "plain_background"}
     exec(compile(ast.Module(body=[box_function], type_ignores=[]), "colab_person_box", "exec"), sandbox)
     image = np.zeros((100, 100, 3), dtype=np.uint8)
     box, full = sandbox["person_box"](image)
@@ -134,7 +135,8 @@ def test_generated_extraction_writes_reusable_mhr70_archive(tmp_path):
 
     cache = result.parent / "frames"
     (cache / "0000001.npz").write_bytes(b"corrupt")
-    np.savez(cache / "0000002.npz", **{**prediction(rgb + 2), "pred_cam_t": np.zeros(2, dtype=np.float32)})
+    bad_row: dict[str, Any] = {**prediction(rgb + 2), "pred_cam_t": np.zeros(2, dtype=np.float32)}
+    np.savez(cache / "0000002.npz", **bad_row)
     recomputed = []
 
     def track_prediction(image):

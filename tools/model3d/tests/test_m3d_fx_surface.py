@@ -26,7 +26,7 @@ def test_path_length_grows_from_the_root_and_branches_start_where_they_leave():
     _, tree = _tree()
     ends = {tuple(np.round(s[1], 9)): s[3] for s in tree.segments}
     starts_at_root = 0
-    for p, q, d0, d1, w0, w1 in tree.segments:
+    for p, _q, d0, d1, w0, w1 in tree.segments:
         assert d1 > d0 >= 0 and w1 <= w0
         if d0 == 0:
             starts_at_root += 1

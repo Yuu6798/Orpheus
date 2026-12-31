@@ -5,7 +5,7 @@ from pathlib import Path
 
 def _workflow_parser(commands):
     """用途別の工程案内と完了確認。既存の解析・描画を自動実行しない。"""
-    from ..workflow_chain import PURPOSES as CHAINED
+    from ..workflow.chain import PURPOSES as CHAINED
     purposes = ["lyric-mv", "dance-edit", "fx-timeline", *CHAINED]
     workflow = commands.add_parser("workflow", help="purpose-based production plans and completion checks")
     sub = workflow.add_subparsers(dest="workflow_command", required=True)
@@ -123,7 +123,7 @@ def _check_brief(report):
 def _prepare_chain(args):
     """fx-timeline 以外の用途。記録を並べた証跡と計画を作る。"""
     from .. import validate, workflow_chain
-    from ..workflow_prepare import OPTIONS
+    from ..workflow.prepare import OPTIONS
     shared = {"target", "record_base", "gate_config", "lyrics", "inspection"}
     extra = [key for key in OPTIONS if key not in shared and getattr(args, key, None) is not None]
     validate.require(not extra, f"--purpose {args.purpose} では使えない指定です: {', '.join('--' + key.replace('_', '-') for key in extra)}")
@@ -144,7 +144,7 @@ def workflow_command(args):
     if args.workflow_command == "prepare":
         validate.require(not (args.record or args.source or args.kept or args.interval),
                          "--record・--source・--kept・--interval は --purpose と一緒に指定してください。")
-        from ..workflow_prepare import OPTIONS, prepare
+        from ..workflow.prepare import OPTIONS, prepare
         options = {key: getattr(args, key, None) for key in OPTIONS if key != "target"}
         result = prepare(args.target, out=args.out, **options)
         args.failed = 0 if result["requirements_met"] else 1

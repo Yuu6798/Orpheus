@@ -13,7 +13,7 @@
   5. 全編復号・原音照合・時刻と配置は要約と `report.json`、絵と歌詞の出入りは MP4 の抜粋 `draft.jpg`・`draft.lyrics.jpg` で確認。警告箇所は調べる。顔や歌唱との同期は自動判定しない。
   6. 受け渡しは `uv run --no-sync mv fx draft-copy WORK OUT --receipt --note "抜粋で確認した点"`。必要なら `--tool "追加で使った道具"`、`--skipped "未実施事項"` も追記（各複数可）。元の記録を保持し、作業用の一覧と、コピーした2点（MP4と追記後の報告書）のSHA-256・報告書の内容・ファイル一覧を照合。`OUT` は新規か空のフォルダー。採否は人に委ねる。
 - 新規の歌詞付き MV の本制作は `workflow.lyric_mv_fx` → `docs/recipes/lyric-mv.md` → `examples/fx_mv/run.py` を入口にする。外部スキルなしで辿れる。旧 `workflow.lyric_mv` は安定契約を維持した保守凍結の経路。成熟度と推薦を混同しない。歌詞の透過 PNG は外部で描いたものも使え、Remotion で描く場合はブラウザーだけでなく loopback 通信も要る。
-- 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations.json` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。要点は `uv run orpheus evaluations --brief`、参加者を分けた比較は `--kind paired_agent_run` で絞り、詳細は `uv run orpheus evaluations --id EVAL_ID`。
+- 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations_d/` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。要点は `uv run orpheus evaluations --brief`、参加者を分けた比較は `--kind paired_agent_run` で絞り、詳細は `uv run orpheus evaluations --id EVAL_ID`。
 - 動く既存ツールを優先する。3D は段ごとに `model3d ops` の一覧を取り直して読み、使わない部品は理由を記録する。
 - contracts/ の入出力契約を無断変更しない。
 - 推定を実測扱いしない。合成素材のテストと実曲の評価を区別する。

@@ -305,7 +305,7 @@ uv run orpheus docs docs/model3d.md --section "動きを検品する（check.ani
 
 ## 効果の記録（`orpheus evaluations`）
 
-道具を使うと、作業の重さや出来がどう変わったかを測った記録。正典は `src/orpheus_catalog/evaluations.json`（形は `orpheus schema evaluations`）、一覧と測り方は [効果の記録](evaluations.md)。
+道具を使うと、作業の重さや出来がどう変わったかを測った記録。正典は `src/orpheus_catalog/evaluations_d/`（形は `orpheus schema evaluations`）、一覧と測り方は [効果の記録](evaluations.md)。
 
 ```sh
 uv run orpheus evaluations --brief
@@ -333,11 +333,11 @@ uv run orpheus evaluations --coverage          # 記録の無い所を数える
 - 目的別workflowは `src/orpheus_catalog/capability_workflows.py` に追加する。
 - `mv`の用途語・資料・成熟度・実行効果は `src/orpheus_catalog/capability_catalog.py` の `MV_OVERRIDES`と`MV_RUNTIME`で補う。まとまりの中の1つの命令だけに足す用途語と資料（レシピなど）は`MV_COMMAND_OVERRIDES`に置く。引数仕様は既存parserを正典とする。
 - よく頼まれる目的の最短の手順は `docs/recipes/` に置き（4,000字程度まで）、対応するworkflowと命令の`docs`から指す。`AGENTS.md`の最初の項目が、docsの全体より先にレシピを読むよう案内する。
-- 実制作に基づく成熟度の見直しは `src/orpheus_catalog/maturity_assessments.json` に完全な能力IDで記録し、`docs/maturity.md` の一覧も更新する。グループの既定値より個別の見直しを優先する。実装の挙動が変わったときは根拠の適用範囲も見直す。
+- 実制作に基づく成熟度の見直しは `src/orpheus_catalog/maturity_d/` に完全な能力IDで記録し、`docs/maturity.md` の一覧も更新する。グループの既定値より個別の見直しを優先する。実装の挙動が変わったときは根拠の適用範囲も見直す。
 - `scripts/`・`tools/`（Terpsichore・Aether・Daedalus を含む）・起動画面は `src/orpheus_catalog/catalog_tools.py` の `ITEMS` に 1 項目ずつ足す。単独で使わない部品は `NOT_ENTRYPOINTS` に理由を書く。引数は `ORPHEUS_UPDATE_GOLDEN=1` を付けて `tests/test_catalog_tools.py` を流すと写し直せる。登録漏れ・引数の違い・送信の宣言漏れは、同じテストで落ちる。
 - `model3d`の操作は登録表から自動収集される。検索語を補う必要がある重要操作だけ `MODEL3D_OVERRIDES` に別名と説明を置く。
 - 操作は `model3d.ops.register(..., capability={...})` で任意の検索語、資料、必要ツール、parameter schema、通信・外部プロセスのmodeを公開できる。仕様が無い間は `undocumented` のままにする。
 - 版の付いた JSON の形式を足したら `src/orpheus_catalog/formats.json` に 1 行足す（[新しい形式を足す](formats.md#新しい形式を足す)）。登録が無いとテストが落ちる。
-- 道具の効果を測ったら `src/orpheus_catalog/evaluations.json` に記録し、[効果の記録](evaluations.md) の表にも 1 行足す。
+- 道具の効果を測ったら `src/orpheus_catalog/evaluations_d/` に記録し、[効果の記録](evaluations.md) の表にも 1 行足す。
 - 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`・`evaluations`・`evaluations-brief`・`doctor`・`mv-response`・`mv-recovery`）。
 - `uv run orpheus validate` と能力カタログのテストで、JSON Schema、IDの重複、workflowの参照切れ、スターターのargv、tool解決情報、コンポーネント破損、実行効果のmode、効果の記録を確認する。

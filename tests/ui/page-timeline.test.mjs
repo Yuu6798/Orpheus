@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {fitted, nearest, panned, peakAt, reach, snapped, tickStep, zoomed} from "../../src/mv_pipeline/page_timeline.mjs";
-import {shelf} from "../../src/mv_pipeline/page_keep.mjs";
-import {draftRows} from "../../src/mv_pipeline/song_review.mjs";
+import {fitted, nearest, panned, peakAt, reach, snapped, tickStep, zoomed} from "../../src/mv_pipeline/ui/page_timeline.mjs";
+import {shelf} from "../../src/mv_pipeline/ui/page_keep.mjs";
+import {draftRows} from "../../src/mv_pipeline/ui/song_review.mjs";
 
 const limits = {start: 0, end: 10};
 

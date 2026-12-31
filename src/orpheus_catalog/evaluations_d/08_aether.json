@@ -1,0 +1,1410 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.aether.camera_motion.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "カメラが人物の周りを回る場面で、色と深度を保ちどれだけ速く描けるか。カメラの直前の粒子と、頭に重なる光粒の影響を別々に抑えられるか",
+      "targets": [
+        "aether.bake",
+        "aether.stage",
+        "aether.render"
+      ],
+      "design": "非公開の実キャラクター 1 体と合成の室内を使った。同じ入力で変更前（without）と高速化後（with）の順を替え、960×540 は 1・30・45 コマ目、1920×1080 は 1・45 コマ目を各 3 回測った。光の比較では近平面、頭部の手前に重なる光粒の減衰、人物の明部の圧縮を順に加えた。試写では後ろ髪の指定した部位だけ面積当たりの密度を 1/4 にした。",
+      "results": [
+        {
+          "metric": "frame_540_s",
+          "label": "960×540 の 1 コマ（同じ設定で 9 回）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 23,
+          "without": 62.76,
+          "ratio": 0.366
+        },
+        {
+          "metric": "frame_1080_s",
+          "label": "1920×1080 の 1 コマ（同じ設定で 6 回）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 65.29,
+          "without": 147.18,
+          "ratio": 0.444
+        },
+        {
+          "metric": "stage_540_s",
+          "label": "背景だけを描くコマンドの秒 / コマ（960×540、3 コマずつ 3 回）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 3.9,
+          "without": 4.95,
+          "ratio": 0.788
+        },
+        {
+          "metric": "stage_1080_s",
+          "label": "背景だけを描くコマンドの秒 / コマ（1920×1080、2 コマずつ 3 回）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 11.22,
+          "without": 12.67,
+          "ratio": 0.886
+        },
+        {
+          "metric": "full_540_s",
+          "label": "通常密度で元の設定の 60 コマ、読込と封印込み",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1289.69
+        },
+        {
+          "metric": "lit_540_s",
+          "label": "光を調整した 60 コマ（近平面 10 cm）、読込と封印込み",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1479.02
+        },
+        {
+          "metric": "mist_540_s",
+          "label": "光を調整した 60 コマ（近平面 3 cm）、読込と封印込み",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1262.92
+        },
+        {
+          "metric": "preview_540_s",
+          "label": "元の照明で試写した 60 コマ、読込と封印込み",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1261.85
+        },
+        {
+          "metric": "identical_png",
+          "label": "通常密度で色と深度の PNG が同一だった枚数（60 コマ × 2 種）",
+          "unit": "count",
+          "stat": "total",
+          "value": 120
+        },
+        {
+          "metric": "near_limit_frames",
+          "label": "室内でカメラを 60 cm 前に進め、深度が全面 65535 のコマ（4 コマ中）",
+          "unit": "count",
+          "stat": "total",
+          "with": 0,
+          "without": 4,
+          "ratio": 0
+        },
+        {
+          "metric": "red_limit_pixels",
+          "label": "4 コマ目の赤が 255 の画素（画面全体、光を調整し近平面 10 cm）",
+          "unit": "pixels",
+          "stat": "single",
+          "with": 35017,
+          "without": 416767,
+          "ratio": 0.084
+        },
+        {
+          "metric": "mist_red_limit_pixels",
+          "label": "4 コマ目の赤が 255 の画素（画面全体、光を調整し近平面 3 cm）",
+          "unit": "pixels",
+          "stat": "single",
+          "with": 33967,
+          "without": 416767,
+          "ratio": 0.082
+        },
+        {
+          "metric": "extra_white_frames",
+          "label": "元より RGB すべてが 255 の画素が増えたコマ（3 cm と 10 cm の比較、60 コマ中）",
+          "unit": "count",
+          "stat": "total",
+          "with": 8,
+          "without": 17,
+          "ratio": 0.471
+        },
+        {
+          "metric": "head_red_limit_pixels",
+          "label": "1 コマ目の頭頂で赤が 255 の画素（2,050 画素中、光の調整込み）",
+          "unit": "pixels",
+          "stat": "single",
+          "with": 0,
+          "without": 1653,
+          "ratio": 0
+        },
+        {
+          "metric": "preview_splats",
+          "label": "低密度の試写での人物の粒子数（元の密度と比較）",
+          "unit": "count",
+          "stat": "single",
+          "with": 2327010,
+          "without": 2864010,
+          "ratio": 0.813
+        },
+        {
+          "metric": "preview_changed_pixels",
+          "label": "試写で色が変わった画素（各コマ 518,400 画素中）",
+          "unit": "pixels",
+          "stat": "median",
+          "value": 3442
+        }
+      ],
+      "headline": "960×540 の 1 コマは中央値 62.76 秒から 23.00 秒になり、元の設定で全 60 コマの色と深度がバイト単位で一致した。カメラの直前を通る粒子を除くと、深度が全面で上限に張り付いた 4 コマが 0 コマになった。",
+      "limitations": [
+        "同じ PC の別の処理で経過時間が大きく変動した。人物を含む 1 コマ単位の時間は読込と封印を除き、背景だけのコマンドと全編の時間は含む。どちらも動画化は除いた。",
+        "1 体、1 カット。表情のモーフはない。室内は自作で、近接粒子の影響をカメラ移動で再現した。",
+        "赤の上限には赤や黄の光も含む。調整と試写は任意で、画素や深度が変わる。"
+      ],
+      "not_measured": [
+        "1920×1080 での全 60 コマの連続描画",
+        "実写から復元した室内、別の機材や人物での効果",
+        "映像の採否"
+      ],
+      "source": "docs/evaluations.md の「回り込むカメラで粒子の描画時間と手前の光を比べる」"
+    },
+    {
+      "id": "eval.aether.frame_reuse.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "室内での単色化を修正した後、入力が同じコマを再利用してフル描画と同じ結果が得られるか",
+      "targets": [
+        "aether.stage",
+        "aether.render"
+      ],
+      "design": "合成の室内の5視点を2種類のレンズ設定で比較。公式デモ16コマのうち5〜8コマ目だけ姿勢を変え、フル描画（without）と入力の一致するコマを再利用した描画（with）のコマンド全体を各1回測った。",
+      "results": [
+        {
+          "metric": "flat_views",
+          "label": "色と深度が各1値に潰れた室内の条件数（修正前と修正後）",
+          "unit": "count",
+          "stat": "single",
+          "with": 0,
+          "without": 10,
+          "ratio": 0
+        },
+        {
+          "metric": "baseline_images",
+          "label": "既定の公式デモと背景で変更前と一致した色と深度の画像",
+          "unit": "count",
+          "stat": "single",
+          "value": 64
+        },
+        {
+          "metric": "reuse_s",
+          "label": "公式デモの姿勢を4コマ変更し、フル描画と再利用を比較",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 5.323081,
+          "without": 12.734964,
+          "ratio": 0.417989
+        },
+        {
+          "metric": "reused_frames",
+          "label": "同じ入力で再利用できたコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 12
+        },
+        {
+          "metric": "matching_files",
+          "label": "再利用先とフル描画で一致したファイル",
+          "unit": "count",
+          "stat": "single",
+          "value": 43
+        },
+        {
+          "metric": "reused_depth_mismatches",
+          "label": "姿勢の配列順序を変更したときの1コマ目の深度不一致画素",
+          "unit": "count",
+          "stat": "single",
+          "with": 0,
+          "without": 5,
+          "ratio": 0
+        },
+        {
+          "metric": "reuse_with_strides_s",
+          "label": "配列の配置を含めた後の公式デモでフル描画と再利用を比較",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 7.597841,
+          "without": 19.159495,
+          "ratio": 0.396557
+        }
+      ],
+      "headline": "単色に潰れた室内が 10 条件から 0 条件に減った。公式デモで 12 コマを再利用すると 12.73 秒から 5.32 秒になり、全 43 ファイルが一致した。",
+      "limitations": [
+        "合成素材、他の処理も動く同じPC、各1回の比較。",
+        "視野判定はカメラ面にかかる粒子が対象。意図的に手前を削る指定とは異なる結果になる。"
+      ],
+      "not_measured": [
+        "大規模な素材やネットワーク経由での再利用の効果",
+        "全ての光学条件での画面端の一致"
+      ],
+      "source": "docs/evaluations.md の「室内の投影と変わったコマだけを描き直した結果を確かめる」"
+    },
+    {
+      "id": "eval.aether.shot_preview.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "回り込むカメラで、差分を重ねた試写は本描画を再現するか。人物に重なる明るい光はどれだけ変わるか",
+      "targets": [
+        "aether.shot",
+        "aether.preview",
+        "aether.render"
+      ],
+      "design": "非公開の実キャラクター 1 体と合成の室内で、同じ 60 コマを 960×540、30 fps、F2 で描画。主線・明部の圧縮・光粒の保護範囲・動きぼかしをまとめて有効にした。差分 3 枚による等倍の試写を本描画と照合し、1・30・45・60 コマ目の塗膜のアルファが 128 以上の範囲で両条件の合成後の色を比較した。",
+      "results": [
+        {
+          "metric": "preview_png_match",
+          "label": "カラーと深度の PNG が両方とも本描画と一致した代表コマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "mask_area",
+          "label": "代表コマで塗膜のアルファが 128 以上の画素",
+          "unit": "pixels",
+          "stat": "count",
+          "value": 222079
+        },
+        {
+          "metric": "mask_high",
+          "label": "同じ範囲で RGB のどれかが 254 以上の画素",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 1047,
+          "without": 16362
+        },
+        {
+          "metric": "frame30_keepout",
+          "label": "30 コマ目の塗膜内で 254 以上の画素、光粒の保護範囲だけを切り替えて比較",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 989,
+          "without": 9396
+        },
+        {
+          "metric": "frame30_rolloff",
+          "label": "30 コマ目の同じ範囲で、明部の圧縮だけを切り替えて比較",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 989,
+          "without": 3117
+        },
+        {
+          "metric": "frame30_ink",
+          "label": "30 コマ目の同じ範囲で、主線だけを切り替えて比較",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 989,
+          "without": 1002
+        },
+        {
+          "metric": "frame30_shutter",
+          "label": "30 コマ目の同じ範囲で、動きぼかしだけを切り替えて比較",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 989,
+          "without": 1042
+        },
+        {
+          "metric": "reused_unchanged",
+          "label": "180 度のシャッターで同じ入力を再利用できたコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 60,
+          "n": 60
+        },
+        {
+          "metric": "reused_camera_edit",
+          "label": "30 コマ目だけカメラを X 方向に 0.025 m 移した後に再利用できたコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 57,
+          "n": 60
+        },
+        {
+          "metric": "redrawn_png_match",
+          "label": "描き直した 29〜31 コマ目でカラーと深度が再利用なしの試写と一致",
+          "unit": "frames",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "full_high",
+          "label": "60 コマの画面全体で RGB のどれかが 254 以上の画素",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 2855513,
+          "without": 3100420
+        },
+        {
+          "metric": "depth_near",
+          "label": "60 コマの画面全体で深度が 65500 以上の画素",
+          "unit": "pixels",
+          "stat": "count",
+          "with": 0,
+          "without": 0
+        }
+      ],
+      "headline": "代表 4 コマで試写と本描画の色・深度が一致した。人物の塗膜が覆う範囲で、RGB のどれかが 254 以上の画素は調整前の 7.37% から 0.47% になった。",
+      "limitations": [
+        "人物 1 体、姿勢 60 コマ、2 秒。カメラは静止時の高さを基準にした。表情のモーフはない。",
+        "人物の塗膜から決めた範囲には手前の柱や光粒も映る。254 以上の判定には色の付いた光も含む。",
+        "個別の切り替えは 1・30・60 コマ目で確認した。各効果の差は足し合わせられない。試写と比較したのは等倍の代表 4 コマとカメラ修正後の 3 コマに限る。"
+      ],
+      "not_measured": [
+        "別の人物や室内での効果",
+        "1920×1080 の全編",
+        "映像の採否"
+      ],
+      "source": "docs/evaluations.md の「回り込みの試写と本描画を同じコマで比べる」"
+    },
+    {
+      "id": "eval.aether.numba.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "同じ画素と16bit深度を保ち、任意の高速版で人物の変形とタイル合成をどれだけ速くできるか",
+      "targets": [
+        "aether.render"
+      ],
+      "design": "非公開の実キャラクター1体と合成の室内、効果の計2,923,795粒を1920×1080で描画。Ryzen AI 7 445でNumPy版（without）と6スレッドのNumba版（with）を1・45コマ目で交互に各3回実行。変形からPNG保存までの経過秒を比較した。",
+      "results": [
+        {
+          "metric": "frame_1080_s",
+          "label": "実キャラクターの1コマ、各6回",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 5.304406,
+          "without": 21.761063,
+          "ratio": 0.243757
+        },
+        {
+          "metric": "frame1_s",
+          "label": "1コマ目、各3回",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 5.410593,
+          "without": 17.867253,
+          "ratio": 0.302822
+        },
+        {
+          "metric": "frame45_s",
+          "label": "45コマ目、各3回",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 5.198219,
+          "without": 25.515962,
+          "ratio": 0.203724
+        },
+        {
+          "metric": "cli_cache_s",
+          "label": "機械語のキャッシュありで1コマ目だけを別プロセスで描画",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 13.66,
+          "without": 27.57,
+          "ratio": 0.495466
+        },
+        {
+          "metric": "cli_cold_s",
+          "label": "機械語のキャッシュを空にして1コマ目だけを別プロセスで描画",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 25.13,
+          "without": 32.68,
+          "ratio": 0.768972
+        },
+        {
+          "metric": "pixel_differences",
+          "label": "高速版とNumPy版で色または16bit深度が異なった画素",
+          "unit": "pixels",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "実キャラクターの 1 コマの中央値は 21.76 秒から 5.30 秒になり、色と深度が一致した。初回コンパイルを含む単発実行では 32.68 秒から 25.13 秒だった。",
+      "limitations": [
+        "同じWindows PCで他の処理も動いていた。中央値は読込・初回コンパイル・動画化を除く。別プロセスの計測は各1回。",
+        "実キャラクター1体の2コマ。合成の室内と効果を使った。"
+      ],
+      "not_measured": [
+        "異なるCPU、OS、GPUでの速度と完全一致",
+        "全ての入力で単発起動が半分以下になるか"
+      ],
+      "source": "docs/evaluations.md の「実キャラクターの描画時間と高速版の色と深度を比べる」"
+    },
+    {
+      "id": "eval.aether.shot_ids.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "同じ番号のカットに戻っても、光の帯に前のカットの位置が混ざらないか",
+      "targets": [
+        "aether.render"
+      ],
+      "design": "整数と文字列のカット番号、番号の再使用、省略を含む合成の51カットを用意。各5コマで、連続計算とカット単独の計算を比較した。",
+      "results": [
+        {
+          "metric": "matched_frames",
+          "label": "光の帯の位置、共分散、不透明度がバイト単位で一致したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 255,
+          "n": 255
+        }
+      ],
+      "headline": "合成の 51 カットを続けて計算しても、全 255 コマで光の帯の位置、共分散、不透明度が各カット単独の結果と一致した。",
+      "limitations": [
+        "比較したのは光の帯の粒子の値。カットはカメラ表で明示した。"
+      ],
+      "not_measured": [
+        "実作品のカット間での見え方",
+        "カットの自動検出"
+      ],
+      "source": "docs/evaluations.md の「カットを切り替えた直後の光の帯を確認する」"
+    },
+    {
+      "id": "eval.aether.curved_blur.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "露光中の平均と共分散は数値積分とどれだけ一致し、どのコマの画像が変わるか",
+      "targets": [
+        "aether.render"
+      ],
+      "design": "27本の二次軌道で、90〜360度の4条件の式と4,096分割のSimpson積分を比較。非公開の実キャラクター1体を3コマと2コマの2カットに分けて180度で描いた。",
+      "results": [
+        {
+          "metric": "analytic_error",
+          "label": "通過した出発点から解析解で求めた到達誤差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.0498441
+        },
+        {
+          "metric": "blur_center_error",
+          "label": "二次軌道の露光中の平均位置の数値積分との差",
+          "unit": "m",
+          "stat": "max",
+          "value": 2.22045e-14
+        },
+        {
+          "metric": "blur_cov_error",
+          "label": "同じ比較での共分散の差",
+          "unit": "m²",
+          "stat": "max",
+          "value": 3.66374e-15
+        }
+      ],
+      "headline": "積分との最大差は平均位置で 2.23×10⁻¹⁴ m 未満、共分散で 3.67×10⁻¹⁵ m² 未満。実キャラクターの 2 カットでは 5 コマ中 1 コマだけ色と深度が変わり、カット端は変わらなかった。",
+      "limitations": [
+        "合成の二次軌道と、実キャラクターの5コマ。大きな弧も単一のガウスで近似する。"
+      ],
+      "not_measured": [
+        "大きな円弧での複数のガウスへの分割",
+        "人物以外の動きに対する露光積分"
+      ],
+      "source": "docs/evaluations.md の「人物のぶれを二次軌道の積分と照合する」"
+    },
+    {
+      "id": "eval.aether.petals.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "花びらを風に乗せて目標点に届けるときの見逃しをどれだけ減らせるか。人物のぶれと併用したとき何コマを描き直すか",
+      "targets": [
+        "aether.render"
+      ],
+      "design": "進行する余弦形の突風9条件と各191点で、描画と同じ刻みだけでの往復（without）と、風の変化に合わせて別の刻みでも検算する方法（with）を解析解と比較。合成の公式デモ16コマでは姿勢4コマを変更した。風を共有したDaedalusの例題では360コマのうち1秒だけを編集し、再利用とフル描画を照合した。",
+      "results": [
+        {
+          "metric": "missed_targets",
+          "label": "解析解とのずれが0.05 mmを超えたのに通過した目標",
+          "unit": "count",
+          "stat": "single",
+          "with": 0,
+          "without": 555,
+          "ratio": 0
+        },
+        {
+          "metric": "accepted_trajectories",
+          "label": "2つの検算を通った軌道",
+          "unit": "count",
+          "stat": "single",
+          "value": 1558
+        },
+        {
+          "metric": "failed_trajectories",
+          "label": "480 Hzでも許容値を満たさなかった軌道",
+          "unit": "count",
+          "stat": "single",
+          "value": 161
+        },
+        {
+          "metric": "render_error",
+          "label": "通過した軌道の描画用の到達誤差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.044263
+        },
+        {
+          "metric": "reused_with_blur",
+          "label": "公式デモで風、花びら、ぶれを指定し、姿勢4コマを変えて再利用できたコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 11
+        },
+        {
+          "metric": "files_with_blur",
+          "label": "再利用とフル描画で一致したファイル",
+          "unit": "count",
+          "stat": "single",
+          "value": 44
+        },
+        {
+          "metric": "edited_motion_frames",
+          "label": "12秒で1秒編集した後に骨の行列が変わったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 176
+        },
+        {
+          "metric": "redrawn_motion_frames",
+          "label": "ぶれの前後参照も含めて描き直したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 178
+        },
+        {
+          "metric": "reused_motion_frames",
+          "label": "同じ描画入力を再利用したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 182
+        },
+        {
+          "metric": "equal_motion_files",
+          "label": "12秒で再利用とフル描画が一致したファイル",
+          "unit": "count",
+          "stat": "single",
+          "value": 734
+        }
+      ],
+      "headline": "突風の 1,719 点で、許容値超過の見逃しが 555 点から 0 点に減った。1,558 点が通過し、161 点は停止。ぶれと花びらを併用した公式デモでも 11 コマの再利用で全 44 ファイルが一致した。",
+      "limitations": [
+        "解析解の試験は1方向に進む1つの突風を完全に通過する条件。任意の風の厳密な誤差上限を与えない。",
+        "位置の誤差は世界座標。画面内の視認性や瞳の遮蔽を保証しない。"
+      ],
+      "not_measured": [
+        "あらゆる風での到達誤差",
+        "実作品の見え方"
+      ],
+      "source": "docs/evaluations.md の「風に乗る花びらの到達点と再描画の範囲を測る」"
+    },
+    {
+      "id": "eval.aether.closeup.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "厚みを付けた原画の目や髪を動かし、前景の光や花びらと同じ奥行き順で再現できるか",
+      "targets": [
+        "aether.render",
+        "aether.preview",
+        "aether.replay",
+        "workflow.daedalus"
+      ],
+      "design": "合成人形の各部を個別に正面から描き、起伏を付けた12枚を毎秒24コマ、左右15度ずつ動かした。レンズ、風、到達点指定の花びら、玉ボケと組み合わせて再生成した。",
+      "results": [
+        {
+          "metric": "portrait_splats",
+          "label": "原画を変換した粒子",
+          "unit": "count",
+          "stat": "single",
+          "value": 624787
+        },
+        {
+          "metric": "contour_splats",
+          "label": "境界の粒子",
+          "unit": "count",
+          "stat": "single",
+          "value": 15937
+        },
+        {
+          "metric": "matched_png",
+          "label": "再生成が一致した色・深度画像",
+          "unit": "count",
+          "stat": "single",
+          "value": 98
+        },
+        {
+          "metric": "frames",
+          "label": "接写コマ",
+          "unit": "count",
+          "stat": "single",
+          "value": 49
+        },
+        {
+          "metric": "eye_changed",
+          "label": "前景のぼけを置いた単体試験の虹彩内の色・深度差",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "原画12枚を624,787粒に変換し、左右15度の接写49コマを再生成した。色と深度の98枚が一致した。",
+      "limitations": [
+        "合成の人形で測定した。隠れた領域を描き足す機能や、前髪と虹彩の干渉の自動修正は含まない。"
+      ],
+      "not_measured": [
+        "別環境でのビット一致",
+        "15度を超える回り込み"
+      ],
+      "source": "docs/evaluations.md の「原画の接写に起伏を付けて粒子と重ねる」"
+    },
+    {
+      "id": "eval.aether.laplace.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "光を一部のコマだけで測り、間を過去と未来から予測して検算すると、全部を測った絵とどれだけ違い、計算はどれだけ減るか。",
+      "targets": [
+        "aether.laplace"
+      ],
+      "design": "実キャラクターの踊り 1 カット 420 コマと、見本の人形の踊り 546 コマ。姿勢・カメラ・景色は同じまま、光だけを全部のコマで測った絵と、人物の見える画素で比べた。",
+      "results": [
+        {
+          "metric": "character_frames",
+          "label": "実キャラクターで比べた、予測を含むコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 73
+        },
+        {
+          "metric": "character_mean",
+          "label": "実キャラクターの差の平均",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 0.367
+        },
+        {
+          "metric": "character_over_8",
+          "label": "実キャラクターの 8/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.199
+        },
+        {
+          "metric": "character_over_24",
+          "label": "実キャラクターの 24/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.0143
+        },
+        {
+          "metric": "doll_frames",
+          "label": "見本の人形で比べた、予測を含むコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 24
+        },
+        {
+          "metric": "doll_mean",
+          "label": "見本の人形の差の平均",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 0.31
+        },
+        {
+          "metric": "doll_over_8",
+          "label": "見本の人形の 8/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.073
+        },
+        {
+          "metric": "doll_over_24",
+          "label": "見本の人形の 24/255 超の画素",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.0057
+        },
+        {
+          "metric": "legs_unchecked_over_8",
+          "label": "足を上げる区間、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 1.946
+        },
+        {
+          "metric": "legs_checked_over_8",
+          "label": "足を上げる区間、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.32
+        },
+        {
+          "metric": "legs_light_share",
+          "label": "足を上げる区間、光の計算の割合",
+          "unit": "%",
+          "stat": "single",
+          "value": 59.0
+        },
+        {
+          "metric": "turn_unchecked_over_8",
+          "label": "速く回る区間、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 8.666
+        },
+        {
+          "metric": "turn_checked_over_8",
+          "label": "速く回る区間、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 1.755
+        },
+        {
+          "metric": "turn_light_share",
+          "label": "速く回る区間、光の計算の割合",
+          "unit": "%",
+          "stat": "single",
+          "value": 51.0
+        },
+        {
+          "metric": "quiet_unchecked_over_8",
+          "label": "静かに寄る区間、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.085
+        },
+        {
+          "metric": "quiet_checked_over_8",
+          "label": "静かに寄る区間、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.021
+        },
+        {
+          "metric": "quiet_light_share",
+          "label": "静かに寄る区間、光の計算の割合",
+          "unit": "%",
+          "stat": "single",
+          "value": 41.0
+        },
+        {
+          "metric": "spacing_4_unchecked_over_8",
+          "label": "全部を測る間隔 4 コマ、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.83
+        },
+        {
+          "metric": "spacing_4_checked_over_8",
+          "label": "全部を測る間隔 4 コマ、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.52
+        },
+        {
+          "metric": "spacing_24_unchecked_over_8",
+          "label": "全部を測る間隔 24 コマ、予測だけの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 5.8
+        },
+        {
+          "metric": "spacing_24_checked_over_8",
+          "label": "全部を測る間隔 24 コマ、検算ありの 8/255 超",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.64
+        },
+        {
+          "metric": "frame_cpu_share",
+          "label": "1 コマの CPU 時間の、全部を測るときに対する割合",
+          "unit": "%",
+          "stat": "mean",
+          "value": 88.2
+        },
+        {
+          "metric": "matched_files",
+          "label": "2 回で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 548
+        }
+      ],
+      "headline": "差は実キャラクターの踊りで平均 0.37、8/255 超 0.20%。光の計算は約半分になるが、1 コマ全体では 12% 減にとどまる。見本は 2 回の 548 ファイルが一致した。",
+      "limitations": [
+        "景色は夜の水辺の 1 種類、人物は 1 人。同じ PC での結果。",
+        "予測で減るのは光の計算だけ。1 コマの時間の多くは人物・花・水面の重ね描きで、減らない。",
+        "速く動く所ほど差が大きい。"
+      ],
+      "not_measured": [
+        "動きの成り立ちと絵の採否",
+        "他の PC や OS でのバイト一致",
+        "袖や裾の内側と、絵を描き替える目と口"
+      ],
+      "source": "docs/evaluations.md の「光を前後から言い当てた絵と全部を測った絵」"
+    },
+    {
+      "id": "eval.aether.keyflow.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "原画区間の割り当てを変えても、全出力は一致するか。プロセス起動を含めてどの程度速くなるか。",
+      "targets": [
+        "aether.keyflow"
+      ],
+      "design": "Windows の同一環境で、画面内を往復する模様付きの楕円を 1280×720、24 fps、121 コマで合成。3 コマごとの原画 41 枚と全時刻の格子点を使い、短い試運転後に CLI を 1、2、2、1 ワーカーの順で起動した。",
+      "results": [
+        {
+          "metric": "single_seconds",
+          "label": "1 ワーカーの経過時間",
+          "unit": "s",
+          "stat": "mean",
+          "value": 26.24923
+        },
+        {
+          "metric": "two_seconds",
+          "label": "2 ワーカーの経過時間",
+          "unit": "s",
+          "stat": "mean",
+          "value": 18.14567
+        },
+        {
+          "metric": "matched_files",
+          "label": "各出力で SHA-256 が一致したファイル数",
+          "unit": "files",
+          "stat": "single",
+          "value": 246
+        }
+      ],
+      "headline": "合成121コマで全246ファイルが一致した。1ワーカー平均26.25秒、2ワーカー平均18.15秒で1.45倍だった。",
+      "limitations": [
+        "同一機で他の処理が並行していた。各条件は2回で、初回のコンパイルは計測外。",
+        "別の2組の試行ではメモリ制限で要求した並列数に達しない回があった。"
+      ],
+      "not_measured": [
+        "実制作の画質と時間短縮",
+        "他のOSでの実行時間と4ワーカー以上での再現性"
+      ],
+      "source": "docs/evaluations.md の「合成原画を区間ごとに並列で中割りする」"
+    },
+    {
+      "id": "eval.aether.batches.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "4コマずつの並列描画と入力ハッシュの再利用で、時間と生成ファイルはどう変わるか。",
+      "targets": [
+        "aether.render"
+      ],
+      "design": "Windows で合成人形と四つの効果を使い、413396粒子、64コマ、768×576、24 fpsをNumbaで描画。試運転後に2→1と1→2の順に実際のワーカー数が異なる2組を測定。別に前回と全入力が同じ描画を2回実行した。",
+      "results": [
+        {
+          "metric": "single_seconds",
+          "label": "1ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 151.80705
+        },
+        {
+          "metric": "two_seconds",
+          "label": "2ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 82.7114
+        },
+        {
+          "metric": "reuse_seconds",
+          "label": "全コマを引き継いだ経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 10.66415
+        },
+        {
+          "metric": "matched_files",
+          "label": "各回でSHA-256が一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 139
+        }
+      ],
+      "headline": "合成64コマで全139ファイルが一致した。1ワーカー平均151.81秒、2ワーカー平均82.71秒で1.84倍。全コマ再利用は平均10.66秒。",
+      "limitations": [
+        "同時に別の処理が動作。空きメモリ制限で実際には1ワーカーだった3組は倍率から除外した。",
+        "起動とファイル出力を含むが、初回のJITコンパイルは計測外。"
+      ],
+      "not_measured": [
+        "実制作における速度、別のOSでの一致、4ワーカー以上の効率"
+      ],
+      "source": "docs/evaluations.md の「描画の四コマ分割と検証付き再利用」"
+    },
+    {
+      "id": "eval.aether.interval.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "隣り合う原画の計算を共有した中割りは、並列数を変えても出力が一致するか。2ワーカーでどれだけ短縮するか。",
+      "targets": [
+        "aether.keyflow"
+      ],
+      "design": "1920×1080、24 fpsの合成121コマ。18 px間隔の格子と模様付きの楕円を動かし、単層の原画41枚から80枚を補間した。初回の試運転後、Windows上で1→2→2→1ワーカーの順に実行。再利用なしで起動、入出力と補間を計測した。",
+      "results": [
+        {
+          "metric": "single_seconds",
+          "label": "1ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 29.47885
+        },
+        {
+          "metric": "two_seconds",
+          "label": "2ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 18.78683
+        },
+        {
+          "metric": "matched_files",
+          "label": "各回でSHA-256が一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 246
+        }
+      ],
+      "headline": "合成121コマで全246ファイルが一致。1ワーカー平均29.48秒、2ワーカー平均18.79秒で1.57倍。並列数の推奨を引き上げる目安の1.70倍には届かなかった。",
+      "limitations": [
+        "他の処理も稼働しており、実行時間にはばらつきがある。初回のJITコンパイル、原画の描画、投影と動画の結合は計測外。",
+        "前後の交差がない合成試料の所要時間であり、3層の中割りの所要時間ではない。"
+      ],
+      "not_measured": [
+        "実制作の速度、異なる機種での一致、4ワーカー以上の効率"
+      ],
+      "source": "docs/evaluations.md の「隣り合う原画の計算と並列数」"
+    },
+    {
+      "id": "eval.aether.scene.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "奥の衣装を動かしたときに背景が動くか。背景を別に扱うと直接描画との差はどう変わるか。",
+      "targets": [
+        "aether.render",
+        "aether.keyflow",
+        "mv.dance.finish"
+      ],
+      "design": "固定カメラで奥と手前のどちらに部品を置いても中間コマが同じになるか検査。別に同じ合成動作の修正前後で、原画28枚と全120コマの直接描画を固定し、背景を分けた後の中割りと比較した。動作の修正前は接触補正・描画・中割りをすべて1ワーカーとすべて2ワーカーで独立に実行し、修正後は1ワーカーの全計算と上限2の差分計算を照合した。",
+      "results": [
+        {
+          "metric": "matches_before",
+          "label": "動作を直す前に一致したファイル",
+          "stat": "single",
+          "unit": "files",
+          "value": 548
+        },
+        {
+          "metric": "matches_after",
+          "label": "動作を直した後で一致したファイル",
+          "stat": "single",
+          "unit": "files",
+          "value": 548
+        },
+        {
+          "metric": "same_direct",
+          "label": "動作ごとに全コマ描画と一致した原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 28
+        },
+        {
+          "metric": "original_single_flow_area",
+          "label": "修正前の単層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.587844
+        },
+        {
+          "metric": "original_layers_area",
+          "label": "修正前の3 層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.654646
+        },
+        {
+          "metric": "original_filled_area",
+          "label": "修正前の3 層と輪郭補正の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.558171
+        },
+        {
+          "metric": "edited_single_flow_area",
+          "label": "修正後の単層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 1.592339
+        },
+        {
+          "metric": "edited_layers_area",
+          "label": "修正後の3 層の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.654258
+        },
+        {
+          "metric": "edited_filled_area",
+          "label": "修正後の3 層と輪郭補正の誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.558268
+        }
+      ],
+      "headline": "合成120コマで背景を分離。3層と輪郭補正の平均誤差面積率が0.758%から0.558%に低下。全計算と差分計算の548ファイルと動画が一致した。",
+      "limitations": [
+        "誤差はRGBを各軸σ=2 pxでぼかし、いずれかの色の絶対差が32を超えた画素の全画面比。単層と3層は深度の許容幅が異なる。",
+        "Windowsの同一環境内で比較。中割りまでのファイルと動画、復号後のRGBを照合し、実行時刻などを含む仕上げのログは除いた。",
+        "差分計算では接触補正の対象が1群で1ワーカー。別の試行で空きメモリにより並列数を下げた場合も同じ出力になった。",
+        "背景の変化は画面上で色と深度を補間している。移動するカメラからの見え方を再投影した結果とは限らない。"
+      ],
+      "not_measured": [
+        "実制作の画質や速度、他の環境での一致、異なる時刻に選んだ原画との比較"
+      ],
+      "source": "docs/evaluations.md の「背景と動く衣装を分けた場合」"
+    },
+    {
+      "id": "eval.aether.draped_light.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "布を反映した実キャラクターで、30 fps の光の予測は全計算とどれだけ違うか。布だけを差し替えたとき、必要なコマだけを描き直せるか。",
+      "targets": [
+        "aether.laplace",
+        "aether.render"
+      ],
+      "design": "固定カメラ、640×816、30 fps、150 コマ。夜景では面を毎コマ描き、4 コマ間隔で光を全計算し、間の 111 コマをそれぞれ同じ時刻で光を全計算した結果と比較。別に、簡易背景の 5 コマで 1 コマ分の布の変位を交換し、前の描画を再利用した結果と全再描画を照合した。",
+      "results": [
+        {
+          "metric": "lighting_frames",
+          "label": "光を予測して比較したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 111
+        },
+        {
+          "metric": "lighting_mean",
+          "label": "人物の画素の RGB 最大成分差のコマ平均",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 0.126674
+        },
+        {
+          "metric": "lighting_over_8",
+          "label": "人物内で差が 8/255 を超えた割合のコマ平均",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.047782
+        },
+        {
+          "metric": "lighting_over_8_peak",
+          "label": "人物内で差が 8/255 を超えた割合が最大のコマ",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.4637
+        },
+        {
+          "metric": "lighting_over_24",
+          "label": "人物内で差が 24/255 を超えた割合のコマ平均",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.001342
+        },
+        {
+          "metric": "lighting_over_24_peak",
+          "label": "人物内で差が 24/255 を超えた割合が最大のコマ",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.0802
+        },
+        {
+          "metric": "continuous_dirty",
+          "label": "連続カットで描き直したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 3
+        },
+        {
+          "metric": "cut_dirty",
+          "label": "途中でカットを変えた場合に描き直したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 2
+        },
+        {
+          "metric": "mismatch",
+          "label": "色か 16bit 深度が全再描画と異なるコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "光を予測した111枚では人物内で色差8超が平均0.0478%。別の5枚で布だけを替えると連続時3枚、カット境界ありで2枚を描き直し、色と深度は全再描画と一致した。",
+      "limitations": [
+        "評価したのは同一の姿勢・布を使う 1 人の固定カメラ映像。夜景は既存の固定シード処理を使用。",
+        "光の誤差は人物が見える画素についてコマ別に測った。絵の中割りの誤差とは対象と分母が違う。",
+        "再描画は 5 コマの小区間で、同一の実行環境内でのバイト照合。"
+      ],
+      "not_measured": [
+        "動くカメラや他の衣装での画質",
+        "異なる機種間での再現性",
+        "主観的な品質の判定"
+      ],
+      "source": "docs/evaluations.md の「布の変位を反映した光の予測と再描画の範囲」"
+    },
+    {
+      "id": "eval.aether.surface_preview.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "試写で本描画と同じ原画を保ち、完成した色の連番だけを保存できるか。",
+      "targets": [
+        "aether.keyflow",
+        "aether.render"
+      ],
+      "design": "合成リグの 7 コマで 4 枚を原画に指定した。画像保存を記録し、本描画と原画を照合した。並列数を変えた試写と再利用した試写を直列の試写と比較し、原画以外の 1 コマで布だけを動かした。",
+      "results": [
+        {
+          "metric": "matching_keys",
+          "label": "本描画と PNG が一致した原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 4
+        },
+        {
+          "metric": "preview_png",
+          "label": "試写で書き込んだ PNG",
+          "unit": "files",
+          "stat": "single",
+          "value": 7
+        },
+        {
+          "metric": "extra_png",
+          "label": "試写で書き込んだ中間 PNG",
+          "unit": "files",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "matching_files",
+          "label": "並列数を変えても再利用しても一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 11
+        },
+        {
+          "metric": "reused_intervals",
+          "label": "布の変更後も再利用できた区間",
+          "unit": "intervals",
+          "stat": "single",
+          "value": 2
+        }
+      ],
+      "headline": "原画 4 枚は全コマ描画と一致し、試写の PNG 保存は完成連番 7 枚のみ。布を変えた 1 区間を再計算しても再利用なしの試写と全ファイルが一致した。",
+      "limitations": [
+        "同一環境の小さな合成リグと単色背景での照合。"
+      ],
+      "not_measured": [
+        "実行時間の短縮率",
+        "中割りコマの画質",
+        "異なる機種間の再現性"
+      ],
+      "source": "docs/evaluations.md の「表面投影の試写で原画と保存枚数を照合する」"
+    },
+    {
+      "id": "eval.aether.motion_light.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "実キャラクターの旋回で、関節を中心に回すと骨長と投影位置はどう変わるか。途中の影を測り直し、光を運ぶと全計算との色差はどう変わるか。",
+      "targets": [
+        "aether.laplace"
+      ],
+      "design": "固定カメラ、640×816、30 fps。保存した 150 コマから原画 48 枚または 72 枚を残し、残りの時刻で上腕・前腕・手の左右 6 本を比較。別に同じ関節補間を使い、実表面を灰色で描いた旋回 9 コマで光を全計算した絵と比較。光は every=8、check=4、前腕 2 本と袖・髪の 3 列を指定し、追加処理の有無を比べた。",
+      "results": [
+        {
+          "metric": "bone_length_48",
+          "label": "48 枚からの骨長の変化の絶対値",
+          "unit": "mm",
+          "stat": "max",
+          "with": 1.538e-05,
+          "without": 65.92749
+        },
+        {
+          "metric": "bone_length_72",
+          "label": "72 枚からの骨長の変化の絶対値",
+          "unit": "mm",
+          "stat": "max",
+          "with": 1.444e-05,
+          "without": 25.628707
+        },
+        {
+          "metric": "tip_error_48",
+          "label": "48 枚からの骨先の投影誤差",
+          "unit": "px",
+          "stat": "mean",
+          "with": 6.360509,
+          "without": 6.759138
+        },
+        {
+          "metric": "tip_error_72",
+          "label": "72 枚からの骨先の投影誤差",
+          "unit": "px",
+          "stat": "mean",
+          "with": 4.212317,
+          "without": 4.479812
+        },
+        {
+          "metric": "measured",
+          "label": "主な光を測った頂点の割合、全 9 コマ",
+          "unit": "%",
+          "stat": "mean",
+          "with": 49.99,
+          "without": 33.33
+        },
+        {
+          "metric": "lighting_mean",
+          "label": "人物の RGB 最大成分差、中間 7 コマ",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "with": 6.290586,
+          "without": 7.479914
+        },
+        {
+          "metric": "lighting_over_8",
+          "label": "人物内で差が 8 を超えた割合、中間 7 コマ",
+          "unit": "%",
+          "stat": "mean",
+          "with": 27.4938,
+          "without": 35.0379
+        },
+        {
+          "metric": "lighting_over_24",
+          "label": "人物内で差が 24 を超えた割合、中間 7 コマ",
+          "unit": "%",
+          "stat": "mean",
+          "with": 1.3752,
+          "without": 1.7489
+        },
+        {
+          "metric": "capsules_only",
+          "label": "カプセル単独での人物の RGB 最大成分差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 6.290514
+        },
+        {
+          "metric": "transport_only",
+          "label": "輸送単独での人物の RGB 最大成分差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "value": 7.4794
+        },
+        {
+          "metric": "usual_whole",
+          "label": "通常の間隔で全点を測ったコマ",
+          "unit": "frames",
+          "stat": "count",
+          "with": 9,
+          "without": 9
+        },
+        {
+          "metric": "outside_flower_bounds",
+          "label": "手前の花を判定する範囲から外れた頂点（9 コマ、各 13 時刻、延べ 82,875,897 点）",
+          "unit": "vertex_samples",
+          "stat": "count",
+          "value": 0
+        }
+      ],
+      "headline": "関節補間は骨長を保ち、投影誤差も減った。測定間隔を広げた旋回ではカプセルで色差が減り、輸送の上積みは見られなかった。通常の間隔では両条件とも全点を測った。",
+      "limitations": [
+        "骨の間引きは補間単体の検査。描画時は全姿勢を渡し、シャッター内の姿勢を補間した。",
+        "実キャラクター 1 体の短い旋回に限る。形と動きは実データ、材質と照明は試験用。",
+        "全計算との差は人物の画素に限り、コマごとの値を等しい重みで平均した。"
+      ],
+      "not_measured": [
+        "元の衣装の質感を含む完成画質",
+        "総描画時間の短縮",
+        "他のカットへの適用"
+      ],
+      "source": "docs/evaluations.md の「関節の回転、途中だけ通る影と照明の移動」"
+    },
+    {
+      "id": "eval.aether.sweep_transport.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "合成した影の通過をどれだけ絞り込めるか。固有色を固定したまま鋭い明暗を運べるか。",
+      "targets": [
+        "aether.laplace"
+      ],
+      "design": "320×400、9 コマ、カプセル 8 本の接写と全身で、両端は全点、中間は分割間隔 1、2、4 の箱と距離で絞り、総当たりと照合。別に 256 点の列で 9 コマの光の移動を合成し、中間 7 コマの輸送と直線補間を比較。",
+      "results": [
+        {
+          "metric": "near_pairs",
+          "label": "接写での詳細な影判定",
+          "unit": "pairs",
+          "stat": "count",
+          "with": 2308777,
+          "without": 9216000
+        },
+        {
+          "metric": "full_pairs",
+          "label": "全身での詳細な影判定",
+          "unit": "pairs",
+          "stat": "count",
+          "with": 2111542,
+          "without": 9216000
+        },
+        {
+          "metric": "differences",
+          "label": "総当たりとの差が 1e-9 を超える延べ画素数の最大",
+          "unit": "pixels",
+          "stat": "max",
+          "value": 0
+        },
+        {
+          "metric": "highlight",
+          "label": "髪の明るい帯の絶対誤差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "with": 0.03285,
+          "without": 12.91
+        },
+        {
+          "metric": "stripes",
+          "label": "縞の上を動く光の絶対誤差",
+          "unit": "rgb_levels",
+          "stat": "mean",
+          "with": 0.041583,
+          "without": 11.25
+        }
+      ],
+      "headline": "合成した影の詳細判定は約 75〜77% 減り、許容差を超えた画素はなかった。固有色を分けた明暗の輸送で二重像を抑えた。",
+      "limitations": [
+        "合成試験の判定回数に候補選別の費用は含めない。実描画では元のメッシュで測り直す点を追加する。",
+        "光は等間隔の 1 次元の列を移動し、固有色は既知。"
+      ],
+      "not_measured": [
+        "実描画の速度向上",
+        "カプセル外の遮蔽物",
+        "光が交差する場合の精度"
+      ],
+      "source": "docs/evaluations.md の「関節の回転、途中だけ通る影と照明の移動」"
+    }
+  ]
+}

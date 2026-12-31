@@ -1,0 +1,2860 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.shorts.lyric_revision.2026-12-12",
+      "date": "2026-12-12",
+      "recorded_on": "2026-12-12",
+      "kind": "records_review",
+      "question": "同じ位置に順に出す歌詞を2行直したとき、映像を保って描画と行別の表示計測を減らせるか",
+      "targets": [
+        "mv.layer.render",
+        "mv.gate.timeline",
+        "mv.gate.lines",
+        "mv.workflow.prepare",
+        "mv.workflow.check"
+      ],
+      "design": "Windowsの実曲抜粋32.5秒、720×1280、24fps、原画9枚、7行。変更前の70f52abdで全描画・行別7層と1層の出力を比較。変更後は標準の縦型歌詞を前版から差分描画し、1層の透明な空きから各行の表示を測定。位置調整版も別に確認した。",
+      "results": [
+        {
+          "metric": "new_states",
+          "label": "新しく描画した状態数",
+          "unit": "frames",
+          "stat": "count",
+          "value": 4
+        },
+        {
+          "metric": "copied_frames",
+          "label": "旧版から維持したコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 601,
+          "n": 780
+        },
+        {
+          "metric": "same_hash",
+          "label": "従来の修正版とPNGが一致したコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 780,
+          "n": 780
+        },
+        {
+          "metric": "layer_seconds",
+          "label": "歌詞の差分描画と通常描画",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 18.799,
+          "without": 25.623,
+          "ratio": 0.73
+        },
+        {
+          "metric": "render_join_seconds",
+          "label": "字幕描画・1層合成・音声結合の合計",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 38.035,
+          "without": 45.172,
+          "ratio": 0.84
+        },
+        {
+          "metric": "timing_seconds",
+          "label": "表示計測の1層と行別7層の比較（層の分割を除く）",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 1.024,
+          "without": 37.984,
+          "ratio": 0.03
+        },
+        {
+          "metric": "face_overlaps",
+          "label": "推定した顔の枠と字幕の重なり（位置調整後・前）",
+          "unit": "events",
+          "stat": "count",
+          "with": 0,
+          "without": 2
+        }
+      ],
+      "headline": "2行の修正で4種類だけ描画。従来の修正版と780枚のPNG・MP4が一致し、表示計測は7層37.98秒から1層1.02秒になった。",
+      "limitations": [
+        "各方式1回の実行記録。別工程も同時に実行し、キャッシュや負荷の影響を分離していない。人手の時間は含まない。",
+        "1層計測は行間に透明なコマが必要。差分描画は標準のShortsLyricLayerで、拍・表示区間・実行環境等が変わらない場合。",
+        "顔の範囲は目視の推定。1ショットの4人・81コマだけを対象にした。"
+      ],
+      "not_measured": [
+        "実歌唱との音節ごとの同期精度、作品の採否",
+        "他のテンプレートや長尺での時間短縮率、トークン差"
+      ],
+      "source": "2026-12-12のローカルCLI実行記録、フレームと動画のSHA-256、工程確認と顔の重なり報告の集計。素材・個人パスは非掲載。"
+    },
+    {
+      "id": "eval.mora_draft.takes.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "実曲の語時刻から発音の下書きを作り、口形に渡せるか",
+      "targets": [
+        "mv.mora-draft",
+        "mv.lipsync"
+      ],
+      "design": "非公開の同曲2テイクを既存のSunoアダプタに通し、語の終了秒を残して実行。別テイクでは行の重複に合わせた診断用の歌詞も試した。採用テイクの読み・語尾・時刻不明の行は制作台本と試聴で補った。",
+      "results": [
+        {
+          "metric": "zero_duration",
+          "label": "問題の語尾で長さゼロを検出したテイク（別テイクは診断用の行数で実行）",
+          "unit": "takes",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "initial_notes",
+          "label": "採用テイクの初回に提案されたモーラ",
+          "unit": "mora",
+          "stat": "count",
+          "value": 100
+        },
+        {
+          "metric": "after_edits",
+          "label": "手直し後に渡したモーラ",
+          "unit": "mora",
+          "stat": "count",
+          "value": 223
+        },
+        {
+          "metric": "frames",
+          "label": "手直し後の口形の重み",
+          "unit": "frames",
+          "stat": "count",
+          "value": 2651
+        }
+      ],
+      "headline": "実曲の採用テイクで100音を下書きし、読み・時刻を手で補って223音から2,651コマの口形を出力。別テイクでも行数を合わせた診断時に同じ語尾の長さゼロを検出した。",
+      "limitations": [
+        "1曲のみ。採用テイクは48語の読み、語尾の長さゼロ1件、語時刻のない2行を要修正として記録。",
+        "別テイクは元の歌詞19行では全行が未対応。診断用に20行にして初めて当該時刻を取り出せた。"
+      ],
+      "not_measured": [
+        "歌唱の発音時刻の推定精度、手直しの時間短縮、別の曲での再現性"
+      ],
+      "source": "ローカルでのアダプタとCLIの実行記録、確認用WAVの照合、口形出力の集計。"
+    },
+    {
+      "id": "eval.lipsync.mouth_track.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "既知の作画座標で、歌唱中の口の位置ずれを抑えられるか",
+      "targets": [
+        "mv.lipsync",
+        "mv.overlay"
+      ],
+      "design": "非公開映像1本の5カット、960×540・24fpsの471コマ。基準は作画側の頭とカメラの変換後の点。カット先頭に固定した場合と、12コマおきと末尾の46点に、ずれを見て選んだ7点を足した補間を比較。全コマの座標も別に入力した。",
+      "results": [
+        {
+          "metric": "max_anchor_error",
+          "label": "口角間の中点の最大ずれ（53点の線形補間とカット先頭固定）",
+          "unit": "px",
+          "stat": "max",
+          "with": 2.98,
+          "without": 41.03
+        },
+        {
+          "metric": "keyframes",
+          "label": "補間に使った位置の指定",
+          "unit": "frames",
+          "stat": "count",
+          "value": 53,
+          "n": 471
+        },
+        {
+          "metric": "identical_weights",
+          "label": "補間と全コマ指定の両方で固定版と重みが一致したコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 471,
+          "n": 471
+        }
+      ],
+      "headline": "既知の作画座標を使った5カット471コマで、先頭固定と比べて口の配置点の最大ずれが41.03pxから2.98pxに減った。発音の重みは同じ。",
+      "limitations": [
+        "1作品の既知の座標から補正点を選んだ。口を描き分ける精度や自然さの評価は含まない。",
+        "急な動きのある1カットは12コマ間隔だけでは最大42.22pxずれた。"
+      ],
+      "not_measured": [
+        "映像からの顔検出と自動追跡の精度、制作時間の短縮率"
+      ],
+      "source": "ローカルでの作画座標と出力位置の照合、10本の合成と口形の比較記録。"
+    },
+    {
+      "id": "eval.lyric_motion.reframe.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "縦画面で顔を避けながら文字の時刻とサイズを保てるか",
+      "targets": [
+        "mv.lyric-motion",
+        "mv.gate.faces",
+        "mv.gate.check"
+      ],
+      "design": "実制作の原画を1つの表情で固定。960×540の4句を座標比と文字サイズを保って540×960に切り出し、同じ24fpsの126コマについて再配置前後を合成。顔の推定枠を指定し、目の小さい別枠で不透明度26/255超の文字が1画素以上重なるコマを数えた。",
+      "results": [
+        {
+          "metric": "left_eye_overlap",
+          "label": "画面左の目の推定枠に文字が入ったコマ（再配置後と前）",
+          "unit": "frames",
+          "stat": "count",
+          "with": 0,
+          "without": 93
+        },
+        {
+          "metric": "text_present",
+          "label": "文字を表示したコマ（再配置後と前）",
+          "unit": "frames",
+          "stat": "count",
+          "with": 126,
+          "without": 126
+        },
+        {
+          "metric": "rerender",
+          "label": "保存した台本から再描画したPNGが一致した枚数",
+          "unit": "frames",
+          "stat": "count",
+          "value": 126,
+          "n": 126
+        }
+      ],
+      "headline": "縦画面の1構図で4句を再配置し、画面左の目の推定枠に文字が入ったコマは93から0になった。全126コマで文字の表示を維持した。",
+      "limitations": [
+        "静止した顔の手指定枠に対する比較。目全体を隠した時間や完成作品の不具合率は表さない。",
+        "行の入力順で配置し、4句中1句は縦組みから横組みに変更。余白は22px。"
+      ],
+      "not_measured": [
+        "実写や動く顔での精度、配信UIとの干渉、読みやすさ、時間短縮率"
+      ],
+      "source": "ローカルの実素材再構成、合成、gateの重なり報告、出力台本からの再描画の照合。"
+    },
+    {
+      "id": "eval.transparent_frames.time.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "リリックモーションと口形の透過連番を、同じ出力でどれだけ速く作れるか",
+      "targets": [
+        "mv.lyric-motion",
+        "mv.lipsync"
+      ],
+      "design": "Windows、Python 3.13.17、論理12 CPU。旧処理（e1e099c）と変更後を同一プロセスで1回ずつ予熱後、先に実行する側を入れ替えながら6組ずつ計測。24fpsで CLI の引数処理から一時領域の書き出し・確定までを含む。新規出力先を毎回使い、計測後にファイル列の SHA-256 を照合。with は変更後。",
+      "results": [
+        {
+          "metric": "lyrics",
+          "label": "実曲の歌詞4句、540×960、126コマ",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.42278,
+          "without": 1.40691,
+          "ratio": 0.3,
+          "pairs": [
+            {
+              "with": 0.43069,
+              "without": 1.47907
+            },
+            {
+              "with": 0.4142,
+              "without": 1.40051
+            },
+            {
+              "with": 0.55123,
+              "without": 1.69437
+            },
+            {
+              "with": 0.48396,
+              "without": 1.4133
+            },
+            {
+              "with": 0.41487,
+              "without": 1.28146
+            },
+            {
+              "with": 0.38131,
+              "without": 1.17154
+            }
+          ]
+        },
+        {
+          "metric": "mouth",
+          "label": "実曲の発音時刻と移動する口の位置、960×540、94コマ",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.40119,
+          "without": 0.80208,
+          "ratio": 0.5,
+          "pairs": [
+            {
+              "with": 0.40927,
+              "without": 0.80019
+            },
+            {
+              "with": 0.39311,
+              "without": 0.70896
+            },
+            {
+              "with": 0.44665,
+              "without": 0.94641
+            },
+            {
+              "with": 0.38874,
+              "without": 0.80398
+            },
+            {
+              "with": 0.41881,
+              "without": 0.82863
+            },
+            {
+              "with": 0.38319,
+              "without": 0.62745
+            }
+          ]
+        },
+        {
+          "metric": "synth",
+          "label": "合成の英字8文字、1920×1080、72コマ",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.47108,
+          "without": 1.45017,
+          "ratio": 0.32,
+          "pairs": [
+            {
+              "with": 0.41585,
+              "without": 1.43022
+            },
+            {
+              "with": 0.50098,
+              "without": 1.75674
+            },
+            {
+              "with": 0.5467,
+              "without": 1.57872
+            },
+            {
+              "with": 0.44117,
+              "without": 1.47013
+            },
+            {
+              "with": 0.43704,
+              "without": 1.38665
+            },
+            {
+              "with": 0.51579,
+              "without": 1.29445
+            }
+          ]
+        },
+        {
+          "metric": "fixed",
+          "label": "同じ発音時刻で口を固定、1920×1080、94コマ",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.74147,
+          "without": 1.85359,
+          "ratio": 0.4,
+          "pairs": [
+            {
+              "with": 0.72961,
+              "without": 1.83318
+            },
+            {
+              "with": 0.79812,
+              "without": 2.03756
+            },
+            {
+              "with": 0.92077,
+              "without": 1.874
+            },
+            {
+              "with": 0.70084,
+              "without": 1.79665
+            },
+            {
+              "with": 0.68148,
+              "without": 1.51495
+            },
+            {
+              "with": 0.75334,
+              "without": 2.10452
+            }
+          ]
+        }
+      ],
+      "headline": "実曲の再構成で歌詞126コマは1.407秒から0.423秒、移動する口形94コマは0.802秒から0.401秒に短縮。合成例を含む全4条件で透過PNGと口形の重みが一致した。",
+      "limitations": [
+        "同じWindows機の短い区間で、移動する口形は手指定の位置を補間。フォント、CPU、ストレージ、同時負荷によって所要時間は変わる。",
+        "元の演出と発音時刻を使用。合成の英字例と固定位置の比較を実曲全体の速度に外挿しない。"
+      ],
+      "not_measured": [
+        "Pythonの起動時間、動画への合成・音入れ・検証を含む総時間、他のOSと低メモリー環境での速度、同期精度と作品の好み"
+      ],
+      "source": "ローカルの旧版と変更版で、実曲の台本と合成入力を再描画し、386コマ分のPNGと2個の重みファイルを各回で比較。"
+    },
+    {
+      "id": "eval.song.revision.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "試写で1行を直すとき、素材の再利用で再出力までの時間は変わるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "合成音12秒、640×360・24fps、3枚の画像と3行の歌詞。2行目の本文・開始・終了を直した同じ時刻表で、元の音源・画像から全て処理する場合と --from を比べた。Windows、Python 3.13.17 の同一プロセスで1回ずつ予熱後、順序を入れ替えながら4組。毎回新しいフォルダーで CLI の引数処理から合成、音入れ、gate・工程照合、確認用ページまで測定。with は --from。",
+      "results": [
+        {
+          "metric": "revision",
+          "label": "確認後の動画と検査記録を作る時間",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 7.0654,
+          "without": 10.71625,
+          "ratio": 0.66,
+          "pairs": [
+            {
+              "with": 7.0276,
+              "without": 11.898
+            },
+            {
+              "with": 7.4075,
+              "without": 10.9045
+            },
+            {
+              "with": 6.7088,
+              "without": 10.528
+            },
+            {
+              "with": 7.1032,
+              "without": 10.2271
+            }
+          ]
+        },
+        {
+          "metric": "frames_reused",
+          "label": "再利用した歌詞コマ数",
+          "unit": "frames",
+          "stat": "count",
+          "value": 212,
+          "n": 288
+        },
+        {
+          "metric": "mp4_match",
+          "label": "両条件で動画の SHA-256 が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "12秒の合成例で1行を直した再出力は中央値10.72秒から7.07秒に短縮。背景と歌詞288コマ中212コマを再利用し、全4組で完成MP4が一致した。",
+      "limitations": [
+        "1台・1種類の合成素材。背景が変わる場合や変更行が多い場合には再利用できる範囲が狭くなる。",
+        "操作に要する時間、Python起動時間、ウォームアップは含めない。"
+      ],
+      "not_measured": [
+        "別のOSと実曲での時間差、編集者の試聴や判断の時間、作品の出来"
+      ],
+      "source": "同じ端末で試写の時刻表を編集して保存し、公開コマンドの処理時間・再利用数と完成MP4のハッシュを照合。"
+    },
+    {
+      "id": "eval.song.windows-encode.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "Windowsで同じ映像の入力間隔を変えても、歌詞の合成動画を同じバイト列で書き出せるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows x86-64、Python 3.13.17、同梱FFmpeg 9.0.2。mv song --demo --size 288x162 --fps 12 --motion impact --anchor upper の合成直後のRGB 144コマを固定。音声を加える前のH.264（crf 18）を4本並行で224回ずつ、設定を交互に切り替えて書き出し。0始まりの試行番号 i を乱数の種にし、コマ j が j % 13 == i % 11 のとき0〜13ミリ秒待ってから1コマずつ渡した。設定ごとに全ファイルのSHA-256を集計。",
+      "results": [
+        {
+          "metric": "default_digests",
+          "label": "変更前の異なるハッシュ数",
+          "unit": "digests",
+          "stat": "count",
+          "value": 53,
+          "n": 224
+        },
+        {
+          "metric": "independent_digests",
+          "label": "x264のcpu-independent=1での異なるハッシュ数",
+          "unit": "digests",
+          "stat": "count",
+          "value": 1,
+          "n": 224
+        }
+      ],
+      "headline": "同じ合成映像を各設定で224回書き出すと、変更前は53種類、変更後は全224回が同じバイト列になった。",
+      "limitations": [
+        "Windows 1台の合成デモで入力の待ち時間を変えた負荷試験。実制作での発生率や処理時間の比較には使えない。",
+        "Windowsの共通RGB書き出しに適用。変更前後では圧縮結果が変わりうる。別のエンコーダーやOS、CPU、バージョン間での一致は保証しない。"
+      ],
+      "not_measured": [
+        "知覚上の画質、実曲の歌詞の同期、音声や配布向けの2パス圧縮、処理速度の優劣"
+      ],
+      "source": "Windowsで再生成テストの失敗を再現し、RGBを固定した同一端末で2設定の出力のSHA-256を比較。"
+    },
+    {
+      "id": "eval.song.tap.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "仮配置した歌詞を曲に合わせ直すとき、再生位置を飛ばさずに連続入力できるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows の Edge で、実曲 110.44 秒・19 行・24 fps の時刻を外し、テキストから 640×360 の試写を作成。既知の歌い出しにブラウザーの再生位置を設定し、従来の開始記録と「次へ」、追加したタップ入力での行移動を比較。入力後の移動が 0.04 秒を超えた回数を数えた。タップ入力では間奏前と最終行の 3 か所で表示終了も記録。保存した JSON で再出力し、実測した文字表示の開始と終了を元の時刻表で作った 1280×720 版の実測値とフレーム単位で比較。 別の試験で、再生中にポインターのボタンを約 180 ms 押し続ける操作を 4 回行い、押し始めと記録時刻の差を確認。",
+      "results": [
+        {
+          "metric": "previous_jumps",
+          "label": "従来の「次へ」で再生位置が変化した回数",
+          "unit": "transitions",
+          "stat": "count",
+          "value": 18,
+          "n": 18
+        },
+        {
+          "metric": "tap_jumps",
+          "label": "タップ入力で再生位置が変化した回数",
+          "unit": "transitions",
+          "stat": "count",
+          "value": 0,
+          "n": 18
+        },
+        {
+          "metric": "measured_intervals",
+          "label": "再出力の文字表示が元と同じ開始・終了コマになった行数",
+          "unit": "lines",
+          "stat": "count",
+          "value": 19,
+          "n": 19
+        },
+        {
+          "metric": "pointer_press",
+          "label": "押し始めと記録時刻の差が 1 ms 以内だった操作",
+          "unit": "presses",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "従来の「次へ」は 18 回中 18 回シーク。タップ入力の行移動はシークなし。再出力で 19 行全ての表示区間が一致した。",
+      "limitations": [
+        "従来の「次へ」は指定行を聴き直す機能で、そのまま残している。",
+        "1曲の既知の時刻で操作を再現した試験。人の反応時間、音声機器の遅延、歌声に対する同期の正しさは評価していない。"
+      ],
+      "not_measured": [
+        "実機のモバイルブラウザー、操作時間の短縮率、試聴での完成度"
+      ],
+      "source": "ローカルの時刻編集画面の操作と、保存結果を使った歌詞動画の再描画・実測。"
+    },
+    {
+      "id": "eval.catalog.editing.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "歌詞の時刻編集、口の動き、文字演出、発音の下書きを目的から探せるか",
+      "targets": [
+        "mv.song",
+        "mv.lipsync",
+        "mv.lyric-motion",
+        "mv.mora-draft"
+      ],
+      "design": "3D 機能あり、実行時調査なしのカタログで、先に目的と想定した道具を決めて変更の前後を比較した。編集の 30 問は tests/test_song_discovery.py に掲載。別に従来の用途 16 問、対象外 6 問、言い換え等 24 問を調べ、操作と工程の ID を全件検索した。対象外だけは結果が空なら想定どおりとした。",
+      "results": [
+        {
+          "metric": "editing_first_before",
+          "label": "編集の目的で先頭が想定どおり（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 16,
+          "n": 30
+        },
+        {
+          "metric": "editing_first_after",
+          "label": "編集の目的で先頭が想定どおり（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 30,
+          "n": 30
+        },
+        {
+          "metric": "controls_before",
+          "label": "従来の工程などが先頭（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 16,
+          "n": 16
+        },
+        {
+          "metric": "controls_after",
+          "label": "従来の工程などが先頭（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 16,
+          "n": 16
+        },
+        {
+          "metric": "out_of_scope_before",
+          "label": "対象外で該当なし（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 3,
+          "n": 6
+        },
+        {
+          "metric": "out_of_scope_after",
+          "label": "対象外で該当なし（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "reworded_before",
+          "label": "言い換え等が想定どおり（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 8,
+          "n": 24
+        },
+        {
+          "metric": "reworded_after",
+          "label": "言い換え等が想定どおり（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 22,
+          "n": 24
+        },
+        {
+          "metric": "id_after",
+          "label": "指定した ID が先頭（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 257,
+          "n": 257
+        }
+      ],
+      "headline": "編集の 30 問で目的の道具が先頭になったのは 16 件から 30 件、言い換え等は 24 問中 8 件から 22 件。",
+      "limitations": [
+        "検索例を見ながら別名と順位付けを調整した回帰確認。新規の利用者から独立に集めた質問ではない。",
+        "「歌詞と曲を同期させる」は外部連携、「目のリグを手直し」は個別のリグ操作が先頭になった。想定した試写・目の工程以外にも妥当な選択肢がある。"
+      ],
+      "not_measured": [
+        "実際の利用者の検索成功率、検索後の作品の出来、所要時間"
+      ],
+      "source": "ローカルの search_catalog による変更前後の順位と該当なしの照合。"
+    },
+    {
+      "id": "eval.job.invalid-shape.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.verify",
+        "mv.resume",
+        "mv.apply-edits",
+        "mv.import-assets"
+      ],
+      "question": "実行記録の構造が壊れたとき、問題の項目を伝え、以前の記録と素材を保てるか",
+      "design": "Windows で JSON として読めるが、記録全体、現在の実行名、工程、出力、プロファイルなどの形が誤っている例を作り、verify 3 例と resume 4 例を実行。別に合成素材のデモを複製し、stages を配列にした状態で歌詞、時刻、素材、絵コンテ、同期結果の更新を各 1 回試した。排他用の .lock を除く全ファイルの相対パスと SHA-256 を比較した。",
+      "results": [
+        {
+          "metric": "correct_diagnosis",
+          "label": "INVALID_INPUT で項目を示し job.json の内容を保持（変更前は再開の 3 例で記録が変化）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "unchanged_inputs",
+          "label": "プロジェクト内にファイルの追加や変更がなかった入力更新（読み込み検査を前倒しする前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        }
+      ],
+      "headline": "検査と再開の 7 例すべてで記録を保持し、更新を試みた 5 例すべてで以前の素材と設定を保持した。",
+      "limitations": [
+        "合成デモと意図的に壊した記録による。形式を検査する前の変更だけを対象とした。",
+        "status は読み取り用で、構造の正しさを判定しない。"
+      ],
+      "not_measured": [
+        "書き込み中の電源断、記録を失った場合の完全復旧、実際の故障頻度"
+      ],
+      "source": "ローカルで実施した CLI の応答とファイル照合。"
+    },
+    {
+      "id": "eval.song.resume.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "試写の編集をページを閉じた後も再開でき、選択した行の歌詞が表示されるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows の Edge を自動操作し、実曲 110.44 秒・19 行・24 fps の先頭を 1 コマ遅らせて保存、閉じて再度開いた。変更前は幅 320、390、1360 px で確認。変更後はさらに幅 560、561、961、1111 px で、保存ファイルを読み込んで再保存し、JSON の全行と時刻を照合した。別の操作で、各行の開始を 1 コマ遅らせ、一覧から行を選び直してアクティブな行を確認した。",
+      "results": [
+        {
+          "metric": "reopen_before",
+          "label": "保存ファイルを開いて編集を再開できた幅（変更前）",
+          "unit": "widths",
+          "stat": "count",
+          "value": 0,
+          "n": 3
+        },
+        {
+          "metric": "reopen_after",
+          "label": "再開して再保存した内容が一致した幅（変更後）",
+          "unit": "widths",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "rejected",
+          "label": "不正なデータで先頭の編集を維持しエラーを示した件数",
+          "unit": "files",
+          "stat": "count",
+          "value": 49,
+          "n": 49
+        },
+        {
+          "metric": "active_before",
+          "label": "1 コマ修正後に選択した行が表示中になった行数（再生位置補正前）",
+          "unit": "lines",
+          "stat": "count",
+          "value": 5,
+          "n": 19
+        },
+        {
+          "metric": "active_after",
+          "label": "1 コマ修正後に選択した行が表示中になった行数（再生位置補正後）",
+          "unit": "lines",
+          "stat": "count",
+          "value": 19,
+          "n": 19
+        }
+      ],
+      "headline": "7 通りの幅で編集を再開し、時刻表の再保存が一致。1 コマ調整後の再生位置で行の表示が 5 行から 19 行全てに改善。",
+      "limitations": [
+        "保存した JSON を選んで再開する。未保存の編集やタップ途中を自動で記録する機能はない。",
+        "同じ音源・行数・行 ID の時刻表に限る。歌詞の差し替えは許すため、同じ音源を使う別案かどうかは利用者が確認する。"
+      ],
+      "not_measured": [
+        "モバイル端末実機、他のブラウザー、歌声と歌詞の一致、人の操作時間"
+      ],
+      "source": "ローカルの試写 HTML とブラウザーが保存した JSON を使った操作、表示、内容の照合。"
+    },
+    {
+      "id": "eval.overlay.sequence.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "合成用の連番を記録した後に差し替わったコマを止め、同じ連番の読み取りを速くできるか",
+      "targets": [
+        "mv.overlay",
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17。合成画像 7 枚のうち 5 枚目を記録後・合成前に差し替え、64×32 と 640×360、番号あり・なしの計 4 条件で照合した。別に、実曲の試写から先頭 720 コマの背景動画と同寸の歌詞 PNG 1 層を固定。1280×720、24 fps。従来と照合＋最大 4 枚先読みを交互に先にして 4 組、frames の生成と RGB バイト列の SHA-256 計算を計時した。",
+      "results": [
+        {
+          "metric": "stopped_before",
+          "label": "差し替えたコマの合成を止めた条件（変更前）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 4
+        },
+        {
+          "metric": "stopped_after",
+          "label": "差し替えたコマの合成を止めた条件（変更後）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "composite",
+          "label": "背景から合成後の画素を取り出す時間",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 9.6843725,
+          "without": 14.533311,
+          "ratio": 0.666,
+          "pairs": [
+            {
+              "with": 9.977515,
+              "without": 15.287166
+            },
+            {
+              "with": 9.727369,
+              "without": 14.504099
+            },
+            {
+              "with": 9.641376,
+              "without": 14.507196
+            },
+            {
+              "with": 9.577674,
+              "without": 14.559426
+            }
+          ]
+        },
+        {
+          "metric": "same_rgb",
+          "label": "全コマの RGB バイト列の SHA-256 が一致した比較",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "差し替えを止めた条件は 0 から 4 件全てへ。720 コマの合成時間は中央値 14.53 秒から 9.68 秒、全比較で画素が一致。",
+      "limitations": [
+        "照合は合成時に読む連番の各ファイルを対象にする。土台の動画や静止画のレイヤー、フォルダー全体の監視は含まない。",
+        "先読みは 1 層の拡縮なしの PNG 連番に限定した。実測は 1 台、1 曲の先頭 30 秒。"
+      ],
+      "not_measured": [
+        "動画のエンコード、入力の一覧作成、書き出し全体、最大メモリ使用量"
+      ],
+      "source": "ローカルでの合成画像の差し替えと、同一の試写素材から合成した画素の計時・照合。"
+    },
+    {
+      "id": "eval.song.revision.readers.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "歌詞の透過画像の検査と合成を変更すると、実曲の修正から試写版の完成までの時間はどう変わるか",
+      "targets": [
+        "mv.song",
+        "mv.overlay",
+        "mv.gate.timeline"
+      ],
+      "design": "Windows、Python 3.13.17。110.44 秒の実曲 1 曲、静止画 14 枚、歌詞 19 行、1280×720、24 fps、2651 コマ。同じ試写を --from で読み込み、1 行の時刻を 3 コマずらして別のフォルダーに書き出した。従来の検査と合成、並行読み込みと合成時の照合を含む変更後を同じプロセスで切り替え、先に実行する方を交互に変えて 4 組。全試行で背景と歌詞 2568 コマを再利用。音声を含む動画の保存、検査、試写ページの生成までを計時した。",
+      "results": [
+        {
+          "metric": "edit",
+          "label": "時刻の修正から試写用動画と検査結果の保存まで",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 130.020803,
+          "without": 156.4432755,
+          "ratio": 0.831,
+          "pairs": [
+            {
+              "with": 131.505946,
+              "without": 150.290136
+            },
+            {
+              "with": 129.640831,
+              "without": 158.390432
+            },
+            {
+              "with": 130.33979,
+              "without": 156.164153
+            },
+            {
+              "with": 129.701816,
+              "without": 156.722398
+            }
+          ]
+        },
+        {
+          "metric": "same",
+          "label": "動画の SHA-256・時刻表・各行の実測値・判定と再利用数が一致した比較",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "実曲の 1 行を直す書き出しは中央値 156.44 秒から 130.02 秒。4 組全てで MP4 と各行の実測値が一致。",
+      "limitations": [
+        "1 台・1 曲・同一箇所の変更。計時中に並行して全テストを実行しなかった。別に全テスト等と重なった試行では変更後の方が遅かった例がある。",
+        "歌詞検査と合成に関係する実装だけを切り替えた。後で導入した静止画の並行保存は両方で使っていない。",
+        "実曲の時刻は未確認で工程は incomplete、作品採用は false。検査の報告は出力先に固有のパスを除いて照合した。"
+      ],
+      "not_measured": [
+        "利用者の操作時間、実際の歌と時刻の同期精度、背景も作り直す初回の出力時間"
+      ],
+      "source": "ローカルで同一の試写プロジェクトを用いた修正の計時、動画と編集・検査結果の照合。"
+    },
+    {
+      "id": "eval.song.stills.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "複数の大きな静止画から同じ設定と画像を短時間で準備できるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17。実曲の試写で保存した RGB の PNG 14 枚（各 2752×1536）と同じ時刻・画面設定を使い、出力先を毎回新しくした。逐次保存と最大 3 枚の並行保存のどちらから始めるかを交互に変えて 4 組。向きや透過の処理、ショットの設定と一覧の作成までを含めて計時し、計時後に相対パス別で SHA-256 を照合した。",
+      "results": [
+        {
+          "metric": "prepare",
+          "label": "画像とショットの設定を準備する時間",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 5.899062,
+          "without": 14.699135,
+          "ratio": 0.401,
+          "pairs": [
+            {
+              "with": 6.058631,
+              "without": 15.032262
+            },
+            {
+              "with": 5.675229,
+              "without": 14.440314
+            },
+            {
+              "with": 5.880891,
+              "without": 14.938569
+            },
+            {
+              "with": 5.917233,
+              "without": 14.459701
+            }
+          ]
+        },
+        {
+          "metric": "identical",
+          "label": "画像・設定・一覧の全 30 ファイルが一致した比較",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "静止画 14 枚の準備は中央値 14.70 秒から 5.90 秒。4 組全てで画像と設定が一致。",
+      "limitations": [
+        "同じ端末で同じ素材を使った比較。新規画像の全形式、1 枚だけの処理、別の CPU で同じ割合の短縮になるとは限らない。",
+        "並行分のキャンバスの上限は 64 MiB の概算。読み込み中の画像と圧縮処理のメモリは別。"
+      ],
+      "not_measured": [
+        "音源の取り込みから動画が完成するまでの時間、最大メモリ使用量"
+      ],
+      "source": "手元の同一素材から出力した画像、ショット設定、タイムライン、一覧の照合と計時。"
+    },
+    {
+      "id": "eval.audio.finite-settings.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.audio.end",
+        "mv.audio.grid",
+        "mv.audio.lows"
+      ],
+      "question": "音声の分析で無限大の設定を見つけたときに、原因の項目を示せるか",
+      "design": "Windows で 4 秒・16 kHz の合成音源に対し、拍の換算・探索で 3 通り、低音で 4 通り、曲末で 2 通りの無限大の指定を使った。通常設定の 3 コマンドは書き出した記録全体を SHA-256 で比較。",
+      "results": [
+        {
+          "metric": "actionable",
+          "label": "無限大の指定にオプション名を含む案内を返した場合（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        },
+        {
+          "metric": "preserved",
+          "label": "通常の解析記録の SHA-256 が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更後は不正な設定 9 例で対象の項目を案内。通常設定の記録は 3 組とも同一。",
+      "limitations": [
+        "以前も不正な設定の結果は保存されなかったが、ゼロ除算や配列の大きさ、JSON 保存のエラーなどになった。"
+      ],
+      "not_measured": [
+        "実曲での推定精度、あらゆる極端な数値での処理"
+      ],
+      "source": "合成した短い WAV と音声の 3 コマンド。"
+    },
+    {
+      "id": "eval.song.selected-ffmpeg.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "起動はできても歌詞 MV を作れない FFmpeg を、素材の処理より前に特定できるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17。既定の 9.0.2 と、別途 ORPHEUS_FFMPEG で指定した 2 つの実行ファイルを比較。n7.1 の一構成に rawvideo の入力、8.0.1 の一構成に libx264 の符号化がなかった。orpheus doctor mv.song、orpheus-start --check、外部素材のない song --demo --size 256x144 を実行し、実際のエラーと新規出力の有無を照合した。",
+      "results": [
+        {
+          "metric": "before",
+          "label": "必要な機能の不足を診断時に検出（変更前）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 2
+        },
+        {
+          "metric": "after",
+          "label": "必要な機能の不足を診断時に検出（変更後）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "prevent",
+          "label": "制作時に出力先の作成前に止まり、必要な機能名を表示（変更後）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "機能の足りない 2 構成とも、出力途中の IO_ERROR から事前の DEPENDENCY_ERROR に変わった。既定の構成ではデモが完成。",
+      "limitations": [
+        "機能の有無は結合したライブラリやビルド設定に依存し、同じ版の FFmpeg が一律に使えないという意味ではない。",
+        "一覧に出ている機能だけを確認する。実ファイルの復号、端末の制限、各フィルターの互換性や実行ファイルの信頼性を保証しない。"
+      ],
+      "not_measured": [
+        "機能一覧を隠すラッパーの実際の動作、他の OS の部分構成、処理時間への影響"
+      ],
+      "source": "同一端末上の 3 構成での環境診断とデモ作成、エラー分類・出力先の照合。"
+    },
+    {
+      "id": "eval.start.late-actions.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.song",
+        "mv.song-history",
+        "mv.cue-movie"
+      ],
+      "question": "処理終了後の中止や履歴の選び直しで、例外や意図しない復元が起きないか",
+      "design": "Windows で Tk の画面を非表示で生成。試写と履歴の終了後の中止処理を直接呼び、復元先を選ぶ間に選択が消える、別の版に変わる場合をダイアログの代役で再現。例外と復元処理の起動を数えた。 また、編集後の合成データを使い、縦 700 と 448 ピクセルのウィンドウで口の位置と幅を選び、各 60 コマの試写を作成。コマンドで作った同じ試写とファイル全体の SHA-256 を照合した。",
+      "results": [
+        {
+          "metric": "rejected",
+          "label": "不要な操作を例外なしで無視し、誤って復元を始めなかった場合（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "movie",
+          "label": "コマンドの試写と一致した画面からの書き出し",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "変更前は 3 例で例外、1 例で別の版の処理を開始。変更後は 4 例とも例外がなく、復元を開始しなかった。",
+      "limitations": [
+        "非表示の画面で順序を作った自動試験。選択が変わったときは復元せず、改めて選べる。"
+      ],
+      "not_measured": [
+        "実際のマウス操作での発生頻度、使いやすさ"
+      ],
+      "source": "Tk の手順試験と .github/check-start-window.py。"
+    },
+    {
+      "id": "eval.song.short-window.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "画面の高さが足りないとき、大きな文字でも試写の設定と操作ボタンまで移動できるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows の Tk ウィンドウで、画面全体の設定は変えずに、文字の dpi 相当値と使用可能な高さを (96,460)、(120,580)、(144,608)、(192,690)、(96,745) とした。デモ、新規、再編集の 3 モード。同じ倍率で変更前のウィンドウの最小高さと変更後の表示高さをそれぞれ使用可能な高さと照合。変更後はホイールとフォーカス移動のイベント、保存先の表示範囲とボタンの位置も確認。",
+      "results": [
+        {
+          "metric": "fit_before",
+          "label": "最小高さが指定した領域に収まる（変更前）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 15
+        },
+        {
+          "metric": "fit_after",
+          "label": "表示が領域に収まり、最後の欄に移動できる（変更後）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 15,
+          "n": 15
+        }
+      ],
+      "headline": "変更前は 15 条件中 12 条件で最小高さが領域を超えた。変更後は全 15 条件で最後の欄と操作ボタンを確認できた。",
+      "limitations": [
+        "同一端末で Tk の倍率と想定する使用可能な高さを変えた試験。タスクバーの位置、複数画面での移動、実機ごとの表示を確認したものではない。",
+        "変更前はウィンドウの最小高さの比較。すべての環境で操作不能だったという意味ではない。"
+      ],
+      "not_measured": [
+        "横幅が最小幅に満たない端末の表示、操作時間、支援技術との連携"
+      ],
+      "source": "Windows のデスクトップ画面におけるウィンドウの寸法、各欄とボタンの表示位置と選択範囲の記録。"
+    },
+    {
+      "id": "eval.workflow.inspection-fields.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.workflow.check",
+        "mv.inspect.check"
+      ],
+      "question": "対象のハッシュだけが一致する壊れた検品記録が、問題なしと扱われないか",
+      "design": "Windows で合成した実行記録に検品を必須とした工程を設定。結果や件数の矛盾と値の欠落 7 例、入れ子の欄の破損 7 例、正常な 3 状態を同じ対象のハッシュで照合。",
+      "results": [
+        {
+          "metric": "invalid",
+          "label": "検品の工程を fail として返した不正な記録（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 14,
+          "n": 14
+        },
+        {
+          "metric": "valid",
+          "label": "検品の状態が保たれた正常例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は 7 例を clean と扱い 7 例で例外。変更後は不正な 14 例を fail とし、正常な 3 状態を区別した。",
+      "limitations": [
+        "合成した工程記録の読み取り試験。検品記録の真正性を保証するものではない。"
+      ],
+      "not_measured": [
+        "実動画の異常の検出精度、作品の採否"
+      ],
+      "source": "test_workflow.py の合成データを用いた記録照合。"
+    },
+    {
+      "id": "eval.catalog.first-run.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "起動画面を探す言葉から試写の作り方にたどり着けるか。ほかのデモも選べるか",
+      "targets": [
+        "mv.song",
+        "mv.fx.demo",
+        "mv.dance.demo",
+        "mv.inspect.demo",
+        "mv.gate.demo"
+      ],
+      "design": "3D 込みのカタログを使い、実行時の調査なしで先頭の候補を変更前後で比較。起動の 18 問は tests/test_first_run_discovery.py に掲載。別の言い方 13 問、ほかのデモ・対象外 20 問、従来の検索例 52 問と全 ID も確認。対象外は候補なしを正解とした。さらに、別の目的 29 問で mv.song が先頭になった数を集計。グループ間に重複がある。",
+      "results": [
+        {
+          "metric": "launcher_before",
+          "label": "起動画面の検索（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 0,
+          "n": 18
+        },
+        {
+          "metric": "launcher_after",
+          "label": "起動画面の検索（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 18,
+          "n": 18
+        },
+        {
+          "metric": "extra_near_before",
+          "label": "起動に関する別の言い方（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 1,
+          "n": 13
+        },
+        {
+          "metric": "extra_near_after",
+          "label": "起動に関する別の言い方（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 10,
+          "n": 13
+        },
+        {
+          "metric": "other_before",
+          "label": "ほかのデモと対象外（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 18,
+          "n": 20
+        },
+        {
+          "metric": "other_after",
+          "label": "ほかのデモと対象外（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 19,
+          "n": 20
+        },
+        {
+          "metric": "legacy_before",
+          "label": "従来の編集、制作工程と対象外（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 52,
+          "n": 52
+        },
+        {
+          "metric": "legacy_after",
+          "label": "従来の編集、制作工程と対象外（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 52,
+          "n": 52
+        },
+        {
+          "metric": "extra_other_before",
+          "label": "別の用途で試写作成が先頭に出た例（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 1,
+          "n": 29
+        },
+        {
+          "metric": "extra_other_after",
+          "label": "別の用途で試写作成が先頭に出た例（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 1,
+          "n": 29
+        },
+        {
+          "metric": "id",
+          "label": "ID を指定すると先頭（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 258,
+          "n": 258
+        }
+      ],
+      "headline": "起動の 18 問は先頭が 0 → 18、別の言い方は 1 → 10 / 13。従来の 52 問と全 258 ID は維持。",
+      "limitations": [
+        "今回の動作確認のために書いた質問で調整を行った。第三者の独立した検索調査にはなっていない。",
+        "「WindowsでMVを作りたい」は制作工程が先頭、「アプリの使い方」などは該当なし。別用途の「オペラの歌詞を知りたい」は変更前後とも試写が先頭に残った。"
+      ],
+      "not_measured": [
+        "起動や制作の所要時間、第三者が検索した際の成功率"
+      ],
+      "source": "ローカルの search_catalog を同じ質問で呼び出し、各候補の ID を照合。"
+    },
+    {
+      "id": "eval.song.migrate-encode.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "Windows の圧縮設定の変更より前に作った試写を開いたとき、同じものと異なるものは何か",
+      "targets": [
+        "mv.song",
+        "mv.overlay"
+      ],
+      "design": "Windows、FFmpeg 9.0.2。以前の設定で出力した合成素材の 12 秒・640×360・24 fps のプロジェクトから --from で確認済み指定を外し、別の場所に 2 回出力。さらに診断用の別プロセスで x264 の cpu-independent=1 だけを外し、同じ素材を再度出力した。元のファイルを維持して各動画と音声を比較。",
+      "results": [
+        {
+          "metric": "same",
+          "label": "新版の 2 回で動画が一致した工程数（背景、合成、音付きの試写）",
+          "stat": "count",
+          "unit": "stages",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "migration",
+          "label": "旧版と新版で動画が一致した工程数",
+          "stat": "count",
+          "unit": "stages",
+          "value": 0,
+          "n": 3
+        },
+        {
+          "metric": "recreated",
+          "label": "以前の圧縮指定に戻した試行で元に一致した工程数",
+          "stat": "count",
+          "unit": "stages",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "png",
+          "label": "変更前後で SHA-256 が一致した透過画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 288,
+          "n": 288
+        }
+      ],
+      "headline": "旧版と新版で映像のバイト列は異なるが、歌詞画像 288 枚と AAC は一致。新版の 2 回は同じ MP4 になった。",
+      "limitations": [
+        "1 つの合成例。設定変更前の Windows では同一入力でも出力が変わる場合があり、以前の設定を指定するだけで元の動画が必ず復元できるという結果ではない。",
+        "元の試写と新版の試写の復号後の RGB の絶対差は 0〜255 の尺度で平均 0.813、最大 51。見た目の許容範囲や作品の採否は判定していない。"
+      ],
+      "not_measured": [
+        "別の機材・素材・エンコーダーでの一致、音や映像に対する人の評価"
+      ],
+      "source": "既存の合成プロジェクトを使った再出力、動画段階ごとの SHA-256、AAC、時刻表、設定、全コマの照合。"
+    },
+    {
+      "id": "eval.song.export-cycle.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "初回試写、歌詞 1 行の再編集、時刻の復元まで、新旧のコマンドで結果と所要時間を比較するとどうか",
+      "targets": [
+        "mv.song",
+        "mv.overlay",
+        "mv.gate.timeline"
+      ],
+      "design": "Windows、Python 3.13.17、FFmpeg 9.0.2。#386 統合後（92fe794fd）と #399 の変更を含む版（d5286fe00）を別々に展開し、同じ依存環境で CLI を毎回新しいプロセスで実行。110.44 秒の実曲 1 曲、静止画 14 枚、歌詞 19 行、1280×720、24 fps、2651 コマ。初回はそれぞれの版で同じ素材から再利用なしで試写を作成。修正は各版の 最初の試写を --from で読み、同じ 1 行の開始を 3 コマ遅らせ、先に実行する方を交互に変えて 4 組。変更後の版で最後の修正結果を読み、元の時刻に戻した。その後、初回の試写もあと 3 組、先に実行する方を交互に変えて比較。全て出力先を分け、プロセスの起動から検査・試写ページ・動画の保存を終えた終了までを計時。",
+      "results": [
+        {
+          "metric": "first",
+          "label": "素材から初回の試写を作成",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 116.7471975,
+          "without": 139.5848315,
+          "ratio": 0.8364,
+          "pairs": [
+            {
+              "with": 144.645221,
+              "without": 254.209066
+            },
+            {
+              "with": 116.620011,
+              "without": 140.483613
+            },
+            {
+              "with": 116.874384,
+              "without": 138.68605
+            },
+            {
+              "with": 114.473298,
+              "without": 136.524269
+            }
+          ]
+        },
+        {
+          "metric": "edit",
+          "label": "1 行を修正して再出力",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 67.0357695,
+          "without": 95.103797,
+          "ratio": 0.7049,
+          "pairs": [
+            {
+              "with": 68.365457,
+              "without": 100.277406
+            },
+            {
+              "with": 68.362238,
+              "without": 96.245361
+            },
+            {
+              "with": 65.709301,
+              "without": 93.962233
+            },
+            {
+              "with": 63.001408,
+              "without": 73.84646
+            }
+          ]
+        },
+        {
+          "metric": "same",
+          "label": "動画の SHA-256・時刻表・実測した各行・判定と再利用数が一致した修正",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "restore",
+          "label": "復元した動画と一致した初回の試写",
+          "unit": "runs",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        }
+      ],
+      "headline": "初回の中央値は 139.58 秒から 116.75 秒、修正の中央値は 95.10 秒から 67.04 秒。4 組とも背景と歌詞 2568 コマを再利用して MP4 が一致し、時刻を戻すと初回 8 回と同じ MP4 を再現。",
+      "limitations": [
+        "1 台・1 曲・同一箇所の変更。旧版、新版の順を 1 組目と 3 組目に用い、残り 2 組は逆順。OS のキャッシュや機器の状態は制御していない。時刻を戻す書き出しは変更後のみ 55.23 秒（1 回の参考値）。",
+        "検査と合成だけを切り替えた同一プロセスでの比較とは異なる。書き出しに関係のない修正も含む 2 時点で、計測中は全テストや別の動画の書き出しを並行しなかった。",
+        "実曲の時刻は未確認。全 17 回の技術検査は成功、工程は incomplete、作品採用は false。実測した各行は出力先に固有のパスを除いて照合した。"
+      ],
+      "not_measured": [
+        "利用者の操作時間、同期精度の主観評価、他機種・他の曲や解像度での速度"
+      ],
+      "source": "ローカルの 2 つの Git スナップショットから実行した song コマンドの時間、動画のハッシュ、時刻表、行ごとの検査、試写の状態と再利用数。"
+    },
+    {
+      "id": "eval.mv.cue-editor-tracks.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "同じ台本で発音と文字の片方だけを直したとき、描画のどこが変わるか",
+      "targets": [
+        "mv.cue-editor",
+        "mv.lipsync",
+        "mv.lyric-motion",
+        "mv.overlay"
+      ],
+      "design": "Windows、Edge。2.5 秒の合成音、2 行 5 文字 6 音、640×360、24 fps。編集画面で「空」を歌う so と ra の境界を 1 コマ遅らせ、次に「空」の文字の時刻を 1 コマ遅らせ、最後に両方の編集を取り消した。元の台本と 3 つの保存結果をそれぞれ lipsync と lyric-motion に渡し、overlay で同じ静止画・音声に重ねた。透過 PNG は各コマの SHA-256 で比較した。",
+      "results": [
+        {
+          "metric": "voice.mouth",
+          "label": "発音を直して変わった口の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 10,
+          "n": 60
+        },
+        {
+          "metric": "voice.glyph",
+          "label": "発音を直して変わった文字の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 0,
+          "n": 60
+        },
+        {
+          "metric": "glyph.glyph",
+          "label": "その後に文字を直して変わった文字の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 27,
+          "n": 60
+        },
+        {
+          "metric": "glyph.mouth",
+          "label": "その後に文字を直して変わった口の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 0,
+          "n": 60
+        },
+        {
+          "metric": "restore",
+          "label": "両方の編集を取り消して元と一致した MP4",
+          "stat": "count",
+          "unit": "videos",
+          "value": 1,
+          "n": 1
+        }
+      ],
+      "headline": "発音の変更では口だけが 10 コマ、続く文字の変更では文字だけが 27 コマ変化。取り消した台本で元の MP4 を再現。",
+      "limitations": [
+        "1 つの合成例での変更箇所。前後の音の補間や文字の演出により、変わるコマ数は台本や指定によって異なる。",
+        "別途、非公開の実曲 1 曲、19 行・182 文字・223 音と 24 bit の整数 PCM WAV で操作した。実曲で確認したのは取り込み、試聴操作、時刻の変更、保存・取り消し・再開まで。"
+      ],
+      "not_measured": [
+        "実曲の変更後の歌唱との同期精度、第三者の使いやすさや作品の評価"
+      ],
+      "source": "ローカルの編集画面で保存した JSON、描き直した各層と口形の重み、音付き MP4 の照合。"
+    },
+    {
+      "id": "eval.song.revision-total.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "question": "同じ曲で歌詞 1 行の開始だけを 3 コマ遅らせ、動画・一覧画像・試写ページを書き出すまでに何秒かかるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17。9f9413ee7 と ef3c3408f を同じ仮想環境で各 1 回準備実行してから、先に実行する版を入れ替えて 4 組計測。実曲 1 曲、1280×720、24 fps、2,651 コマ、歌詞 19 行。旧版の試写を新版で時刻を変えずに再出力。元の試写と MP4・一覧画像・時刻表・タイムライン・歌詞 2,651 コマ・静止画 14 枚の一致を確かめ、新版用の初版とした。毎回 Python を新しく起動し、各版で作った初版と共通の編集時刻から mv --response-json song 新規出力先 --from 初版 --lyrics 時刻表 --quiet を実行し、プロセスの起動から終了までを計時した。背景と歌詞の 2,568 コマを両版で再利用。",
+      "results": [
+        {
+          "metric": "end_to_end",
+          "label": "試写の再編集コマンド全体の所要時間",
+          "unit": "seconds",
+          "stat": "median",
+          "without": 70.91075,
+          "with": 66.66075,
+          "pairs": [
+            {
+              "without": 70.7963,
+              "with": 66.5167
+            },
+            {
+              "with": 66.8048,
+              "without": 70.8701
+            },
+            {
+              "without": 70.9514,
+              "with": 67.6679
+            },
+            {
+              "with": 66.3078,
+              "without": 71.0547
+            }
+          ],
+          "ratio": 0.9401
+        },
+        {
+          "metric": "identical",
+          "label": "試写動画が基準と同一だった組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "faster",
+          "label": "後の版の方が短かった組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "同じ曲の歌詞 1 行を直すとき、再編集は中央値 70.91 秒から 66.66 秒に短縮。4 組とも新版が速く、動画はすべて一致。",
+      "limitations": [
+        "同じ PC と素材 1 組での計測。実行中はほかの検証を休止したが、OS や常駐アプリの負荷・ファイルキャッシュの変動がある。",
+        "旧版の試写に直接同じ修正を加えた移行試験は別枠で 153.61 秒（1 回）。描画コードのハッシュが異なり、背景と歌詞は再描画した。静止画 14 枚は再利用でき、試写の MP4 は同じだった。移行の所要時間は上記の中央値に含めない。",
+        "2 版の間には複数の変更があり、特定の修正の効果は分離していない。全曲を通した技術的な試写で、歌詞時刻の確認と作品採用は未実施。"
+      ],
+      "not_measured": [
+        "初回制作の所要時間、他の機材や曲での速度、第三者の操作時間"
+      ],
+      "source": "公開用の集計のみ。出力後の MP4、一覧画像、時刻表とタイムラインは基準の修正版、独立した静止画 14 枚は初版とそれぞれ SHA-256 で照合。 両版で比較した初版のファイルは試験前後で一致した。"
+    },
+    {
+      "id": "eval.song.reuse-stills.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "歌詞だけを直すとき、正規化済みの静止画を再圧縮せず同じ画像と設定を用意できるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17、Pillow 13.0.0。実曲の試写から引き継いだ RGB PNG 14 枚（各 2752×1536）と同一の時刻・画面設定を使い、9f9413ee7 の保存処理と、前回の記録の読込・画像照合・独立コピーを交互の順序で 4 組実行。ともに毎回新しいフォルダーを使い、ショット設定とタイムラインの作成までを計時。計時後に全ファイルを相対パスと SHA-256 で比較した。",
+      "results": [
+        {
+          "metric": "prepare",
+          "label": "静止画と設定を準備する時間",
+          "unit": "seconds",
+          "stat": "median",
+          "without": 5.289728,
+          "with": 0.5793515,
+          "pairs": [
+            {
+              "without": 5.88761,
+              "with": 0.602624
+            },
+            {
+              "with": 0.57053,
+              "without": 5.320065
+            },
+            {
+              "without": 5.259391,
+              "with": 0.588173
+            },
+            {
+              "with": 0.53865,
+              "without": 5.011285
+            }
+          ],
+          "ratio": 0.11
+        },
+        {
+          "metric": "identical",
+          "label": "全 30 ファイルが一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "未変更の静止画 14 枚と設定の準備は中央値 5.29 秒から 0.58 秒。4 組とも全 30 ファイルが一致。",
+      "limitations": [
+        "単一の端末と素材での比較。画像の変更・記録の欠損などで通常の変換に戻る場合は含まない。",
+        "履歴を独立させるためにファイルをコピーする。保存容量は減らない。"
+      ],
+      "not_measured": [
+        "全曲の書き出し時間の短縮率、初めて使う人の作業時間"
+      ],
+      "source": "同じローカル素材を使い、変更前のコミットと変更後の実装で記録した経過時間と出力ファイルの照合。"
+    },
+    {
+      "id": "eval.project.json-repair.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.status"
+      ],
+      "question": "状態を読めなかったとき、直すファイルと再開方法を日本語で案内できるか",
+      "design": "Windows の Python 3.13 から mv --response-json status を別プロセスで実行。構文誤り・不正な UTF-8・NaN・浮動小数点の範囲外 2 例・整数の桁数超過・深い入れ子を試し、job.json を直して応答のコマンドを実行。正常な入力も 3 例照合。",
+      "results": [
+        {
+          "metric": "located",
+          "label": "入力ファイルを示した例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "guided",
+          "label": "本文と次の操作に日本語を含む例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "resumed",
+          "label": "手で修復後、案内された手順で再開できた例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "unchanged",
+          "label": "正常入力で読み取った値が一致した例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "読み込めない 7 例で元のファイルを保持し、該当ファイルと再開手順を表示。修正後に提示されたコマンドで 7 例とも再開できた。",
+      "limitations": [
+        "桁数制限は 4,300 桁。日本語の有無は仮名を含むかを確認した。数値の範囲外は描画記録を対象とし、ほかの設定では項目別の検査を維持。"
+      ],
+      "not_measured": [
+        "自動修復、第三者にとっての分かりやすさ、全コマンドの言語統一"
+      ],
+      "source": "合成した job.json を使い test_recovery.py でも確認。"
+    },
+    {
+      "id": "eval.workflow.job-records.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.workflow.check"
+      ],
+      "question": "制作工程の確認で描画記録の構造の破損を認識し、直す項目を示せるか",
+      "design": "Windows 上で Remotion のデモを描画・検証し、コピーした job.json の stages と現在の実行 ID 各 3 例、入力のハッシュ表とジョブ ID 各 1 例を変更。別プロセスで mv workflow check を実行。元の記録に戻して再確認。",
+      "results": [
+        {
+          "metric": "identified",
+          "label": "問題の欄を示し描画工程で失敗とした例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "internal",
+          "label": "内部エラーになった例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 8
+        },
+        {
+          "metric": "restored",
+          "label": "記録を戻した後に描画工程を通過した例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 1,
+          "n": 1
+        }
+      ],
+      "headline": "描画記録を壊した 8 例すべてで描画工程の問題として該当欄を表示。記録の復元後に再び描画工程を通過した。",
+      "limitations": [
+        "描画工程の確認のみ。ほかの工程の完了や作品の採否は扱っていない。"
+      ],
+      "not_measured": [
+        "実素材での発生頻度、第三者が自力で復元できるか"
+      ],
+      "source": "合成デモの正常な描画記録を基準にし、test_workflow.py の固定入力でも確認。"
+    },
+    {
+      "id": "eval.project.messages-ja.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.init",
+        "mv.status",
+        "mv.validate"
+      ],
+      "question": "プロジェクトの設定や入力に問題があるときに日本語の案内を表示しつつ、終了コードと修復に必要な項目を維持できるか",
+      "design": "Windows で合成デモを使い、切り出し開始と幅、使用中のプロジェクト、元音源・歌詞・拍・画像・絵コンテを変えた場合を --response-json で実行。通常のエラー出力は fps に 0 を指定。変更前後の終了コード、JSON のエラーコード・復旧用入力 ID、本文の仮名の有無を確認。",
+      "results": [
+        {
+          "metric": "ja",
+          "label": "日本語の案内を表示したケース（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        },
+        {
+          "metric": "codes",
+          "label": "エラーコードと必要な入力 ID が変わらなかった JSON 応答",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "return",
+          "label": "終了コードが 1 のままの例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        }
+      ],
+      "headline": "9 例とも日本語で案内し、終了コードは変更なし。8 件の JSON は元のエラーコードと入力 ID を維持した。",
+      "limitations": [
+        "エラーの一部を選んだ検査。外部ツールの原文や既存の互換性検査で固定された文言などは残る。"
+      ],
+      "not_measured": [
+        "日本語の読みやすさや、実際に修復できる利用者の割合"
+      ],
+      "source": "tests/test_cli_response.py、tests/test_recovery_runtime.py、tests/test_pipeline.py と同種のローカル CLI 実行。"
+    },
+    {
+      "id": "eval.deliver.incomplete-video.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.deliver.join",
+        "mv.deliver.review-copy"
+      ],
+      "question": "末尾が欠けた動画が、途中まで復号できたコマ数で納品されないか",
+      "design": "Windows、160×96、12 fps、合成した 24 コマの MP4 の先頭 92% のみを保存し、join と review-copy に渡した。別途、入力と中間ファイルの復号が正常なコマ数を返しながら失敗する場合を模擬。正常な同じ映像でも出力を照合。",
+      "results": [
+        {
+          "metric": "damaged",
+          "label": "実際に破損させたファイルで出力を止めた経路",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "simulated",
+          "label": "復号失敗を模擬し出力を止めた場合",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "preserved",
+          "label": "通常の出力の SHA-256 が修正前後で一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "変更前の join は 22 コマを合格として出力。変更後は破損動画の 2 経路と模擬した 4 例で保存を停止、正常な 2 組の動画は一致。",
+      "limitations": [
+        "確認用の版はそのまま複製する設定。修正前の review-copy は破損動画を検査不合格として出力していた。"
+      ],
+      "not_measured": [
+        "復号器が異常を報告しない欠落、実曲の同期や見栄え"
+      ],
+      "source": "test_deliver.py と同じ乱数シードによる合成動画の試験。"
+    },
+    {
+      "id": "eval.deliver.recovery.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.deliver.join",
+        "mv.deliver.review-copy"
+      ],
+      "question": "仕上げの検査や記録に失敗した場合、以前の動画と記録の両方が残るか",
+      "design": "Windows で色の異なる 12 コマの動画 2 本を FFmpeg で生成し、結合と確認用のコピーでそれぞれ 1 本目を保存した後、2 本目への上書きを指定。動画検査または実行ファイルの情報取得で 0.6 秒の上限を超えるテスト用プログラムを呼ぶ 2 ケースと、JSON 書き込み時に OSError を発生させる 1 ケースを試した。前後の MP4 と JSON の SHA-256 を照合し、原因を取り除いた後の再実行も確認。",
+      "results": [
+        {
+          "metric": "before",
+          "label": "変更前に以前の動画と記録が両方残った例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 6
+        },
+        {
+          "metric": "preserved",
+          "label": "変更後に以前の動画と記録が両方残った例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        }
+      ],
+      "headline": "変更前は 6 例すべてで動画だけが変わった。変更後は 6 例とも以前の 2 ファイルを保持し、再実行も成功。",
+      "limitations": [
+        "保存中にエラーを返すケースの比較。ディスク障害や電源断で 2 ファイルが同時に更新されることを保証しない。"
+      ],
+      "not_measured": [
+        "実作品の採用、ネットワークドライブでの動作"
+      ],
+      "source": "ローカルで合成動画の結合と確認用コピーを実行し、仕上げ段階に失敗を注入した。"
+    },
+    {
+      "id": "eval.song.history.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.song-history",
+        "mv.song"
+      ],
+      "question": "試写の変更前後をまとめて保管して、元の内容を別々に復元できるか",
+      "design": "Windows の実曲 1 曲、1280×720、24 fps、2,651 コマ。初版と、歌詞 1 行の開始を 3 コマ遅らせた版を使用。初版のみと両版をそれぞれ新しい履歴ファイルにまとめて読み取り検査し、増加したファイルサイズと個別フォルダーの合計を比較。別々の空き領域に両版を復元して相対パス・各ファイルの SHA-256・空ディレクトリを照合した。",
+      "results": [
+        {
+          "metric": "both",
+          "label": "2 版を合わせたサイズ",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 475592808,
+          "without": 805763440,
+          "ratio": 0.59
+        },
+        {
+          "metric": "second",
+          "label": "修正版を加えたときのサイズの差",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 93368910,
+          "without": 402800719,
+          "ratio": 0.232
+        },
+        {
+          "metric": "restored",
+          "label": "復元して元の内容と一致したファイル",
+          "unit": "files",
+          "stat": "count",
+          "value": 5443,
+          "n": 5443
+        }
+      ],
+      "headline": "2 版の個別合計 805.8 MB に対し、履歴は 475.6 MB。復元した全 5,443 ファイルが一致。",
+      "limitations": [
+        "同じデータを 1 回だけ保存。圧縮なし。音源・背景や歌詞の変更範囲により結果は異なる。",
+        "元フォルダーを自動削除しないため、保管中はその分の空きも必要。復元した画像を片方で上書きして、他方・元画像・保管ファイルが変わらないことを確認した。"
+      ],
+      "not_measured": [
+        "ファイルシステムの割当量、書き出し中の最大容量、長期保存後の復旧率"
+      ],
+      "source": "同じ素材と時刻表から出力した 2 版と、保管・復元したファイルの照合。"
+    },
+    {
+      "id": "eval.cue-movie.preview.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.cue-movie",
+        "mv.cue-editor",
+        "mv.lipsync",
+        "mv.lyric-motion",
+        "mv.overlay"
+      ],
+      "question": "発音と文字を編集した台本から、個別の連番を残さず試写を書き出せるか",
+      "design": "合成素材ではブラウザーで保存した台本を使い、口形と文字の透過連番を合成する経路と動画に直接送る経路を比較。実曲 1 曲では 110.44 秒の WAV と 19 行・223 音・182 文字の編集済み台本を単色背景に重ねた。音源と試写の音声をモノラル 12 kHz にそろえ、5・55・93 秒からそれぞれ 1 秒の波形を前後 100 ms の範囲で相互相関により照合した。",
+      "results": [
+        {
+          "metric": "matched",
+          "label": "合成例で復号した映像が一致したコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 60,
+          "n": 60
+        },
+        {
+          "metric": "song",
+          "label": "実曲の試写（1280×720、24 fps）",
+          "unit": "frames",
+          "stat": "count",
+          "value": 2651
+        },
+        {
+          "metric": "aligned",
+          "label": "実曲で音声の時差が 0 サンプルだった区間",
+          "unit": "intervals",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "files",
+          "label": "書き出し先のファイル（MP4 と JSON 2 件）",
+          "unit": "files",
+          "stat": "count",
+          "value": 3
+        }
+      ],
+      "headline": "合成例の映像は 60 コマすべて一致。実曲の試写は 2,651 コマ、音声を照合した 3 区間でずれを検出しなかった。",
+      "limitations": [
+        "同一 Windows 環境の固定位置の口形。合成例では無音の MP4 がバイト単位で一致。音声付きは復号映像で比較した。",
+        "実曲で照合したのは音源と試写内の音声。発音の時刻自体や口形・文字の良し悪しは調べていない。"
+      ],
+      "not_measured": [
+        "人による操作と採否、他の曲・機種での再現性、可変フレームレートの動画"
+      ],
+      "source": "ローカルの合成例と実曲 1 曲の編集・書き出し検査。"
+    },
+    {
+      "id": "eval.sequence.fixed-parts.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.lipsync",
+        "mv.lyric-motion"
+      ],
+      "question": "34 件の変更前後で実曲由来の口形と文字を同じ内容で描く時間はどう変わったか",
+      "design": "Windows、Python 3.13.17、Pillow 13.0.0、同じ uv.lock。#368 統合後の 7043880ed と #402 統合後の 9f9413ee7 を別々のプロセスで実行。実曲から再構成した 11 音と移動台本 9 点、別区間の 4 句・11 文字を使用。各版・各コマンド 1 回ずつの予行を除き、先に実行する版を交互に変えて 6 組。24 fps、CLI の引数処理から新規出力先へのファイルの保存までを計時。計時後に全ファイルの相対パスと SHA-256 を照合。with は #402 統合後。",
+      "results": [
+        {
+          "metric": "mouth",
+          "label": "口形 94 コマと重み（960×540）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.42589750000000004,
+          "without": 0.803932,
+          "ratio": 0.5298,
+          "pairs": [
+            {
+              "with": 0.54465,
+              "without": 1.102847
+            },
+            {
+              "with": 0.498523,
+              "without": 1.020359
+            },
+            {
+              "with": 0.426802,
+              "without": 0.833719
+            },
+            {
+              "with": 0.386454,
+              "without": 0.759421
+            },
+            {
+              "with": 0.424993,
+              "without": 0.774145
+            },
+            {
+              "with": 0.353942,
+              "without": 0.720016
+            }
+          ]
+        },
+        {
+          "metric": "lyrics",
+          "label": "文字 126 コマ（540×960）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.4835445,
+          "without": 1.3483105,
+          "ratio": 0.3586,
+          "pairs": [
+            {
+              "with": 0.612782,
+              "without": 1.421574
+            },
+            {
+              "with": 0.448413,
+              "without": 1.590769
+            },
+            {
+              "with": 0.472919,
+              "without": 1.285219
+            },
+            {
+              "with": 0.49417,
+              "without": 1.358776
+            },
+            {
+              "with": 0.507264,
+              "without": 1.337845
+            },
+            {
+              "with": 0.418957,
+              "without": 1.28134
+            }
+          ]
+        }
+      ],
+      "headline": "実曲の一部を用いた比較で、口形は 0.804 秒から 0.426 秒、文字は 1.348 秒から 0.484 秒。全試行で PNG と口形の重みが一致。",
+      "limitations": [
+        "比較対象の 2 版ともに利用できる、個別の透過連番の出力。プロセス起動・モジュールの初回読み込み・事後の照合は時間に含めていない。",
+        "同じ Windows PC と書体による計測。元の時刻や歌詞は非公開で、公開用の合成入力とは異なる。"
+      ],
+      "not_measured": [
+        "動画全体の短縮率、制作画面の操作性、同期の自然さ、作品の採否"
+      ],
+      "source": "固定した 2 版で実曲由来の素材を描画し、予行を含む各 14 回の出力を照合。"
+    },
+    {
+      "id": "eval.sequence.fixed-demo.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.lipsync",
+        "mv.lyric-motion"
+      ],
+      "question": "公開できる合成素材と固定した 2 版で連番の処理時間と出力の一致を追試できるか",
+      "design": "Windows、Python 3.13.17、Pillow 13.0.0、同じ uv.lock、日本語の書体は Noto Serif JP。#368 統合後の 7043880ed と #402 統合後の 9f9413ee7 を別々のプロセスで実行。公開例から作った 11 音と移動台本 9 点、発音例と同じ歌詞を繰り返した 4 句・10 文字を使用。各版・各コマンド 1 回ずつの予行を除き、先に実行する版を交互に変えて 6 組。24 fps、CLI の引数処理から新規出力先へのファイルの保存までを計時。計時後に全ファイルの相対パスと SHA-256 を照合。with は #402 統合後。",
+      "results": [
+        {
+          "metric": "mouth",
+          "label": "口形 94 コマと重み（960×540）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.493682,
+          "without": 0.7585275,
+          "ratio": 0.6508,
+          "pairs": [
+            {
+              "with": 0.49835,
+              "without": 0.76949
+            },
+            {
+              "with": 0.516896,
+              "without": 0.793218
+            },
+            {
+              "with": 0.489014,
+              "without": 0.747565
+            },
+            {
+              "with": 0.519271,
+              "without": 0.725639
+            },
+            {
+              "with": 0.468446,
+              "without": 0.726542
+            },
+            {
+              "with": 0.476841,
+              "without": 0.893457
+            }
+          ]
+        },
+        {
+          "metric": "letters",
+          "label": "文字 126 コマ（540×960）",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.427303,
+          "without": 1.177177,
+          "ratio": 0.363,
+          "pairs": [
+            {
+              "with": 0.46074,
+              "without": 0.81544
+            },
+            {
+              "with": 0.308041,
+              "without": 0.917368
+            },
+            {
+              "with": 0.282582,
+              "without": 1.10986
+            },
+            {
+              "with": 0.427503,
+              "without": 1.260624
+            },
+            {
+              "with": 0.427103,
+              "without": 1.261023
+            },
+            {
+              "with": 0.432623,
+              "without": 1.244494
+            }
+          ]
+        }
+      ],
+      "headline": "公開用の合成例で、口形は 0.759 秒から 0.494 秒、文字は 1.177 秒から 0.427 秒。全試行で PNG と口形の重みが一致。",
+      "limitations": [
+        "比較対象の 2 版ともに利用できる、個別の透過連番の出力。プロセス起動・モジュールの初回読み込み・事後の照合は時間に含めていない。",
+        "同じ Windows PC と書体による計測。書体やマシン、実行時の負荷で値は変わる。実曲を使った測定の再現値ではない。"
+      ],
+      "not_measured": [
+        "動画全体の短縮率、制作画面の操作性、同期の自然さ、作品の採否"
+      ],
+      "source": "tools/compare_sequences.py と公開の合成例。フォントの SHA-256 は b7e0d299a21bd2009eff27aca5e9508c75ab494de222f96bd0bbe355a8d8ced5。"
+    },
+    {
+      "id": "eval.subtitles.publish.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.export.subtitles",
+        "mv.lyric-motion",
+        "mv.song"
+      ],
+      "question": "時刻の異常や書き換えの途中でエラーが発生したとき、以前の字幕が残るか",
+      "design": "Windows で合成した歌詞を使用。時刻の異常 8 例、出力 4 種と記録の置換を 1 箇所ずつ止めた 5 例を比較。通常の入力は日英の透過 PNG 計 72 コマ、歌詞 3 形式の読み取り結果、字幕・概要欄 4 ファイルの SHA-256 を修正前後で照合。",
+      "results": [
+        {
+          "metric": "invalid",
+          "label": "原因を示し書き換えなかった時刻の異常",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "rollback",
+          "label": "以前の一式を維持した置換失敗（修正前は 1）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "same",
+          "label": "通常の出力が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 79,
+          "n": 79
+        }
+      ],
+      "headline": "修正前は異常な時刻 4 例と置換失敗 4 例で前の字幕が変化。修正後は全 13 例で保持、通常の出力 79 組が一致。",
+      "limitations": [
+        "単一の書き手に対し、置換失敗は一度ずつ模擬した。"
+      ],
+      "not_measured": [
+        "強制終了や停電からの復旧、字幕の同期精度"
+      ],
+      "source": "合成した字幕と lyric-motion のコマ、test_subtitles.py。"
+    },
+    {
+      "id": "eval.song.source-inputs.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "targets": [
+        "mv.init",
+        "mv.song"
+      ],
+      "question": "音源・歌詞・画像の場所や音源の内容を誤っても、対象を特定して同じ出力先でやり直せるか",
+      "design": "Windows で mv init と mv song を別プロセスから実行。音源と歌詞、song の画像で、存在しないファイルとフォルダーを試した。両コマンドで空の音源と音声以外のデータも使用。失敗した入力を正しいファイルに置き換え、同じ引数で再実行した。",
+      "results": [
+        {
+          "metric": "user_message",
+          "label": "冒頭に日本語と対象のファイルを表示した例（変更前は 4）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 14,
+          "n": 14
+        },
+        {
+          "metric": "located",
+          "label": "パスの誤りを復旧情報の required_inputs に記録した例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 10,
+          "n": 10
+        },
+        {
+          "metric": "conversion",
+          "label": "変換の失敗で確認項目と終了コードの案内を表示した例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "after_repair",
+          "label": "手動で入力を直して同じ出力先に再実行できた例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 14,
+          "n": 14
+        }
+      ],
+      "headline": "14 例とも本文の冒頭で対象を示した。元のファイルは保持され、入力を直すと init の 6 例で音源の変換、song の 8 例で試写の作成ができた。",
+      "limitations": [
+        "平仮名と入力パスが先頭行に含まれることを検査。変換には FFmpeg、試写には合成音源・画像と 1 行の歌詞を使用した。復旧は手動で入力を差し替えた。"
+      ],
+      "not_measured": [
+        "OS 間の表示の差、利用者がエラーから復旧する時間、楽曲の品質"
+      ],
+      "source": "test_new_project.py と test_song.py でも回帰を検査。"
+    },
+    {
+      "id": "eval.sheet.keep-inputs.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.sheet"
+      ],
+      "question": "比較表示で入力を上書きしたり、記録の更新に失敗したときに以前の画像・動画を失ったりしないか",
+      "design": "Windows 上の合成連番と 2 本の 5 コマの動画で、出力先の衝突を 4 通り、記録の置換失敗を 3 通り再現。通常設定では単体の PNG・段組みの JPEG・左右比較の MP4 と、場所を除いた各記録を SHA-256 で比較。",
+      "results": [
+        {
+          "metric": "protected",
+          "label": "入力と出力の衝突を止めた例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "restored",
+          "label": "置換失敗後も以前の一式を保った例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "same",
+          "label": "出力と記録が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "連番・タイムライン・比較動画に上書きした 4 例を停止。記録が保存できない 3 例で以前の一式を保持。通常出力 3 組が一致。",
+      "limitations": [
+        "記録の比較では一時フォルダのパスを除外。置換失敗は一度ずつ模擬。"
+      ],
+      "not_measured": [
+        "複数プロセスからの同時書き込み、強制終了時の復元"
+      ],
+      "source": "test_sheet.py・test_sheet_compare.py に対応する合成素材の試験。"
+    },
+    {
+      "id": "eval.render.recovery.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.render",
+        "mv.verify",
+        "mv.resume"
+      ],
+      "question": "試写に失敗した後も直前の動画を検査でき、本番と試写の往復で余分な描画を避けられるか",
+      "design": "Windows の Remotion で 640×360 の合成デモを描画。本番の描画・検査後、存在しないブラウザーを指定して試写を失敗させ、検査を再実行。ブラウザー指定を戻し、試写→本番→試写の順に描画、最後に再検査。変更前後それぞれ新しいプロジェクト 1 件で、処理の終了コード、job.json の参照と実際の runs を照合した。",
+      "results": [
+        {
+          "metric": "directories",
+          "label": "成功・失敗を含む作成済みの描画フォルダー",
+          "unit": "folders",
+          "stat": "count",
+          "with": 3,
+          "without": 5,
+          "ratio": 0.6
+        },
+        {
+          "metric": "reuse",
+          "label": "本番と試写の切り替えで既存の動画を選べた回数",
+          "unit": "switches",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "試写失敗後の再検査が成功。本番と試写の往復で既存の 2 本を再利用し、失敗分を含む描画フォルダーは 5 個から 3 個になった。",
+      "limitations": [
+        "初回の失敗や未検査のフォルダーは成功扱いしない。以前の版で既に壊れていた参照先を過去のフォルダー名から推定していない。",
+        "同じ入力・設定の再利用であり、入力が変わった場合や記録と異なる出力は再描画する。"
+      ],
+      "not_measured": [
+        "異なる実曲や制作端末での所要時間、作品としての採用"
+      ],
+      "source": "合成デモの作成、描画失敗、再検査、プロファイルの往復を実行した前後の比較。"
+    },
+    {
+      "id": "eval.workflow.brief.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "static_proxy",
+      "question": "工程計画と確認の出力を短くしても、保存した根拠と注意事項を追えるか",
+      "targets": [
+        "mv.workflow.plan",
+        "mv.workflow.check",
+        "workflow.lyric_mv_fx"
+      ],
+      "design": "本編用の下書き比較で実際に使われた 3 件の歌詞付き fx-timeline を Windows で再確認。計画と確認それぞれで with は --brief、without は既定の JSON。UTF-8 の標準出力を計測。計画ファイルはバイト列、確認は --out の保存結果と既定出力の JSON 全体を比較。入力を欠いた別の例も実行した。",
+      "results": [
+        {
+          "metric": "plan_bytes",
+          "label": "計画の出力（3 件の合計）",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 1020,
+          "without": 10701,
+          "ratio": 0.1
+        },
+        {
+          "metric": "check_bytes",
+          "label": "完了時の確認出力（3 件の合計）",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 2474,
+          "without": 75679,
+          "ratio": 0.03
+        },
+        {
+          "metric": "incomplete_bytes",
+          "label": "入力が足りないときの確認出力（1 件）",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 955,
+          "without": 8876,
+          "ratio": 0.11
+        },
+        {
+          "metric": "review_checks",
+          "label": "出力に残した警告・未実施の項目（3 件の合計）",
+          "unit": "checks",
+          "stat": "count",
+          "value": 14
+        }
+      ],
+      "headline": "3 件合計で計画 10,701 → 1,020 バイト、工程確認 75,679 → 2,474 バイト。確認用の JSON 全体が一致し、警告・未実施 14 件の項目名と状態を表示。",
+      "limitations": [
+        "表示量はファイル名や絶対パスの長さ、警告の内容で変わる。各説明は 120 字までで、全項目の根拠を見るには詳細の参照が必要。",
+        "同じ楽曲とカット表の 3 例。入力不足の例は合成した 1 件。"
+      ],
+      "not_measured": [
+        "参加者の消費トークン、全文を開き直す頻度、理解度、制作時間"
+      ],
+      "source": "手元で同じ計画を使って両方の表示を照合。入力不足はどちらも終了コード 1。完了した 3 件も作品採用は false。"
+    },
+    {
+      "id": "eval.mv_draft.caption_checks.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "question": "行別に字幕を描いた 3 件の下書きで、同じ透明画像の再展開を減らすと、確認と合成はどれだけ変わるか",
+      "targets": [
+        "mv.workflow.check",
+        "mv.overlay",
+        "mv.deliver.join",
+        "mv.gate.timeline",
+        "mv.gate.check",
+        "workflow.lyric_mv_fx"
+      ],
+      "design": "本編下書きの独立比較で作られた 3 件の入力を再利用。without は開始時の main 263a67cc、with は同じ全透明画像の再展開を減らした実装。Windows、Python 3.13.17、2 論理 CPU に固定、共通の FFmpeg。960×540、30 fps、各 2,687 コマ、歌詞 13 行をそれぞれ全尺の透過 PNG 連番で合成。工程確認は保存済みの計画に workflow check --out を各 1 回、合成は保存済みレイヤーを読み圧縮前の全画面を 1 コマずつハッシュ化。各試験で新旧を直列実行し、組ごとに順番を入れ替えた。別途、各例の背景映像と透過連番がそろった状態から、mv overlay（H.264、CRF 15）と mv deliver join（元の WAV、フェードなし）を毎回新しい出力先で実行。両 CLI の起動から検査完了までの実時間を合計。",
+      "results": [
+        {
+          "metric": "check_1_s",
+          "label": "工程確認（CLI を起動してから終了まで）・制作例 1",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 64.672,
+          "without": 237.691,
+          "ratio": 0.27
+        },
+        {
+          "metric": "check_2_s",
+          "label": "工程確認（CLI を起動してから終了まで）・制作例 2",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 49.651,
+          "without": 174.341,
+          "ratio": 0.28
+        },
+        {
+          "metric": "check_3_s",
+          "label": "工程確認（CLI を起動してから終了まで）・制作例 3",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 65.013,
+          "without": 231.462,
+          "ratio": 0.28
+        },
+        {
+          "metric": "check_s",
+          "label": "工程確認（CLI を起動してから終了まで）・3 件の合計",
+          "unit": "seconds",
+          "stat": "total",
+          "with": 179.336,
+          "without": 643.494,
+          "ratio": 0.28
+        },
+        {
+          "metric": "overlay_1_s",
+          "label": "合成処理（圧縮前の全コマを照合）・制作例 1",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 31.819,
+          "without": 123.65,
+          "ratio": 0.26
+        },
+        {
+          "metric": "overlay_2_s",
+          "label": "合成処理（圧縮前の全コマを照合）・制作例 2",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 30.642,
+          "without": 116.462,
+          "ratio": 0.26
+        },
+        {
+          "metric": "overlay_3_s",
+          "label": "合成処理（圧縮前の全コマを照合）・制作例 3",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 32.169,
+          "without": 122.717,
+          "ratio": 0.26
+        },
+        {
+          "metric": "overlay_s",
+          "label": "合成処理（圧縮前の全コマを照合）・3 件の合計",
+          "unit": "seconds",
+          "stat": "total",
+          "with": 94.63,
+          "without": 362.829,
+          "ratio": 0.26
+        },
+        {
+          "metric": "to_mp4_1_s",
+          "label": "合成と圧縮から音声結合まで・制作例 1",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 98.435,
+          "without": 171.134,
+          "ratio": 0.58
+        },
+        {
+          "metric": "to_mp4_2_s",
+          "label": "合成と圧縮から音声結合まで・制作例 2",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 96.253,
+          "without": 170.412,
+          "ratio": 0.56
+        },
+        {
+          "metric": "to_mp4_3_s",
+          "label": "合成と圧縮から音声結合まで・制作例 3",
+          "unit": "seconds",
+          "stat": "single_run",
+          "with": 101.0,
+          "without": 174.464,
+          "ratio": 0.58
+        },
+        {
+          "metric": "to_mp4_s",
+          "label": "合成と圧縮から音声結合まで・3 件の合計",
+          "unit": "seconds",
+          "stat": "total",
+          "with": 295.689,
+          "without": 516.009,
+          "ratio": 0.57
+        },
+        {
+          "metric": "mp4_matches",
+          "label": "固定版・改善版ともに匿名判定で使った音付き MP4 と一致した制作例",
+          "stat": "count",
+          "unit": "cases",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "sources",
+          "label": "1 件あたり照合する画像",
+          "unit": "files",
+          "stat": "count",
+          "value": 34931
+        },
+        {
+          "metric": "duplicates",
+          "label": "同じ全透明画像（1 件あたり）",
+          "unit": "files",
+          "stat": "count",
+          "value": 32759
+        },
+        {
+          "metric": "matching_frames",
+          "label": "合成後、圧縮前の RGB の SHA-256 が一致したコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 8061
+        },
+        {
+          "metric": "same_reports",
+          "label": "出力先の表記をそろえて一致した報告ファイル",
+          "unit": "files",
+          "stat": "count",
+          "value": 17
+        },
+        {
+          "metric": "same_images",
+          "label": "バイト列が同じ確認画像",
+          "unit": "files",
+          "stat": "count",
+          "value": 24
+        }
+      ],
+      "headline": "字幕合成から音付き MP4 まで 3 件合計 516.0 → 295.7 秒（42.7% 短縮）。全 3 件で元の MP4 と一致。別に測った工程確認は 72.1% 短縮。",
+      "limitations": [
+        "同じ 1 曲・同じカット表で全透明の画像が約 94% を占めた。短い連番、常に絵が動く素材、装飾、別の機器への一般化はできない。",
+        "各例、各版 1 回。ファイルキャッシュや同時負荷の影響は残る。圧縮前の合成試験と音付き MP4 の試験は処理が重複し、足せない。背景映像と字幕連番の作成は含まない。",
+        "非公開の素材・計画を別の環境からそのまま再実行することはできない。今後の回帰は合成入力でも検証する。"
+      ],
+      "not_measured": [
+        "参加者を新たに分けた制作全体の所要時間やトークン、知覚品質、採否"
+      ],
+      "source": "手元で固定版のコードなど 230 ファイルを Git と照合。JSON 11 件、Markdown 6 件は出力先のみを置換して比較し、JPEG 24 件と合成後の RGB は SHA-256 で照合。比較時の映像と音付き MP4 も、両版で再度書き出したファイルの SHA-256 と照合。"
+    },
+    {
+      "id": "eval.production.revisions.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "表示だけを直したときに変更範囲を限定し、履歴を保てるか。",
+      "targets": [
+        "mv.song",
+        "mv.song-history",
+        "mv.archive.restore",
+        "mv.archive.verify",
+        "mv.layer.render",
+        "workflow.stills_lyric_shorts"
+      ],
+      "design": "3曲の初稿と試聴後の時刻修正版を保管し、新規フォルダーで再読込。別の縦編集では6行だけ改行を直し全960枚を比較した。",
+      "results": [
+        {
+          "metric": "song_restored",
+          "label": "6版で復元した相対パスと指紋の一致",
+          "unit": "ファイル",
+          "stat": "count",
+          "value": 7017,
+          "n": 7017
+        },
+        {
+          "metric": "broken_rejected",
+          "label": "途中で切った履歴からの復元を拒否",
+          "unit": "件",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "local_restore",
+          "label": "分割したローカル保管から全体復元",
+          "unit": "ファイル",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "replaced",
+          "label": "縦編集で変化した指定行のPNG",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 652,
+          "n": 652
+        },
+        {
+          "metric": "unchanged",
+          "label": "縦編集で残るPNGの指紋一致",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 308,
+          "n": 308
+        }
+      ],
+      "headline": "6版7,017ファイルの復元が一致。別の縦編集では6行の改行変更が指定した652コマに収まった。",
+      "limitations": [
+        "履歴と分割保管には別のローカル複製を使った。実行中の原本に変更を加えていない。"
+      ],
+      "not_measured": [
+        "外部への転送・解放、他端末への移行、符号化後の画素差。"
+      ],
+      "source": "docs/production-checks.md の「試写履歴とローカル退避」。"
+    },
+    {
+      "id": "eval.production.reference.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "実作品の口形出力を歌声補正の精度まで一般化できるか。",
+      "targets": [
+        "mv.mora-draft"
+      ],
+      "design": "別の歌唱例1曲で、手動ラベルのある連続区間を2～5モーラで順番に区切った。11組の両端を与え、内部25境界を等分・音響補正・歌声向け補正で比較した。",
+      "results": [
+        {
+          "metric": "mae",
+          "label": "等分と歌声向け補正の平均絶対誤差",
+          "unit": "ms",
+          "stat": "mean",
+          "without": 130.61,
+          "with": 128.61
+        },
+        {
+          "metric": "over80",
+          "label": "歌声向け補正後も誤差80ms超",
+          "unit": "境界",
+          "stat": "count",
+          "value": 15,
+          "n": 25
+        },
+        {
+          "metric": "better",
+          "label": "等分より誤差が縮小",
+          "unit": "境界",
+          "stat": "count",
+          "value": 4,
+          "n": 25
+        },
+        {
+          "metric": "worse",
+          "label": "等分より誤差が拡大",
+          "unit": "境界",
+          "stat": "count",
+          "value": 3,
+          "n": 25
+        }
+      ],
+      "headline": "歌唱例1曲の内部25境界で等分130.61ms、歌声向け補正128.61ms。80ms超はどちらも15件。",
+      "limitations": [
+        "同じ録音の再検査。5モーラ固定の区切りでは歌声向け補正の平均絶対誤差が増加。"
+      ],
+      "not_measured": [
+        "新作3曲の内部境界の正解時刻、別の歌手やミックスに対する一般化。"
+      ],
+      "source": "docs/production-checks.md の「発音と口形」。"
+    },
+    {
+      "id": "eval.production.clock.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "残さない区間音声を中間動画から除くことで、映像と音声の先頭がそろうか。",
+      "targets": [
+        "mv.deliver.join",
+        "workflow.video_refinish"
+      ],
+      "design": "完成版3本と別編集14本で修正前と修正後の先頭を計測。ずれが出た6本だけ同一の入力と設定で再出力し、復号映像と音声も比較した。表示時刻の期待値は先頭を0とするコマ番号を30で割った値。",
+      "results": [
+        {
+          "metric": "late",
+          "label": "映像の先頭が0秒より遅い出力",
+          "unit": "本",
+          "stat": "count",
+          "without": 6,
+          "with": 0
+        },
+        {
+          "metric": "matched",
+          "label": "再出力前後で復号画素が一致",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 4836,
+          "n": 4836
+        },
+        {
+          "metric": "pcm",
+          "label": "再出力前後で復号音声が一致",
+          "unit": "本",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "timestamps",
+          "label": "修正後に表示時刻が一致",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 16764,
+          "n": 16764
+        }
+      ],
+      "headline": "約21.35ミリ秒のずれがあった6本を再出力し、全17本で映像と音声の両方が0秒から始まった。",
+      "limitations": [
+        "30 fpsでの検証。6本は音声付き動画の音源を差し替えたもの。完成版3本では初回から差がなかった。"
+      ],
+      "not_measured": [
+        "可変フレームレートでの再現、歌い出しや口形の正しさ。"
+      ],
+      "source": "docs/production-checks.md の「音声付き動画の開始時刻」。"
+    },
+    {
+      "id": "eval.audio.grid-search.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "拍の格子の探索で、点の上限が届かない組を採点せずに飛ばすと、答えを変えずにどれだけ速くなるか。",
+      "targets": [
+        "mv.audio.grid"
+      ],
+      "design": "240 秒・44.1 kHz 相当の合成の立ち上がりの列 3 種を、60〜180 BPM（約 33 万組）で探した。変更前後の版を、1 台の Windows 11 PC（Python 3.13、NumPy 2.3.5）で、毎回新しいプロセスにして交互に 3 周動かし、探索だけの秒の中央値を取った。",
+      "results": [
+        {
+          "metric": "search_clicks_s",
+          "label": "探索の時間（等間隔のクリックに弱い雑音）",
+          "unit": "秒",
+          "stat": "median_of_3_rounds",
+          "without": 7.98,
+          "with": 0.88,
+          "ratio": 0.11
+        },
+        {
+          "metric": "search_swing_s",
+          "label": "探索の時間（97.3 BPM の強弱 2 つの打点と雑音）",
+          "unit": "秒",
+          "stat": "median_of_3_rounds",
+          "without": 8.25,
+          "with": 0.89,
+          "ratio": 0.11
+        },
+        {
+          "metric": "search_noise_s",
+          "label": "探索の時間（雑音だけ）",
+          "unit": "秒",
+          "stat": "median_of_3_rounds",
+          "without": 7.98,
+          "with": 2.94,
+          "ratio": 0.37
+        }
+      ],
+      "headline": "合成の 240 秒・60〜180 BPM の探索は、拍のはっきりした 2 種で 8.0〜8.2 秒から 0.9 秒、雑音だけの列で 8.0 秒から 2.9 秒。選ばれた格子と点数は全部同じ。",
+      "limitations": [
+        "同じ PC でほかのテストも動いていたので、秒には揺れがある。",
+        "列は合成。拍がはっきりしないほど飛ばせる組が減り、短縮の幅は小さくなる。"
+      ],
+      "not_measured": [
+        "実曲での探索の時間、音の読み込みと立ち上がりの計算を含めた全体の時間、Linux と macOS。"
+      ],
+      "source": "docs/audio.md の「探し方（--bpm-min・--bpm-max）」。"
+    },
+    {
+      "id": "eval.audio.grid-offset.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "探した拍の格子は正解の拍からどれだけずれ、--fair-refine と --peak-fit はそれを減らすか。",
+      "targets": [
+        "mv.audio.grid"
+      ],
+      "design": "正解の時刻が分かる合成のクリック（44.1 kHz モノ、92.17・104.5・120.31・143.77 BPM × 16・60・180 秒の 12 本）で、正解の前後約 1.3 BPM を探し、1 本ごとに拍の時刻のずれの最大を取った。without は既定、with は選択肢を付けたとき。",
+      "results": [
+        {
+          "metric": "fair_refine_median_ms",
+          "label": "--fair-refine：12 本の中央値",
+          "unit": "ms",
+          "stat": "median",
+          "without": 30.7,
+          "with": 22.8
+        },
+        {
+          "metric": "fair_refine_max_ms",
+          "label": "--fair-refine：12 本の最大",
+          "unit": "ms",
+          "stat": "max",
+          "without": 36.6,
+          "with": 30.5
+        },
+        {
+          "metric": "peak_fit_median_ms",
+          "label": "--peak-fit：12 本の中央値",
+          "unit": "ms",
+          "stat": "median",
+          "without": 30.7,
+          "with": 6.7
+        },
+        {
+          "metric": "peak_fit_max_ms",
+          "label": "--peak-fit：12 本の最大",
+          "unit": "ms",
+          "stat": "max",
+          "without": 36.6,
+          "with": 6.8
+        }
+      ],
+      "headline": "合成のクリック 12 本で、拍のずれの最大は既定が 20〜37 ms、--fair-refine が 16〜30 ms、--peak-fit が約 7 ms。",
+      "limitations": [
+        "合成のクリックだけ。実曲の打点の広がりや、テンポの揺れは含まない。",
+        "--peak-fit の後に残る約 7 ms は、どの条件でもほぼ同じ大きさ（6.6〜6.8 ms）。"
+      ],
+      "not_measured": [
+        "実曲で、人が決めた拍との差。"
+      ],
+      "source": "docs/audio.md の「探した格子の偏り」。"
+    },
+    {
+      "id": "eval.audio.structure-compare.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "曲の大きな区切りを、拍を使う mv analyze --structure と、拍を使わない mv audio structure は、どれだけ拾い、どれだけ余分に出すか。",
+      "targets": [
+        "mv.audio.structure",
+        "mv.analyze"
+      ],
+      "design": "区切りの分かる合成の和音の曲 18 本（並び 3 通り × 100・120・138 BPM × 調 2 通り。49〜67 秒、区切りは 1 本に 3 つ、計 54）。正解から 0.5 秒以内なら当たりと数えた。without は mv audio structure（音源だけ）、with は mv analyze --structure（正しい拍を渡した）。",
+      "results": [
+        {
+          "metric": "boundaries_found",
+          "label": "拾えた区切り（54 のうち）",
+          "unit": "count",
+          "stat": "count",
+          "without": 18,
+          "with": 54
+        },
+        {
+          "metric": "extra_boundaries",
+          "label": "正解に無い区切り（18 本の合計）",
+          "unit": "count",
+          "stat": "count",
+          "without": 133,
+          "with": 42
+        }
+      ],
+      "headline": "合成の 18 曲の区切り 54 のうち、拍を使う mv analyze --structure は 54、mv audio structure は 18 を拾った。余分な区切りは計 42 と 133。",
+      "limitations": [
+        "正弦波の和音だけの合成。歌・打楽器・テンポの揺れは含まない。",
+        "拍は正解を渡した。拍の推定が外れたときの結果は含まない。",
+        "mv audio structure は和音の変わり目も細かく拾う道具なので、余分な区切りは誤りとは限らない。"
+      ],
+      "not_measured": [
+        "実曲で、人が付けた区切りとの差。"
+      ],
+      "source": "docs/audio.md の「調・和音・区間」。"
+    }
+  ]
+}

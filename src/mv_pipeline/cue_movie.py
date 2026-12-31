@@ -18,7 +18,7 @@ from .lipsync import LipSync
 from .mouth_sprites import Sprites
 from .mouth_track import MouthPose, MouthTrack
 from .sheet import find_font
-from .song_runtime import require_ffmpeg
+from .song.runtime import require_ffmpeg
 from .validate import require
 
 
