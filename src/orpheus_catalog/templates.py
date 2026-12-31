@@ -457,6 +457,17 @@ _FORMAT_COMMANDS = {
     "dance-shot": ["mv", "dance", "render", "<SPEC>"],
     "model3d-recipe": ["model3d", "run", "<RECIPE.json>"],
 }
+# The flat catalog marks each member of a required exclusive group optional.
+# Pick one local form for the example, leaving the other choices in the guide.
+_EXAMPLE_ALTERNATIVES = {
+    "mv.archive.check-drive": "evidence",
+    "mv.archive.release": "evidence",
+    "mv.archive.send": "evidence",
+    "mv.handoff.register": "assets_json",
+    "mv.story.diff": "revision",
+    "mv.story.merge": "branch",
+    "tool.preview": "out",
+}
 _IMAGE_INPUTS = {"image", "sheet", "render", "texture", "front", "side", "back", "mask", "illustration"}
 _INPUT_EXTENSIONS = {
     "spec": {".json"},
@@ -468,6 +479,7 @@ _INPUT_EXTENSIONS = {
     "rig": {".json"},
     "profile": {".json"},
     "audio": {".wav"},
+    "verify": {".zip"},
     "glb": {".glb"},
     "blend": {".blend"},
     "vrm": {".vrm"},
@@ -490,6 +502,12 @@ def _fill_cli_argv(
 ) -> list[str]:
     argv = list((item.get("entrypoint") or {}).get("argv") or [])
     remaining = [Path(p) for p in for_paths]
+    command = str(item.get("id"))
+    alternative = _EXAMPLE_ALTERNATIVES.get(command)
+    if command == "mv.cue-movie":
+        alternative = "audio" if any(p.suffix.lower() == ".wav" and p.is_file() for p in remaining) else "silent"
+    if command == "tool.preview" and any(p.suffix.lower() == ".zip" and p.is_file() for p in remaining):
+        alternative = "verify"
 
     def bind(name: str) -> str | None:
         # Keep the generated JSON slot free for --out, even if --for supplied an existing spec.
@@ -499,17 +517,27 @@ def _fill_cli_argv(
 
     if argv and argv[-1] == "RECIPE":
         argv[-1] = bind("recipe") or "<RECIPE.json>"
-    if item.get("id") == "mv.overlay":
+    if command == "mv.overlay":
         argv.extend(["--base", "<BASE>", "--layers", bind("layers") or "<LAYERS>"])
     for arg in (item.get("parameters") or {}).get("arguments") or []:
         options = arg.get("options") or []
         name = str(arg.get("name") or "VALUE")
-        if arg.get("required"):
-            choices = arg.get("choices")
+        if not arg.get("required") and name != alternative:
+            continue
+        if options:
+            argv.append(options[0])
+        nargs = arg.get("nargs")
+        if nargs == 0 or arg.get("action") in {"_StoreTrueAction", "_StoreFalseAction", "BooleanOptionalAction"}:
+            continue
+        count = nargs if isinstance(nargs, int) else 1
+        labels = arg.get("metavar")
+        choices = arg.get("choices")
+        for index in range(count):
+            label = name.upper() if count == 1 else f"{name.upper()}_{index + 1}"
+            if isinstance(labels, (tuple, list)) and index < len(labels):
+                label = labels[index]
             value = bind(name) if arg.get("type") == "Path" else None
-            if options:
-                argv.append(options[0])
-            argv.append(value or (str(choices[0]) if choices else f"<{name.upper()}>"))
+            argv.append(value or (str(choices[0]) if choices else f"<{label}>"))
     return argv
 
 
@@ -683,6 +711,8 @@ def generate_template(
                     "name": a.get("name"),
                     "options": a.get("options") or [],
                     "required": bool(a.get("required")),
+                    **({"nargs": a["nargs"]} if a.get("nargs") is not None else {}),
+                    **({"metavar": a["metavar"]} if a.get("metavar") is not None else {}),
                     **({"type": a["type"]} if a.get("type") else {}),
                     **({"default": a["default"]} if a.get("default") is not None else {}),
                     **({"choices": a["choices"]} if a.get("choices") else {}),

@@ -354,6 +354,28 @@ def test_template_binds_matching_inputs_without_treating_outputs_as_inputs(tmp_p
     assert glb.read_bytes() == original
 
 
+def test_generated_command_arguments_parse_without_executing_any_command():
+    catalog = capabilities_cli._build_static_catalog()
+    parsers = {"mv": mv_cli.parser(), "orpheus": capabilities_cli.parser()}
+    checked = set()
+    for item in catalog["capabilities"]:
+        if item["kind"] != "command" or item["entrypoint"]["argv"][0] not in parsers:
+            continue
+        argv = templates.generate_template(catalog, item["id"])["argv_template"]
+        # Only exercise argparse. A numeric string works for Path, string, int and float slots.
+        args = ["1" if token.startswith("<") and token.endswith(">") else token for token in argv[1:]]
+        parsed = parsers[argv[0]].parse_args(args)
+        if item["id"] in {"mv.archive.upload", "mv.archive.bind", "mv.archive.send"}:
+            assert parsed.allow_send and "<ALLOW_SEND>" not in argv
+            assert argv.count("--allow-send") == 1 and "--live" not in argv
+        if item["id"] == "mv.gate.track":
+            assert argv[argv.index("--box") + 1:][:4] == ["<X0>", "<Y0>", "<X1>", "<Y1>"]
+        checked.add(item["id"])
+    assert {"mv.archive.upload", "mv.archive.bind", "mv.archive.send", "mv.gate.track", "orpheus.exec"} <= checked
+    preview = templates.generate_template(catalog, "tool.preview")
+    assert preview["argv_template"] == ["python", "-m", "tools.preview", "--out", "<OUT>"]
+
+
 def test_written_template_replaces_the_input_bound_by_for(tmp_path):
     catalog = capabilities_cli._build_static_catalog()
     old = tmp_path / "old" / "spec.json"
