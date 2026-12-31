@@ -1892,6 +1892,64 @@
         "複雑な衣装での交差の見え方、実制作の所要時間、別の機種での一致"
       ],
       "source": "docs/evaluations.md の「接触補正から動画までの照合」"
+    },
+    {
+      "id": "eval.gate.full_frames.2026-12-31",
+      "date": "2026-12-31",
+      "recorded_on": "2026-12-31",
+      "kind": "records_review",
+      "question": "描画報告が不足した書き出しを検出し、150 コマの試写を全コマ照合できるか。",
+      "targets": [
+        "mv.gate.final",
+        "model3d.check.video_frames"
+      ],
+      "design": "合成 12 コマで指定漏れと入力差し替えを含む 7 条件を比較。別に Blender 5.2.4 で 12 コマを 3 区間に分けて描画し、6 条件の合否を確認した。紫電 H1 の Aether 試写 5 本は圧縮前の連番と全コマを照合した。",
+      "results": [
+        {
+          "metric": "incomplete_successes",
+          "label": "未完了のまま終了コード 0 になった条件",
+          "unit": "件",
+          "stat": "count",
+          "without": 2,
+          "with": 0,
+          "n": 7
+        },
+        {
+          "metric": "blender_controls",
+          "label": "分割した実際の描画報告を使って想定どおり判定した条件",
+          "unit": "件",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "matched_frames",
+          "label": "圧縮前の同じ時刻の画像と対応した試写のコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 750,
+          "n": 750
+        },
+        {
+          "metric": "reference_images",
+          "label": "照合時に同時に保持した元画像の最大枚数",
+          "unit": "枚",
+          "stat": "max",
+          "without": 150,
+          "with": 11
+        }
+      ],
+      "headline": "未完了を成功終了した 2 件を修正。試写 5 本の計 750 コマが元の連番と対応した。",
+      "limitations": [
+        "連番との照合は時刻の対応を調べる。圧縮前後の画素の完全一致は求めていない。",
+        "Aether の試写には render.show の報告がない。5 本とも総合判定は incomplete。",
+        "保持枚数は原画 72 枚版での比較用 PNG。動画の復号に使うメモリは別。"
+      ],
+      "not_measured": [
+        "任意の動画と描画報告の由来の一致",
+        "映像の美観や作品の採否"
+      ],
+      "source": "docs/evaluations.md の「書き出しの検品と全コマの照合」"
     }
   ]
 }

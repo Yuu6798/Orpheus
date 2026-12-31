@@ -80,6 +80,7 @@ class PreflightRequest:
     ground_limit_mm: float = 4.0
     scrub_limit_mm: float = 100.0
     strict_keys: bool = False
+    drawing_poses: Path | None = None
 
 
 def dispatch(command: str, **options: Any) -> dict[str, Any]:
@@ -158,6 +159,7 @@ def run_preflight(request: PreflightRequest) -> dict[str, Any]:
         ground_limit_mm=request.ground_limit_mm,
         scrub_limit_mm=request.scrub_limit_mm,
         strict_keys=request.strict_keys,
+        drawing_poses=request.drawing_poses,
     )
 
 
@@ -175,8 +177,12 @@ def _plan_for_gate(
     # interpreting the one-based camera times as zero-based audit frames.
     result = projection.projected(request.take, request.plan, plan, request.target, default_poses=gate.poses)
     if gate.keys is None:
-        camera = gate.camera or projection._file(Path(request.plan).resolve().parent, plan["camera"])
-        gate = replace(gate, camera=camera, keys=Path(request.target) / "keys.json")
+        root = Path(request.plan).resolve().parent
+        camera = gate.camera or projection._file(root, plan["camera"])
+        drawn = gate.drawing_poses
+        if drawn is None and "drawing_poses" in plan:
+            drawn = projection._file(root, plan["drawing_poses"])
+        gate = replace(gate, camera=camera, keys=Path(request.target) / "keys.json", drawing_poses=drawn)
     return result, gate
 
 

@@ -140,8 +140,8 @@ Blender は指定した実行ファイルを別プロセスで起動します。
 
 ```sh
 uv run --no-sync --project tools/daedalus daedalus contact take contact.json corrected --cache fields --jobs 2
-uv run --no-sync --project tools/daedalus daedalus preflight take report --surface-plan contact.json --poses corrected/poses.npz --cloth corrected/cloth.npz --camera camera.json --beats beats.json
-uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --cloth corrected/cloth.npz --surface-plan contact.json --strict
+uv run --no-sync --project tools/daedalus daedalus preflight take report --surface-plan contact.json --poses corrected/poses.npz --cloth corrected/cloth.npz --camera camera.json --beats beats.json --keys keys.json
+uv run mv gate preflight report/preflight.json --strict --take take --poses corrected/poses.npz --cloth corrected/cloth.npz --surface-plan contact.json --camera camera.json --beats beats.json --keys keys.json
 ```
 
 合成リグに合わせた接触計画 `contact.json` の例
@@ -149,7 +149,7 @@ uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --clo
 ```json
 {
   "schema_version":"daedalus-contact/0.1",
-  "grid_mm":2, "clearance_mm":1.5, "join_mm":2,
+  "grid_mm":1.5, "clearance_mm":1.5, "join_mm":2,
   "receivers":{"body":{"parts":["body"],"bone":"Chest"},"arm":{"parts":["upper"],"bone":"UpperArm.L"}},
   "groups":{"sleeve":{"parts":["fabric","lining"],"receivers":["body","arm"],"chains":["cuff"]}}
 }
@@ -172,12 +172,27 @@ uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --clo
   深い貫通で布の伸びや形が変わる可能性があり、補正後の面検査と目視確認は必要。
 - 鎖は `skeleton.json` の `chains` または `sway` から選ぶ。鎖を省くと頂点のみを補正する。
   鎖・頂点が重複する群や、別の群を動かす鎖はエラーになる。
-- 格子間隔は 1〜2 mm。三線形補間で距離と押し出し方向を求め、隣接する受け側は `join_mm` の範囲だけ滑らかにつなぐ。
+- 格子間隔は 1.0〜1.8 mm、既定は 1.5 mm。古い計画の `"grid_mm":2` は再利用時もエラーになるため、間隔を直してから再計算する。
+  三線形補間で距離と押し出し方向を求め、隣接する受け側は `join_mm` の範囲だけ滑らかにつなぐ。
   有界な格子の外側を延長しない。`--cache` は任意で、剛体の形状と格子間隔に応じた NPZ を検証して使う。
+- ツノのような鋭い凸部は格子の間に先端が隠れる。該当する受け側だけに、例えば
+  `"tip_spheres":[{"center_mm":[0,0,38.5],"radius_mm":1.5}]` を追加する。これは骨の静止位置から
+  +Z へ 40 mm の先端に球面を合わせた例。中心は骨の静止位置を原点にモデルの静止軸で表す。
+  半径は正の mm 値。`skin_step_mm` があっても球は指定した `bone` の剛体変換に従う。
+  格子をつないだ後に球との最小距離を取る。球の余裕内に入る面は、頂点を個別に動かす前に、
+  球と三角形の最短距離と、髪や布の頂点・辺中点・面重心から受け側までの距離を比べて面ごと動かす。
+  球を横切った面が根元へ押される場合は、骨から球中心に向かう側の面法線を使う。
+  共有頂点では移動量を平均し、頂点補正後にもう一度球との最近点を調べる。
+  `clearance_mm` は格子間隔とは別の余裕で、既定は 1.5 mm。0 にすると、球を避けても
+  側面に貫入が残る場合がある（[接触角と余裕の比較](evaluations.md#鋭い凸部と面の途中の接触)）。
+  球の追加・変更でその受け側を使う群を再計算する。指定しない群は球を使わない。
+- 実表面の検査では球を横切る面の最近点を追加で調べる。`tip_samples` と `tip_overlap_mm` は
+  追加点数と球への最大侵入量。合否には追加点も含めた変形後のメッシュへの深さを使う。
+  球の配置、深い接触での布の伸び、コマ間のすり抜けは別に確認する。
 - `--poses` は補正前の姿勢。既定はテイクの姿勢。`--jobs` の既定は 1 で、骨数の多い群から割り当て、
   空き物理メモリの 6 割と論理 CPU 数で制限する。出力順は群名で固定する。
   `poses.npz` は補正後の骨行列、`cloth.npz` は頂点番号 `ids` とスキニング後に加える `offsets`（コマ数×頂点数×3、m）。
-  `contact.json` の距離は格子での近似値。布同士の接触、織り目の伸縮と時間方向の滑らかさは別に確認する。
+  `contact.json` の距離は格子と指定した球による補正時の値。布同士の接触、織り目の伸縮と時間方向の滑らかさは別に確認する。
 
 ### 面補正の計算方法
 
@@ -215,6 +230,10 @@ uv run --no-sync --project tools/daedalus daedalus contact take contact.json bou
   身体→揺れ→面補正の順で計算し、面補正はその区間の姿勢と受け側が変わった群に限る。
 - `contact.json` の `relay` に動作の各コマ、各群が読む骨の変換と時間窓の SHA-256 を記録する。
   区間は先頭を 0 として、助走開始 `warm`、出力 `[first, stop)`、参照終了 `end` で表す。
+  1 秒の出力 `[s, s+1)` は入力 `[s−3, s+2)` を読む。時刻 `t` の変更が影響する開始時刻は
+  `t−2 < s ≤ t+3`。現行の整数秒チャンクでは `floor(t)−1` 秒の箱から `floor(t)+3` 秒の箱までを対象にする。
+  コマ単位で候補を絞る場合は **2 秒前〜4 秒後** の `[t−2, t+4]` を作品の範囲に切り詰める。
+  30 fps の F179 なら F120 からの箱にも影響する。F149（1 秒前）からでは箱の先頭が漏れる。
   再積分があるときは `integration.npz` に面補正前の行列も保存する。
   前回の出力はマニフェストと照合し、不一致なら処理を中止する。
   実装、動作環境、モデル、骨の定義が変わると全計算に戻る。再利用した区間数は標準出力だけに表示する。
@@ -259,7 +278,7 @@ uv run --no-sync --project tools/daedalus daedalus contact take contact.json bou
 ```sh
 uv run --no-sync --project tools/daedalus daedalus demo projects/probe
 uv run --no-sync --project tools/daedalus daedalus preflight projects/probe/take projects/check --camera camera.json --beats beats.json --keys keys.json
-uv run mv gate preflight projects/check/preflight.json --poses projects/probe/take/poses.npz --keys keys.json --strict
+uv run mv gate preflight projects/check/preflight.json --strict --take projects/probe/take --poses projects/probe/take/poses.npz --camera camera.json --beats beats.json --keys keys.json
 ```
 
 入力は `build` の出力、または `demo` の出力内の `take` です。出力先は入力の外の JSON ファイルかフォルダーです。
@@ -268,7 +287,7 @@ uv run mv gate preflight projects/check/preflight.json --poses projects/probe/ta
 - `--poses` に NPZ か JSON を渡すと、指定した軌道を使います。`matrices` はコマ数 × 骨数 × 4 × 4、骨の順は `skeleton.json` の `names` 順です。静止時の頂点に掛ける剛体行列で、単位は m、上は +Z、正面は −Y です。任意の `names` は骨順と照合します。省略時は収録済みの `poses.npz`、収録がなければ静止 1 コマです。`--fps`、軌道の `fps`（数値または分子と分母の配列）、30 の順に採用します。
 - `--camera` は固定の正投影か透視投影です。例の正投影では設計書の縮尺と床の行を使い、原点を `origin` だけずらします。`view` の既定は `front`。直接 `pixels_per_m` を書く場合は `origin` が世界原点の画素位置になります。透視投影の例は `{"size":[400,500],"eye":[0,-4,1],"target":[0,0,1],"focal_px":900}` です。視点と注視点は m、焦点距離は px、主点は既定で画面中央です。カメラがなければ虹彩と中割りは未実施です。
 - `--beats` の `frames` は打点、`accent_frames` は虹彩を調べるコマです。コマの配列を直接渡すか `frames` だけなら両方に使います。秒単位なら `{"beats_s":[0,0.5,1],"downbeats":[0]}`、足を選ぶなら `{"beats":[{"frame":0,"foot":"R","accent":true},{"time_s":0.5,"foot":"L"}]}`。秒は最寄りのコマへ丸め、ちょうど中間なら後のコマにします。
-- `--keys` は予定している直接描画のコマの配列、または `{"keys":[0,5,9]}` です。未指定なら推奨だけを `info` として出します。指定した場合は推奨コマのうち予定に含まれないものが 1 枚でもあれば警告、`--strict-keys` 併用で不合格です。
+- `--keys` は予定している直接描画のコマの配列、または `{"keys":[0,5,9]}` です。未指定または空のときは推奨を出しますが、最寄りの原画までの到達距離を測れないため `partial` です。予定を与えた場合は推奨コマのうち予定に含まれないものが 1 枚でもあれば警告、`--strict-keys` 併用で不合格です。
 
 ### 4 項目の読み方
 
@@ -287,7 +306,7 @@ uv run mv gate preflight projects/check/preflight.json --poses projects/probe/ta
 | `depth_reversal` | 投影した部位の円が重なり、前後が逆転して深度差 8 mm 以上、移動 8 px 以上となる終点 |
 
 報告は `daedalus-preflight/0.1` です。`inputs` にファイルの相対名と SHA-256 を残し、時刻は入れません。
-`technical_pass` は不合格行がないことだけを表します。未実施は合格に数えません。不合格なら `fail`（終了コード 1）、材料不足や一部未測定なら `incomplete`、警告だけなら `pass_with_warnings`、それ以外は `pass` です。後の 3 状態は終了コード 0 です。
+`fail` と `incomplete`（材料不足・一部未測定）は `technical_pass: false`、終了コード 1 です。全検査が済んだ `pass` と `pass_with_warnings` だけが終了コード 0 です。自動検品は続けて [`mv gate preflight`](gate.md#描画前の報告を照合するmv-gate-preflight) に `--strict` と現在の入力一式を渡します。
 合成データで、線分の途中の貫入、実幅の外、左右で露出が異なる目、接地の途切れ、停止、投影速度と前後逆転、同じ入力での JSON のバイト一致を確認しました。実制作で残像がなくなることまでは確認していません。
 
 ## 原画から歩行を中割りする
@@ -461,8 +480,8 @@ uv run --no-sync --project tools/daedalus daedalus inbetween take project.json c
   従来の番号一覧は引き続き 0 始まり。
 
 ```sh
-uv run --no-sync --project tools/daedalus daedalus preflight take checks --poses simulation/poses.npz --camera cameras.json --keys curve/keys.json --strict-keys
-uv run mv gate preflight checks/preflight.json --poses simulation/poses.npz --keys curve/keys.json
+uv run --no-sync --project tools/daedalus daedalus preflight take checks --poses simulation/poses.npz --camera cameras.json --beats beats.json --keys curve/keys.json --strict-keys
+uv run mv gate preflight checks/preflight.json --strict --take take --poses simulation/poses.npz --camera cameras.json --beats beats.json --keys curve/keys.json --anchors curve/anchors.npz
 ```
 
 描画側の使い方は [部位の重なりと線の太さを保つ](aether.md#部位の重なりと線の太さを保つ) にある。
@@ -549,6 +568,12 @@ uv run --no-sync --project tools/daedalus daedalus score projects/sway/score.jso
 正弦波と余弦波の周波数は既定で 0.25〜4.15 Hz の 0.10 Hz 刻み。`frequencies_hz` で 0 より大きく 120 Hz 未満の周波数を小数第 2 位までで 1〜40 個指定できます。ほかに 4 秒周期の山（`phrase4s(phase=2.60s)` など）と単発の山（`accent(t=0.40s)` など）があり、中心はそれぞれ 0 秒、0.4 秒から 0.2 秒刻みです。
 
 通常点には 8 mm で傾きを制限する Huber 損失を使います。線形応答から順に最大 9 成分を選び、成分数と残差を合わせた二部 MDL で空の譜面も含めて比較し、不要な成分を削ります。節の観測には、空気抵抗を含む応答の微分からガウス・ニュートン法で振幅を補正し、不要な成分を再び削ります。補正案は自由運動を計算し直して比較します。静止状態から 2 秒ごとの多重射撃法で位置・速度をそろえ、収束しなければ出力しません。
+
+境界は始点固定・終端自由で、各反復の駆動を固定して解きます。区間 `i` の終端から次の始点を引いた差を `rᵢ`、
+終端の始点に対する微分を `Jᵢ` とすると、最初の境界補正は `δ₁ = r₀`、以後は `δᵢ₊₁ = rᵢ + Jᵢ δᵢ` です。
+この正方の連立方程式は対角が単位行列で、前から順に一意に解けます。重み付き正規方程式やグラミアンの逆行列は不要です。
+先頭・末尾区間の微分、先頭からずれが厳密にゼロの境界にしか使わない微分、収束した反復の微分も省きます。
+終端を固定する場合、ループ閉合や別の損失を同時に課す場合は、この簡約をそのまま適用できません。
 
 `preview.npz` は各更新直前の `drive_m`、`position_m` と `velocity_m_s`（節は 8 列）、最後の更新直後の `terminal`（位置 8 個、速度 8 個の順）です。`report.json` には観測点、編集点、保留点の誤差（mm）、境界のずれ（mm、mm/s）とファイルの照合値が残ります。
 

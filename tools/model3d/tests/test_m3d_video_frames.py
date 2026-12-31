@@ -70,6 +70,25 @@ def test_a_video_of_these_frames_matches(tmp_path):
     assert report["color"] == {"matrix": "bt709", "range": "tv"}                          # render.assemble の動画の印を読む
 
 
+def test_long_dense_and_sparse_selections_preserve_decoded_frame_numbers(tmp_path):
+    from model3d import video_frames
+
+    frames = _frames(tmp_path / "frames", count=300)
+    video = _video(frames, tmp_path / "v.mp4", count=300)
+    size = video_frames.video_size(FFMPEG, video)
+    dense = video_frames.decode(FFMPEG, video, range(300), size)
+    sparse = video_frames.decode(FFMPEG, video, [299, *range(0, 300, 2), 4, 0], size)
+    assert list(dense) == list(range(300))
+    assert list(sparse) == [*range(0, 300, 2), 299]
+    for i, rgb in sparse.items():
+        np.testing.assert_array_equal(rgb, dense[i])
+    for i in (0, 100, 149, 299):
+        np.testing.assert_array_equal(dense[i], video_frames.decode(FFMPEG, video, [i], size)[i])
+    assert video_frames.decode(FFMPEG, video, [], size) == {}
+    with pytest.raises(ToolError, match="少ない"):
+        video_frames.decode(FFMPEG, video, range(301), size)
+
+
 def test_the_colour_tags_choose_the_matrix_and_the_range(tmp_path):
     from model3d import video_frames
     frames = _frames(tmp_path / "frames", count=4)

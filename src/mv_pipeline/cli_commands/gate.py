@@ -21,13 +21,18 @@ def _gate_parser(commands):
                        help="fail unless this check was carried out (lyric_time, flash, tail, ... or all). Repeatable or comma-separated")
     check.add_argument("--fail-on-warn", action="append", metavar="CHECK",
                        help="treat a warning of this check as a failure (seams, tail, ... or all). Repeatable or comma-separated")
-    pre = sub.add_parser("preflight", help="check a pre-render skeleton and physics report and optional input digests")
+    pre = sub.add_parser("preflight", help="check a pre-render report against the current motion and recorded inputs")
     pre.add_argument("report", type=Path, help="daedalus-preflight JSON")
     pre.add_argument("--poses", type=Path, metavar="FILE", help="compare this pose file with the recorded SHA-256")
     pre.add_argument("--keys", type=Path, metavar="FILE", help="compare this key plan with the recorded SHA-256")
     pre.add_argument("--cloth", type=Path, metavar="FILE", help="compare the vertex corrections with the recorded SHA-256")
     pre.add_argument("--surface-plan", type=Path, metavar="FILE", help="compare the contact plan with the recorded SHA-256")
-    pre.add_argument("--strict", action="store_true", help="exit code 1 also for an incomplete report")
+    pre.add_argument("--take", type=Path, metavar="DIR", help="current take containing manifest.json and its model")
+    pre.add_argument("--camera", type=Path, metavar="FILE", help="current camera if recorded")
+    pre.add_argument("--beats", type=Path, metavar="FILE", help="current timing cues if recorded")
+    pre.add_argument("--drawing-poses", type=Path, metavar="FILE", help="current drawing poses if recorded")
+    pre.add_argument("--anchors", type=Path, metavar="FILE", help="current projected anchors if recorded")
+    pre.add_argument("--strict", action="store_true", help="required for success, together with --poses, --keys and all recorded inputs")
     pre.add_argument("--fail-on-warn", action="store_true", help="treat warnings as failures")
     pre.add_argument("--out", type=Path, metavar="DIR", help="default: <report stem>_gate_report next to the report")
     lines = sub.add_parser("lines", help="write the line/second table and lines_measured.json")
@@ -126,7 +131,7 @@ def _gate_parser(commands):
     final.add_argument("--no-audio", action="store_true", help="the video is meant to be silent")
     final.add_argument("--min-last-mean", type=float, default=0.02,
                        help="the last frame fails below this mean brightness 0-1 (default 0.02; 0 for videos that end in black)")
-    final.add_argument("--strict", action="store_true", help="exit code 1 also when the table is incomplete (rows not run, not recorded or partial)")
+    final.add_argument("--strict", action="store_true", help="fail on incomplete inspections (now always enforced, retained for scripts)")
     final.add_argument("--out", type=Path, help="default: <video stem>_final_report next to the video")
     voice = sub.add_parser("voice", help="numbers only: where the vocal stem has voice (segments and the gaps between them), "
                                          "to find line starts, ends and breaths")
@@ -165,8 +170,10 @@ def gate_command(args):
     if args.gate_command == "preflight":
         from ..gate import preflight
         report, out = preflight.run(args.report, args.out, args.poses, args.keys, cloth=args.cloth,
-                                    surface_plan=args.surface_plan, fail_on_warn=args.fail_on_warn)
-        args.failed = int(report["status"] == "fail" or (args.strict and report["status"] == "incomplete"))
+                                    surface_plan=args.surface_plan, take=args.take, camera=args.camera,
+                                    beats=args.beats, anchors=args.anchors, drawing_poses=args.drawing_poses,
+                                    strict=args.strict, fail_on_warn=args.fail_on_warn)
+        args.failed = int(not report["technical_pass"])
         return preflight.summary(report, out)
     if args.gate_command == "lines":
         from ..gate import lines
@@ -211,7 +218,7 @@ def gate_command(args):
         from ..gate import final
         report, out = final.run(args.video, args.out, args.video_frames, args.show, args.width, args.height, args.fps, args.frames,
                                 not args.no_audio, args.min_last_mean)
-        args.failed = 1 if report["status"] == "fail" or (args.strict and report["status"] != "pass") else 0
+        args.failed = int(report["status"] != "pass")
         return final.summary(report, out)
     if args.gate_command in ("voice", "notes", "repeat"):
         from ..gate import vocals

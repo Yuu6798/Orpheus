@@ -1,4 +1,4 @@
-"""描画前の数値報告を JSON だけで検査する。入力に書かれたパスを開いたり描画したりしない。"""
+"""描画前の数値報告と指定された現物を照合する。報告内のパスは開かず、描画もしない。"""
 
 import hashlib
 import json
@@ -15,6 +15,10 @@ CHECKS = ("collision_bars", "iris_occlusion", "grounding_and_motion", "interpola
 SURFACE = ("surface_contacts", "motion_limits", *CHECKS[1:])
 UNFINISHED = {"not_run", "not_recorded", "partial", "skip"}
 STATES = {"pass", "warn", "fail", "info"} | UNFINISHED
+FILES = ("poses", "keys", "cloth", "surface_plan", "camera", "beats", "anchors", "drawing_poses")
+# The caller selects a current take. A report can never select an arbitrary file to open.
+MEMBERS = {"take": "manifest.json", "skeleton": "skeleton.json", "model": "model.npz",
+           "spec": "source/spec.json", "rig": "recast.json"}
 
 
 def _object(pairs):
@@ -108,56 +112,100 @@ def _status(rows, fail_on_warn=False):
     return "pass_with_warnings" if "warn" in states else "pass"
 
 
-def measure(report, poses=None, keys=None, *, cloth=None, surface_plan=None, fail_on_warn=False):
+def _targets(data, paths, take):
+    """Match the inputs that were actually used, including optional corrections and plans."""
+    required = {"poses", "keys"}
+    if data.get("profile") == "surface":
+        required.add("surface_plan")
+    inputs = data["inputs"]
+    if set(inputs) - set(FILES) - MEMBERS.keys():
+        raise PipelineError("未対応の検査入力を含むため、すべての現物を照合できません")
+    for key, path in paths.items():
+        if path is not None or key in required or inputs.get(key) is not None:
+            yield key, Path(path) if path is not None else None, key
+    root = Path(take).resolve() if take is not None else None
+    for key, filename in MEMBERS.items():
+        if inputs.get(key) is None and not (key == "take" and root is not None):
+            continue
+        path = root / filename if root is not None else None
+        if path is not None and path.resolve() != path:
+            raise PipelineError(f"照合する take 内のリンクは使えません（{filename}）")
+        yield key, path, "take"
+
+
+def measure(report, poses=None, keys=None, *, cloth=None, surface_plan=None, camera=None, beats=None,
+            anchors=None, drawing_poses=None, take=None, strict=True, fail_on_warn=False):
     source = Path(report)
     data, digest = _read(source)
     rows, plan = _checks(data), _plan(data)
     # An inconsistent summary must never turn a failed or missing measurement into a pass.
     state = _status(rows)
     risk = next(r for r in rows if r["check"] == "interpolation_risk")
+    # Older producers reported "info" for a missing plan and even "pass" for [].
+    # Keep their recommendation, but never certify an unmeasured reach.
+    metrics = risk["metrics"]
+    if risk["status"] in ("pass", "warn", "info") and (
+            ("predicted_reach" in metrics and metrics["predicted_reach"] != "measured")
+            or ("planned_keys" in metrics and not metrics["planned_keys"])):
+        rows.append({"check": "predicted_reach", "status": "not_run",
+                     "summary": "到達距離が未測定です。空でない --keys を使って再検査してください"})
     if plan["unkeyed_risk_frames"] and risk["status"] not in ("warn", "fail"):
         rows.append({"check": "key_plan", "status": "fail", "summary": "直接描画の漏れが中割りの検査結果に反映されていません"})
-    if data["status"] != state or data["technical_pass"] != (state != "fail"):
+    # Earlier reports used technical_pass=True even for incomplete measurements.
+    if data["status"] != state or (state != "incomplete" and data["technical_pass"] != (state != "fail")):
         rows.append({"check": "report_status", "status": "fail", "summary": "検査行の結果と報告の集計が一致しません"})
-    for key, path in (("poses", poses), ("keys", keys), ("cloth", cloth), ("surface_plan", surface_plan)):
-        if path is not None:
-            rows.append(_freshness(data["inputs"], key, Path(path)))
+    if strict is not True:
+        rows.append({"check": "strict", "status": "not_run", "summary": "描画前検査には --strict を指定してください"})
+    paths = dict(poses=poses, keys=keys, cloth=cloth, surface_plan=surface_plan,
+                 camera=camera, beats=beats, anchors=anchors, drawing_poses=drawing_poses)
+    for key, path, option in _targets(data, paths, take):
+        if path is None:
+            rows.append({"check": key + "_sha256", "status": "not_run",
+                         "summary": f"{key} の現物を照合するため --{option.replace('_', '-')} を指定してください"})
+        else:
+            rows.append(_freshness(data["inputs"], key, path))
     status = _status(rows, fail_on_warn)
-    return {"schema_version": SCHEMA, "accepted": False, "technical_pass": status != "fail", "images_opened": 0,
+    return {"schema_version": SCHEMA, "accepted": False, "technical_pass": status in ("pass", "pass_with_warnings"),
+            "images_opened": 0,
             "source": {"name": source.name, "sha256": digest}, "status": status, "checks": rows, "key_plan": plan,
             "fail_on_warn": fail_on_warn}
 
 
-def run(report, out=None, poses=None, keys=None, *, cloth=None, surface_plan=None, fail_on_warn=False):
+def run(report, out=None, poses=None, keys=None, *, cloth=None, surface_plan=None, camera=None, beats=None,
+        anchors=None, drawing_poses=None, take=None, strict=True, fail_on_warn=False):
     source = Path(report)
     out = Path(out) if out else source.with_name(source.stem + "_gate_report")
     target = out / REPORT_NAME
-    if any(target.resolve() == Path(p).resolve() for p in (source, poses, keys, cloth, surface_plan) if p is not None):
+    paths = dict(poses=poses, keys=keys, cloth=cloth, surface_plan=surface_plan,
+                 camera=camera, beats=beats, anchors=anchors, drawing_poses=drawing_poses)
+    if (any(target.resolve() == Path(p).resolve() for p in (source, *paths.values()) if p is not None)
+            or (take is not None and target.resolve().is_relative_to(Path(take).resolve()))):
         raise PipelineError("preflight_report.json を入力と別の場所に書いてください")
-    result = measure(source, poses, keys, cloth=cloth, surface_plan=surface_plan, fail_on_warn=fail_on_warn)
+    result = measure(source, **paths, take=take, strict=strict, fail_on_warn=fail_on_warn)
     out.mkdir(parents=True, exist_ok=True)
     atomic_json(target, result)
     return result, out
 
 
 def summary(report, out):
-    return {"status": report["status"], "accepted": False, "report": str(out / REPORT_NAME),
+    return {"status": report["status"], "technical_pass": report["technical_pass"],
+            "accepted": False, "report": str(out / REPORT_NAME),
             "checks": [{k: r[k] for k in ("check", "status", "summary")} for r in report["checks"]]}
 
 
-def configured(value, base, out):
+def configured(value, base, out, *, strict=True):
     """gate.json の preflight 内だけでパスを解決する。外側の poses はつなぎ目の別形式。"""
     if isinstance(value, str):
         value = {"report": value}
-    if (not isinstance(value, dict) or "report" not in value or set(value) - {"report", "keys", "poses", "cloth", "surface_plan"}
+    if (not isinstance(value, dict) or "report" not in value or set(value) - {"report", "take", *FILES}
             or any(not isinstance(v, str) or not v.strip() for v in value.values())):
-        raise PipelineError("preflight は報告のパスか、report と任意の poses・keys・cloth・surface_plan のパスを持つ辞書にしてください")
+        raise PipelineError("preflight には report と検査に使った各入力のパスを指定してください")
     paths = {k: base / v for k, v in value.items()}
-    report, _ = run(out=out, **paths)
+    report, _ = run(out=out, strict=strict, **paths)
     status = {"fail": "fail", "incomplete": "skip", "pass_with_warnings": "warn", "pass": "pass"}[report["status"]]
     problems = [{"text": r["check"], "detail": r["summary"]} for r in report["checks"]
                 if r["status"] not in ("pass", "info")]
     row = {"check": coverage.KEYS["preflight"][0], "status": status,
            "summary": f"描画前の検査 {report['status']}（詳細は {REPORT_NAME}）", "problems": problems,
            "has_warnings": any(r["status"] == "warn" for r in report["checks"])}
-    return row, {"report": REPORT_NAME, "status": report["status"]}
+    return row, {"report": REPORT_NAME, "status": report["status"], "technical_pass": report["technical_pass"]}

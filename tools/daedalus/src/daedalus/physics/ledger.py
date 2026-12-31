@@ -41,8 +41,9 @@ class Window:
 
 
 def windows(n, fps, *, dynamic):
-    # Compute chunk boundaries on the rational clock. A correction can read
-    # the three seconds before the output plus one second beyond its end.
+    # Output [s,s+1) reads [s-3,s+2). An edit at t therefore affects starts
+    # t-2 < s <= t+3. Use [t-2,t+4] for a conservative frame-level envelope.
+    # Do not subtract one second from t: that shortcut assumes integer chunks.
     for warm, first, stop in chunks(n, fps, 3 if dynamic else 0):
         if dynamic:
             stamp = first * fps[1] // fps[0] + 2

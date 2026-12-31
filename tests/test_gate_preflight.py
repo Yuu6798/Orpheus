@@ -49,14 +49,15 @@ def get(path):
 
 
 @pytest.mark.parametrize("state, flags, status, code", [
-    ("pass", [], "pass", 0),
+    ("pass", [], "incomplete", 1),
+    ("pass", ["--strict"], "pass", 0),
     ("pass", ["--strict", "--fail-on-warn"], "pass", 0),
-    ("info", [], "pass", 0),
-    ("warn", [], "pass_with_warnings", 0),
+    ("info", ["--strict"], "pass", 0),
+    ("warn", [], "incomplete", 1),
     ("warn", ["--strict"], "pass_with_warnings", 0),
     ("warn", ["--fail-on-warn"], "fail", 1),
     ("fail", [], "fail", 1),
-    ("not_run", [], "incomplete", 0),
+    ("not_run", [], "incomplete", 1),
     ("not_run", ["--strict"], "incomplete", 1),
     ("not_recorded", ["--strict"], "incomplete", 1),
     ("partial", ["--strict"], "incomplete", 1),
@@ -69,7 +70,7 @@ def test_command_status_and_exit(tmp_path, state, flags, status, code):
     assert rc == code and result["status"] == written["status"] == status
     assert written["schema_version"] == "gate-preflight-report/0.1"
     assert written["accepted"] is result["accepted"] is False
-    assert written["images_opened"] == 0 and written["technical_pass"] is (status != "fail")
+    assert written["images_opened"] == 0 and written["technical_pass"] is result["technical_pass"] is (code == 0)
     assert written["source"]["sha256"] == sha256(source)
     assert [c["status"] for c in written["checks"][-2:]] == ["pass", "pass"]
 
@@ -88,15 +89,85 @@ def test_changed_file_is_a_failure_even_with_the_same_name(tmp_path, which):
     assert get(directory / preflight.REPORT_NAME)["status"] == "fail"
 
 
-def test_no_record_is_not_a_match_and_is_only_checked_on_request(tmp_path):
+def test_no_record_is_not_a_match(tmp_path):
     source, poses, keys = report_file(tmp_path, hashes=False)
     first = preflight.measure(source)
-    assert first["status"] == "pass" and len(first["checks"]) == 4
+    assert first["status"] == "incomplete" and not first["technical_pass"]
     args = ("gate", "preflight", source, "--poses", poses, "--keys", keys)
     code, report, _ = run_cli(*args)
-    assert code == 0 and report["status"] == "incomplete"
+    assert code == 1 and report["status"] == "incomplete"
     assert [c["status"] for c in report["checks"][-2:]] == ["not_recorded", "not_recorded"]
     assert run_cli(*args, "--strict")[0] == 1
+
+
+@pytest.mark.parametrize("planned,status", [(None, "info"), ([], "pass")])
+def test_old_unmeasured_reach_cannot_pass_strict_inspection(tmp_path, planned, status):
+    source, poses, keys = report_file(tmp_path, {"interpolation_risk": status})
+    data = get(source)
+    data["checks"][-1]["metrics"] = {"planned_keys": planned, "predicted_reach": "not_run"}
+    paths = dict(report=source.name, poses=poses.name)
+    args = ["--strict", "--poses", poses]
+    if planned is None:
+        data["inputs"]["keys"] = None
+    else:
+        atomic_json(keys, planned)
+        data["inputs"]["keys"]["sha256"] = sha256(keys)
+        paths["keys"] = keys.name
+        args += ["--keys", keys]
+    atomic_json(source, data)
+    code, result, _ = run_cli("gate", "preflight", source, *args)
+    assert code == 1 and result["status"] == "incomplete" and not result["technical_pass"]
+    assert any(row["check"] == "predicted_reach" for row in result["checks"])
+    report, _ = checks.run(config(tmp_path, paths), strict=True)
+    assert report["preflight"]["status"] == "incomplete" and not report["preflight"]["technical_pass"]
+
+
+def test_each_recorded_input_is_required_and_compared_in_both_paths(tmp_path):
+    source, poses, keys = report_file(tmp_path)
+    data = get(source)
+    root = tmp_path / "take"
+    files = dict(poses=poses, keys=keys)
+    for name in ("camera", "beats", "anchors", "cloth", "surface_plan", "drawing_poses"):
+        files[name] = tmp_path / name
+    for name, path in preflight.MEMBERS.items():
+        files[name] = root / path
+    for key, path in files.items():
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes(key.encode())
+        data["inputs"][key] = dict(name="ignored", sha256=sha256(path))
+    atomic_json(source, data)
+
+    def inspect(paths, *, expected):
+        flags = [word for k, path in paths.items() for word in ("--" + k.replace("_", "-"), path)]
+        rc, result, _ = run_cli("gate", "preflight", source, "--strict", *flags)
+        assert rc == int(expected != "pass")
+        assert result["status"] == expected
+        assert result["technical_pass"] is (expected == "pass")
+        rule = dict(report=source.name, **{k: path.name for k, path in paths.items()})
+        gate, _ = checks.run(config(tmp_path, rule), strict=True)
+        assert gate["preflight"]["status"] == expected
+        assert gate["preflight"]["technical_pass"] is result["technical_pass"]
+        return result["checks"]
+
+    paths = {k: files[k] for k in preflight.FILES}
+    paths["take"] = root
+    inspect(paths, expected="pass")
+    for option in paths:
+        rows = inspect({k: v for k, v in paths.items() if k != option}, expected="incomplete")
+        assert any(r["status"] == "not_run" and r["check"] == option + "_sha256" for r in rows)
+    for key, path in files.items():
+        path.write_bytes(b"changed")
+        rows = inspect(paths, expected="fail")
+        assert [r["check"] for r in rows if r["status"] == "fail"] == [key + "_sha256"]
+        path.write_bytes(key.encode())
+
+
+def test_legacy_and_current_incomplete_reports_never_pass(tmp_path):
+    source, poses, keys = report_file(tmp_path, {"iris_occlusion": "partial"})
+    for flag in (True, False):
+        atomic_json(source, {**get(source), "technical_pass": flag})
+        report = preflight.measure(source, poses, keys)
+        assert report["status"] == "incomplete" and report["technical_pass"] is False
 
 
 def test_missing_optional_preflight_preserves_the_original_gate(tmp_path):
@@ -129,19 +200,24 @@ def test_relative_paths_and_coverage_when_present(tmp_path, monkeypatch):
     source, poses, keys = report_file(tmp_path)
     monkeypatch.chdir(tmp_path.parent)
     path = config(tmp_path, {"report": source.name, "poses": poses.name, "keys": keys.name})
-    report, out = checks.run(path, require="preflight")
+    unsafe, _ = checks.run(path, require="preflight")
+    assert unsafe["overall"] == "fail" and not unsafe["preflight"]["technical_pass"]
+    report, out = checks.run(path, strict=True)
     assert len(report["checks"]) == 10 and "preflight" in report["coverage"]["done"]
-    assert report["requirements"]["unmet"] == [] and report["overall"] == "pass_with_skips"
+    # Other rows are still missing in this fixture, so --strict must fail the overall gate.
+    assert report["overall"] == "fail" and report["preflight"]["technical_pass"]
+    assert "preflight" not in {row["key"] for row in report["requirements"]["unmet"]}
     assert report["checks"][-1]["status"] == "pass"
     assert "| 描画前の骨格・物理 | 合格 |" in (out / "gate_report.md").read_text(encoding="utf-8")
     assert get(out / preflight.REPORT_NAME) == preflight.measure(source, poses, keys)
-    assert run_cli("gate", "check", path, "--require", "preflight")[0] == 0
+    assert run_cli("gate", "check", path, "--require", "preflight")[0] == 1
 
 
 def test_table_keeps_one_row_and_handles_both_unfinished_and_warn(tmp_path):
     source, _, _ = report_file(tmp_path, {"collision_bars": "warn", "iris_occlusion": "not_run"})
     path = config(tmp_path, source.name)
     report, out = checks.run(path)
+    assert report["overall"] == "fail" and not report["preflight"]["technical_pass"]
     assert report["checks"][-1]["status"] == "skip"
     assert report["coverage"]["skipped"][-1]["key"] == "preflight"
     assert get(out / preflight.REPORT_NAME)["status"] == "incomplete"
@@ -152,20 +228,22 @@ def test_table_keeps_one_row_and_handles_both_unfinished_and_warn(tmp_path):
 
 
 def test_specific_warning_policy(tmp_path):
-    source, _, _ = report_file(tmp_path, {"interpolation_risk": "warn"})
-    path = config(tmp_path, source.name)
+    source, poses, keys = report_file(tmp_path, {"interpolation_risk": "warn"})
+    path = config(tmp_path, dict(report=source.name, poses=poses.name, keys=keys.name))
+    atomic_json(path, {**get(path), "strict": True})
     ordinary, _ = checks.run(path, require="preflight")
-    assert ordinary["checks"][-1]["status"] == "warn" and not ordinary["requirements"]["unmet"]
-    assert run_cli("gate", "check", path, "--fail-on-warn", "seams")[0] == 0
-    assert run_cli("gate", "check", path, "--fail-on-warn", "preflight")[0] == 1
+    assert ordinary["checks"][-1]["status"] == "warn" and ordinary["preflight"]["technical_pass"]
+    for name in ("seams", "preflight"):
+        _, summary, _ = run_cli("gate", "check", path, "--fail-on-warn", name)
+        assert ("preflight" in {c["key"] for c in summary["unmet"]}) is (name == "preflight")
     data = get(path)
     atomic_json(path, {**data, "fail_on_warn": "描画前の骨格・物理"})
-    assert checks.run(path)[0]["overall"] == "fail"
+    assert "preflight" in {c["key"] for c in checks.run(path)[0]["requirements"]["unmet"]}
 
 
 @pytest.mark.parametrize("field,value", [("schema_version", "unrecognized"), ("images_opened", 1),
                                           ("accepted", 1), ("technical_pass", None), ("checks", []),
-                                          ("key_plan", {}), ("inputs", "invalid")])
+                                          ("key_plan", {}), ("inputs", "invalid"), ("inputs", {"unknown": {}})])
 def test_malformed_reports_cannot_be_passed(tmp_path, field, value):
     source, _, _ = report_file(tmp_path)
     atomic_json(source, {**get(source), field: value})

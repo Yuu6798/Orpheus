@@ -44,8 +44,9 @@ def _segments(drive, starts):
     tail = len(drive) - (count - 1) * width
     state = starts.copy()
     path = np.empty((count, width, 2 * LINKS))
-    # Only the first count-1 end states participate in the continuity equations.
-    tangent = np.tile(np.eye(2 * LINKS), (count - 1, 1, 1))
+    # z0 is fixed and the terminal state is free. Only interior segments can
+    # propagate a boundary update. Save drag terms until we know if one is needed.
+    divisors = np.empty((width, max(0, count - 2), LINKS))
     for tick in range(width):
         active = count if tick < tail else count - 1
         now = state[:active]
@@ -53,13 +54,30 @@ def _segments(drive, starts):
         half = now @ STEP.T
         half[:, 0] += ROOT * drive[tick::width]
         divisor = 1.0 + DRAG * abs(half)
-        if count > 1:
-            # d(v / (1 + c |v|))/dv = 1 / (1 + c |v|)^2, also at zero.
-            tangent[:, LINKS:] = (STEP @ tangent) / divisor[: count - 1, :, None] ** 2
-            tangent[:, :LINKS] += DT * tangent[:, LINKS:]
+        if count > 2:
+            divisors[tick] = divisor[1 : count - 1]
         now[:, LINKS:] = half / divisor
         now[:, :LINKS] += DT * now[:, LINKS:]
-    return path.reshape(-1, 2 * LINKS)[: len(drive)], state, tangent
+    return path.reshape(-1, 2 * LINKS)[: len(drive)], state, divisors
+
+
+def _stitch(starts, residual, divisors):
+    """Solve the unit lower-bidiagonal seam system. No weights or normal equations."""
+    # Exactly closed leading seams carry zero change. Never round small gaps to zero.
+    first = int(np.argmax(np.any(residual != 0, axis=1)))
+    change = residual[first]
+    starts[first + 1] += change
+    remaining = len(residual) - first - 1
+    if not remaining:
+        return
+    tangent = np.tile(np.eye(2 * LINKS), (remaining, 1, 1))
+    for divisor in divisors[:, first:]:
+        # d(v / (1 + c |v|))/dv = 1 / (1 + c |v|)^2, also at zero.
+        tangent[:, LINKS:] = (STEP @ tangent) / divisor[:, :, None] ** 2
+        tangent[:, :LINKS] += DT * tangent[:, LINKS:]
+    for i, gap in enumerate(residual[first + 1 :]):
+        change = gap + tangent[i] @ change
+        starts[first + i + 2] += change
 
 
 def shoot(drive):
@@ -72,7 +90,7 @@ def shoot(drive):
     count = (len(drive) + WINDOW - 1) // WINDOW
     starts = np.zeros((count, 2 * LINKS))
     for iteration in range(1, 9):
-        path, ends, tangent = _segments(drive, starts)
+        path, ends, divisors = _segments(drive, starts)
         residual = ends[:-1] - starts[1:]
         if not np.isfinite(ends).all():
             raise ValueError("non-finite swing state")
@@ -84,10 +102,7 @@ def shoot(drive):
                 float(1e3 * np.max(abs(residual[:, LINKS:]), initial=0.0)),
                 iteration,
             )
-        change = np.zeros(2 * LINKS)
-        for i, gap in enumerate(residual):
-            change = gap + tangent[i] @ change
-            starts[i + 1] += change
+        _stitch(starts, residual, divisors)
     raise ValueError("swing segment boundaries did not converge")
 
 

@@ -280,8 +280,10 @@ def sealed_frames(inputs, filename, plan, camera):
     path = _file(Path(filename).resolve(strict=True).parent, plan["anchors"])
     inputs.record("anchors", path)
     seals = object_field(plan["sha256"], "key plan hashes")
-    for field in ("camera", "model", "poses", "anchors", "skeleton", "rig"):
-        if field == "rig" and field not in inputs.records and field not in seals:
+    if "drawing_poses" in seals and "drawing_poses" not in inputs.records:
+        raise ValueError("sealed drawing_poses requires --drawing-poses")
+    for field in ("camera", "model", "poses", "anchors", "skeleton", "rig", "drawing_poses"):
+        if field in ("rig", "drawing_poses") and field not in inputs.records and field not in seals:
             continue
         if not inputs.records.get(field) or seals.get(field) != inputs.records[field]["sha256"]:
             raise ValueError(f"stale key plan: {field}")

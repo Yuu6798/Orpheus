@@ -112,7 +112,7 @@ def test_interior_of_segment_and_thresholds(take, mm, status):
     result = run(take, m)
     bars = check(result, "collision_bars")
     assert bars["status"] == status
-    assert result["technical_pass"] is (status != "fail")
+    assert result["technical_pass"] is False  # This fixture omits camera and beat measurements.
     metrics = bars["metrics"]
     assert metrics["max_mm"] == metrics["groups"]["lock"]["max_mm"] == mm
     assert metrics["over_limit_frames"] == (2 if mm > 0.5 else 0)
@@ -230,12 +230,15 @@ def test_perspective_and_no_visible_samples(take):
     assert missing["status"] == "not_run" and missing["metrics"]["max_eye_pct"] is None
 
 
-def test_missing_inputs_never_pass_as_measured(take):
+def test_missing_inputs_never_pass_as_measured(take, capsys):
     report = run(take)
-    assert report["technical_pass"] is True and report["status"] == "incomplete"
+    assert report["technical_pass"] is False and report["status"] == "incomplete"
     assert [r["status"] for r in report["checks"]] == ["pass", "not_run", "not_run", "not_run"]
     assert report["inputs"]["poses"]["sha256"] == digest(take / "poses.npz")
     assert report["fps"] == 25 and report["images_opened"] == 0
+    assert main(["preflight", str(take), str(take.parent / "incomplete")]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "incomplete" and result["ok"] is result["technical_pass"] is False
     assert check(run(take, camera=CAMERA, beats={"beats_s": [0]}), "iris_occlusion")["status"] == "not_run"
     spec = read(take / "source/spec.json")
     spec["rig"] = {"preflight": {"blockers": []}}
@@ -274,13 +277,26 @@ def test_designated_foot_and_only_continuing_contacts(take):
     assert [r["frame"] for r in check(report, "iris_occlusion")["metrics"]["frames"]] == [1]
 
 
+@pytest.mark.parametrize("keys", [None, [], {"keys": []}])
+def test_recommendations_without_scheduled_keys_are_not_a_complete_check(take, keys):
+    m = poses(3)
+    m[:, 6, 1, 3] = 0.2
+    inputs = {} if keys is None else {"keys": keys}
+    report = run(take, m, camera=CAMERA, beats={"frames": [0, 2]}, **inputs)
+    assert [r["status"] for r in report["checks"]] == ["pass", "pass", "pass", "partial"]
+    assert report["status"] == "incomplete" and not report["technical_pass"]
+    risk = check(report, "interpolation_risk")
+    assert risk["metrics"]["predicted_reach"] == "not_run"
+    assert risk["metrics"]["unkeyed_count"] is None
+
+
 def test_fast_motion_and_two_quiet_intervals(take):
     m = poses(8)
     m[:, 3, 0, 3] = np.cumsum([0, 0.45714, 0.16, 0.09, 0.17, 0.09, 0.08, 0.01])
     plan = run(take, m, camera=CAMERA)["key_plan"]
     assert plan["recommended_direct_frames"] == list(range(7))
     assert [e["frame"] for e in plan["events"] if e["rule"] == "settling"] == [2, 3, 4, 5, 6]
-    assert check(run(take, m, camera=CAMERA), "interpolation_risk")["status"] == "info"
+    assert check(run(take, m, camera=CAMERA), "interpolation_risk")["status"] == "partial"
     result = run(take, m, camera=CAMERA, keys={"keys": [0, 1, 2, 3, 4, 5, 7]})
     assert result["key_plan"]["unkeyed_risk_frames"] == [6]
     assert check(result, "interpolation_risk")["status"] == "warn"

@@ -86,7 +86,7 @@ uv run mv gate check gate.json [--out DIR] [--strict] [--require lyric_time,flas
 | 顔の見切れ（`face_cut` を書いたときだけ） | `faces`（`mv gate faces` の `faces.json`。`visible` つき）と `face_cut`（`{"min_visible", "roles"}`） | `roles`（既定 main）の枠の `min_visible`（既定 1.0）以上が画面に入る。切れたコマは役と label ごとにまとめて**要確認**（不合格にしない）。`visible` の無い faces では未実施。下の「顔の見切れを数える」 |
 | 重ねの字と顔（`overlay` を書いたときだけ） | `overlay`（`{"layers", "alpha", "roles"}`）と `faces` | `mv overlay` で重ねる透過の字（アルファ × 不透明度が `alpha` より大きい画素）が枠の中に無い。実測の主役の顔に重なれば**不合格**、推定の枠とほかの枠（手・扇など）は**要確認**。下の「重ねの字と顔」 |
 | 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。動画を読めず明滅を測れないときは不合格の行にし、ほかの検査の結果は残す。hooks で足した、timeline に載らない光も数える |
-| 描画前の骨格・物理（`preflight` を書いたときだけ） | 数値検査の報告。任意で姿勢・予定キー・布・接触計画 | 通常は 4 行、実表面の検査では 5 行。指定した入力の SHA-256 を照合し、未実施の行を残す |
+| 描画前の骨格・物理（`preflight` を書いたときだけ） | 数値検査の報告、現在の姿勢と記録済みの入力一式 | 通常は 4 行、実表面の検査では 5 行。指定した入力の SHA-256 を照合し、未実施の行を残す |
 
 任意の検査を一つも書かない gate.json では、検査の行は上の 9 つのまま（合否も同じ）。
 
@@ -229,51 +229,55 @@ uv run mv gate tail final.mp4 [--out DIR] [--max-tail-s 1.0] [--window 0.1] [--f
 
 ## 描画前の報告を照合する（`mv gate preflight`）
 
-実表面の検査では `--cloth` と `--surface-plan` も指定できる。
-`gate.json` では `preflight` 内の `cloth` と `surface_plan` で指定する。
-補正と計画も SHA-256 で照合し、古い報告を失敗とする。
-`profile` が `surface` の場合、バーに代わって実表面と急な運動の検査行を要求する。
+AI・スクリプトの検品には `--strict` と `--poses`、空でない `--keys` を付け、報告作成時に使った入力を現在のファイルで指定します。
+報告だけ、指定漏れ、または未計測の行がある場合は先へ進めません。
 
 [合成デモで数値報告を作る手順](daedalus.md)の後、描画を始める前に使います。実験段階です。
 受け渡すのは `daedalus-preflight/0.1` の JSON です。画像や動画、設計コードは開きません。
 
 ```sh
-uv run mv gate preflight projects/check/preflight.json --poses projects/probe/take/poses.npz --keys keys.json --out projects/checked
-uv run mv gate preflight projects/check/preflight.json --strict --fail-on-warn
+uv run mv gate preflight projects/check/preflight.json --strict --take projects/probe/take \
+  --poses projects/probe/take/poses.npz --camera camera.json --beats beats.json \
+  --keys keys.json --out projects/checked
 ```
 
 通常は 4 項目、実表面の検査では 5 項目と全体の整合を確認します。
-`--poses`、`--keys`、`--cloth`、`--surface-plan` で渡したファイルの SHA-256 を報告の `inputs` と照合します。
-同名のまま内容を変えても、古い報告は `fail` です。元の照合値がない場合は `not_recorded` とします。明示したファイルだけが照合の対象です。
-報告自身に書かれたパスを開くことはありません。毎回の照合に必要な入力は毎回指定します。
+入力の SHA-256 を報告の `inputs` と照合します。`--take` は `manifest.json` のあるディレクトリです。記録済みのモデル、骨格、仕様、リグも照合します。
+原画計画に投影点を使ったときは `--anchors curve/anchors.npz`、手足の拡大用の別姿勢には `--drawing-poses`、布の補正を使ったときは `--cloth`、実表面検査には `--surface-plan` も付けます。
+同名のまま内容を変えても、古い報告は `fail` です。照合値がない場合は `not_recorded`、指定漏れは `not_run` です。報告に書かれたパスをたどりません。
+警告も止める場合は `--fail-on-warn` を追加します。終了コード 0 と `technical_pass: true` を確認してから描画に進みます。
 [動作の差し替えから中割りまでの実行順](parallel-rendering.md) も参照してください。
 
 出力は `preflight_report.json`（`gate-preflight-report/0.1`）です。`--out` を省くと入力の隣に `<入力の拡張子を除いた名前>_gate_report` を作ります。
-未実施は合格に数えません。絵の好みや作品の採否は判定しません。`accepted` は常に `false` です。
+旧報告で中割りの行が `info` や `pass` でも、`predicted_reach` が未測定なら `incomplete` です。未実施は合格に数えません。絵の好みや作品の採否は判定しません。`accepted` は常に `false` です。
 
 | 状態 | 単体コマンドの終了コード |
 | --- | --- |
 | 不合格があるか、`--fail-on-warn` 指定時に警告がある | `fail`、1 |
-| 未実施、記録なし、一部未測定がある | `incomplete`、通常は 0、`--strict` なら 1 |
+| `--strict` や入力の指定漏れ、未実施、記録なし、一部未測定 | `incomplete`、1 |
 | 警告だけが残る | `pass_with_warnings`、0 |
 | 合格と情報行だけ | `pass`、0 |
 
 ### 既存の検査表に追加する
 
-`gate.json` に `"preflight":"preflight.json"` と書けば報告だけを読みます。姿勢と予定キーの照合もする場合は、次のように同じ欄にまとめます。
+`gate.json` の `preflight` 内に報告と照合する入力をまとめます。実表面検査の計画は `surface_plan` と書きます。報告だけの指定では検査表全体も不合格です。
 
 ```json
 {
   "timeline": "timeline.json",
-  "preflight": {"report": "preflight.json", "poses": "poses.npz", "keys": "keys.json"}
+  "preflight": {
+    "report": "preflight.json", "take": "take", "poses": "take/poses.npz",
+    "keys": "keys.json", "camera": "camera.json", "beats": "beats.json"
+  }
 }
 ```
 
 ```sh
-uv run mv gate check gate.json --require preflight --fail-on-warn preflight
+uv run mv gate check gate.json --strict --require preflight --fail-on-warn preflight
 ```
 
 各パスは `gate.json` のある場所が基準です。外側の `poses` はつなぎ目用の別の資料です。
+`preflight` を設定した場合、`--strict`（または `gate.json` の `"strict": true`）が必要です。他の検査行の未実施も止まります。
 追加した「描画前の骨格・物理」の詳細は `gate_report/preflight_report.json` に残ります。
 未記載なら JSON の `coverage.not_configured` にだけ載り、Markdown の表にも行を増やしません。通常の合否は変わりません。
 既存の設定をそのまま使えるように、`all` には `preflight` を記載するか明示的に指定したときに加えます。
@@ -286,7 +290,7 @@ uv run mv gate check gate.json --require preflight --fail-on-warn preflight
 model3d で描いて書き出した動画の検査を、1 枚の表にする。リポジトリ外の 4 作目の 3D のダンスで、本番の書き出しのたびに、動画の構造・取り出したコマの照らし合わせ・最後のコマ・影の領域のあふれ・描画の秒を、使い捨ての台本で表にした（動画の構造は `ffmpeg -i` の表示を自分で読んでいた）。それを、今ある部品を呼ぶ形にした（2026-11-23。4 作目の持ち帰りの決めごと）。**数と合否の行を並べるだけで、絵の良し悪しは判定しない。**
 
 ```sh
-uv run mv gate final final.mp4 --video-frames video_frames.json --show show.json [--show show2.json …] [--frames 918] [--out DIR]
+uv run mv gate final final.mp4 --strict --video-frames video_frames.json --show show.json [--show show2.json …] [--frames 918] [--out DIR]
 ```
 
 | 行 | 何を | 不合格 |
@@ -297,7 +301,9 @@ uv run mv gate final final.mp4 --video-frames video_frames.json --show show.json
 | `shadow_overflow` | model3d の `render.show` の報告（区切って描いたなら全部）の、影の領域のあふれの行数（`shadow_overflow.lines`）の和と、必要がいちばん大きい行の「必要 / 上限」 | 1 行でもある |
 | `render_seconds` | 同じ報告の、描いたコマの数と秒（数だけ。合否は無い） | — |
 
-- **全体の `status`**: どれかの行が不合格なら `fail`（終了コード 1）。不合格が無く、渡していない行（`not_run`）か、記録の無い行（あふれを数える前の `render.show` の報告・`video_sha256` の無い `check.video_frames` の報告。`not_recorded`）か、見ていない期待のある構造の行（`partial`）があれば `incomplete`（終了コード 0。合格扱いにしない）。全部の行が合格なら `pass`。報告が JSON の辞書でなければ止める。
+- **全体の `status`**: どれかの行が不合格なら `fail`（終了コード 1）。不合格が無く、渡していない行（`not_run`）か、記録の無い行（あふれを数える前の `render.show` の報告・`video_sha256` の無い `check.video_frames` の報告。`not_recorded`）か、見ていない期待のある構造の行（`partial`）があれば `incomplete`（終了コード 1）。全検査が済んだ `pass` だけが終了コード 0。報告が JSON の辞書でなければ止める。
+- AI・スクリプトは必ず `--strict` と現在の動画、`--video-frames`、全区間の `--show` を指定する。従来のスクリプトが `--strict` を省いても、未実施での成功終了を防ぐため同じ判定を行う。
+- `--frames` は動画の長さの指定。`--show` の描画コマを合わせて重複を除き、動画の実コマ数と同じ長さの連番にならなければ、影のあふれの検査が `partial` になる。あふれの検出は `fail` を優先する。区間の重なりや途中から始まる連番には対応する。`render.show` 側の報告と各画素の対応はこれだけでは分からない。
 - mv_pipeline は model3d を import しない（逆も同じ。つなぎはファイルだけ）。3D の側の行は、model3d の工程が書いた報告のファイルを読む。`check.video_frames` は先に model3d のレシピで回しておく。
 - 出力（既定は動画の隣の `<動画の名前>_final_report/`）は final_report.json（`gate-final-report/0.1`）: 動画の名前と sha256・大きさ・fps・コマの数・音の有無、行ごとの数と `status`・`summary`、`render.show` の報告ごとの数。
 - **確かめたこと**: CI では、合成の小さな動画（BT.709 の印と無音の音つき・音なし・色の印なし・最後のコマが黒）と、手で書いた `render.show`・`check.video_frames` の報告で、合格の表、音の無い動画・色の印の無い動画・暗転した最後のコマの不合格、報告が無いときの `incomplete` と構造の `partial`、あふれの行の不合格と、あふれを数える前の報告の `not_recorded`、別の動画の報告と、同じ名前に書き出し直した動画の古い報告の不合格（同じ中身の写しは合格）、`video_sha256` の無い報告の `not_recorded`、大きさとコマの数の違い（`--show` から埋めた期待・幅だけ渡したときの高さも）、辞書でない JSON と悪い入力、コマンドの終了コードを確かめた。
