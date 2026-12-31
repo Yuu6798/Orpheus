@@ -525,7 +525,23 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
     handler = _DISPATCHERS.get(args.command)
     if handler is None:
         raise CatalogError("UNKNOWN_COMMAND", f"知らないコマンドです: {args.command}")
-    return _success(args.command, handler(args))
+    result = handler(args)
+    if args.command == "exec" and not result["child_ok"]:
+        output = result["output"]
+        if isinstance(output, dict) and output.get("ok") is True:
+            return _success(args.command, result)  # Completed check, with its own nonzero status.
+        error = output.get("error") if isinstance(output, dict) else None
+        error = error if isinstance(error, dict) else {}
+        return {
+            "ok": False,
+            "error": {
+                "code": error.get("code") or "PROCESS_FAILED",
+                "message": error.get("message") or f"{args.id} の実行に失敗しました",
+                "details": {**(error.get("details") or {}), **result},
+                "retryable": bool(error.get("retryable")),
+            },
+        }
+    return _success(args.command, result)
 
 
 def _write(payload: dict[str, Any], *, compact: bool, stream: Any) -> bool:
@@ -537,13 +553,25 @@ def _write(payload: dict[str, Any], *, compact: bool, stream: Any) -> bool:
     return True
 
 
+def _exec_options(raw: list[str]) -> list[str]:
+    # argparse.REMAINDER starts immediately after ID. Parse the runner's own
+    # timeout before ID, while keeping all child arguments after -- untouched.
+    start = 1 if raw[:1] == ["--compact"] else 0
+    if raw[start:start + 1] == ["exec"] and len(raw) > start + 2:
+        opt = raw[start + 2]
+        if opt == "--timeout" or opt.startswith("--timeout="):
+            end = start + (4 if opt == "--timeout" else 3)
+            return [*raw[:start + 1], *raw[start + 2:end], raw[start + 1], *raw[end:]]
+    return raw
+
+
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         configure_output()
     raw = list(sys.argv[1:] if argv is None else argv)
     compact = "--compact" in raw or "--brief" in raw
     try:
-        args = parser().parse_args(raw)
+        args = parser().parse_args(_exec_options(raw))
         if args.command == "mcp" and not args.print_config:
             from .mcp_server import serve_stdio
 
@@ -582,7 +610,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "docs" and args.text:            # 資料の抜粋だけは、JSON の封筒でなく本文を出せる
         from . import docs_reader
         return 0 if write_stdout(docs_reader.render_text(payload["result"]), end="") else 1
-    if not _write(payload, compact=args.compact or getattr(args, "brief", False), stream=sys.stdout):
+    if args.command == "mcp" and args.print_config:
+        config = {"mcpServers": payload["result"]["mcpServers"]}
+        return 0 if _write(config, compact=args.compact, stream=sys.stdout) else 1
+    if not _write(payload, compact=args.compact or getattr(args, "brief", False),
+                  stream=sys.stdout if payload["ok"] else sys.stderr):
         return 1
     if args.command == "doctor" and payload["result"]["availability"]["runnable"] is not True:
         return 1

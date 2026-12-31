@@ -5,6 +5,7 @@ recipe templates, JSON format schemas, empirical agent evaluations, environment 
 and workflow plan/check tools over JSON-RPC 2.0 (supporting both newline-delimited MCP
 stdio framing and Content-Length header framing).
 """
+
 from __future__ import annotations
 
 import json
@@ -19,12 +20,12 @@ from .agent_mode import exec_capability, resolve_capability_argv
 from .capability_catalog import CatalogError, build_catalog, get_item
 from .evaluations import EvaluationError, brief_evaluations, evaluation_records
 from .resources import ROOT
-from .runtime import apply_runtime, doctor
+from .runtime import RuntimeProbe, apply_runtime, doctor
 from .templates import generate_template
 
 MCP_CONFIG_SCHEMA = "orpheus-mcp-config/0.1"
-SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
-DEFAULT_PROTOCOL_VERSION = "2024-11-05"
+SUPPORTED_PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+DEFAULT_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
 
 
 def _server_version() -> str:
@@ -43,13 +44,23 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
             "type": "object",
             "required": ["query"],
             "properties": {
-                "query": {"type": "string", "description": "やりたい目的（例: 歌詞付きMVの下書きを作る、設定画から3D人形を作る）"},
-                "domain": {"type": "string", "description": "対象領域での絞り込み（例: 2d, model3d, dance, catalog）"},
+                "query": {
+                    "type": "string",
+                    "description": "やりたい目的（例: 歌詞付きMVの下書きを作る、設定画から3D人形を作る）",
+                },
+                "domain": {
+                    "type": "string",
+                    "description": "対象領域での絞り込み（例: 2d, model3d, dance, catalog）",
+                },
                 "kind": {"type": "string", "enum": ["command", "command-group", "operation", "workflow"]},
                 "maturity": {"type": "string", "enum": ["stable", "verified", "experimental", "external"]},
                 "available_only": {"type": "boolean", "default": False},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 5},
-                "brief": {"type": "boolean", "default": True, "description": "トークン節約用の要点形式（推奨 true）"},
+                "brief": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "トークン節約用の要点形式（推奨 true）",
+                },
             },
             "additionalProperties": False,
         },
@@ -62,7 +73,10 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
             "type": "object",
             "required": ["id"],
             "properties": {
-                "id": {"type": "string", "description": "能力または workflow の ID（例: workflow.lyric_mv_draft, daedalus.look）"},
+                "id": {
+                    "type": "string",
+                    "description": "能力または workflow の ID（例: workflow.lyric_mv_draft, daedalus.look）",
+                },
                 "brief": {"type": "boolean", "default": True, "description": "評価履歴を省いてコンパクトに返す"},
             },
             "additionalProperties": False,
@@ -83,7 +97,11 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
                     "description": "能力/workflow ID の配列、または docs/... のファイルパス（1件）",
                 },
                 "section": {"type": "string", "description": "docs/... 指定時に取り出す見出し名"},
-                "toc": {"type": "boolean", "default": False, "description": "見出し一覧（行番号・字数つき）だけを返す"},
+                "toc": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "見出し一覧（行番号・字数つき）だけを返す",
+                },
                 "max_chars": {"type": "integer", "minimum": 200, "maximum": 50000, "default": 8000},
                 "as_text": {"type": "boolean", "default": True, "description": "節ごとの Markdown 本文として返す"},
             },
@@ -93,18 +111,24 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
     {
         "name": "orpheus_template",
         "description": "能力 ID・workflow ID・JSON 形式名・model3d 操作名から最小動作レシピ JSON とコマンド雛形を生成します。for_paths に GLB/OBJ/NPZ/JSON/WAV/画像/フォルダを渡すと実在する骨名・材質名・部位名を自動抽出して埋め込みます。",
-        "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False},
         "inputSchema": {
             "type": "object",
             "required": ["id"],
             "properties": {
-                "id": {"type": "string", "description": "能力 ID・workflow ID・JSON 形式名（例: fx-shot, daedalus.look, semantic-map）"},
+                "id": {
+                    "type": "string",
+                    "description": "能力 ID・workflow ID・JSON 形式名（例: fx-shot, daedalus.look, semantic-map）",
+                },
                 "for_paths": {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "語彙（骨名・材質名・部位名・寸法）を抽出する手元のファイルやフォルダのパス",
                 },
-                "out_path": {"type": "string", "description": "指定時は生成した JSON 雛形をこのパスへアトミックに書き出す"},
+                "out_path": {
+                    "type": "string",
+                    "description": "指定時は生成した JSON 雛形をこのパスへアトミックに書き出す",
+                },
             },
             "additionalProperties": False,
         },
@@ -118,7 +142,11 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
             "properties": {
                 "name": {"type": "string", "description": "形式名（例: fx-shot, model3d-recipe）。省略時は一覧"},
                 "role": {"type": "string", "enum": sorted(formats.ROLES)},
-                "include_schema": {"type": "boolean", "default": False, "description": "name 指定時に JSON Schema 本体を返す"},
+                "include_schema": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "name 指定時に JSON Schema 本体を返す",
+                },
             },
             "additionalProperties": False,
         },
@@ -155,14 +183,20 @@ MCP_TOOLS: tuple[dict[str, Any], ...] = (
     {
         "name": "orpheus_workflow",
         "description": "本制作の用途別工程計画（mv workflow plan）または完了・未確認検査（mv workflow check）を実行します。",
-        "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False},
         "inputSchema": {
             "type": "object",
             "required": ["action", "target"],
             "properties": {
                 "action": {"type": "string", "enum": ["plan", "check"]},
-                "target": {"type": "string", "description": "plan 時はプロジェクト/spec パス、check 時は保存済み plan JSON パス"},
-                "purpose": {"type": "string", "description": "plan 時の用途（例: lyric-mv, dance-edit, fx-timeline）"},
+                "target": {
+                    "type": "string",
+                    "description": "plan 時はプロジェクト/spec パス、check 時は保存済み plan JSON パス",
+                },
+                "purpose": {
+                    "type": "string",
+                    "description": "plan 時の用途（例: lyric-mv, dance-edit, fx-timeline）",
+                },
                 "out": {"type": "string", "description": "出力先パス（省略可）"},
                 "brief": {"type": "boolean", "default": True},
             },
@@ -225,12 +259,16 @@ class OrpheusMcpServer:
     def handle_message(self, message: Mapping[str, Any]) -> dict[str, Any] | None:
         """Process one JSON-RPC 2.0 request or notification; returns None for notifications."""
         if not isinstance(message, Mapping) or message.get("jsonrpc") != "2.0":
-            return self._error(message.get("id") if isinstance(message, Mapping) else None, -32600, "Invalid JSON-RPC 2.0 request")
+            return self._error(
+                message.get("id") if isinstance(message, Mapping) else None, -32600, "Invalid JSON-RPC 2.0 request"
+            )
 
         method = message.get("method")
         has_id = "id" in message
         req_id = message.get("id")
-        params = message.get("params") or {}
+        if not isinstance(method, str) or (has_id and type(req_id) not in (str, int)):
+            return self._error(None, -32600, "Invalid method or request id")
+        params = message.get("params", {})
         if not isinstance(params, Mapping):
             return self._error(req_id, -32602, "params must be an object") if has_id else None
 
@@ -241,7 +279,9 @@ class OrpheusMcpServer:
         try:
             if method == "initialize":
                 requested_ver = str(params.get("protocolVersion") or DEFAULT_PROTOCOL_VERSION)
-                negotiated = requested_ver if requested_ver in SUPPORTED_PROTOCOL_VERSIONS else DEFAULT_PROTOCOL_VERSION
+                negotiated = (
+                    requested_ver if requested_ver in SUPPORTED_PROTOCOL_VERSIONS else DEFAULT_PROTOCOL_VERSION
+                )
                 return self._result(
                     req_id,
                     {
@@ -260,18 +300,24 @@ class OrpheusMcpServer:
             if method == "tools/list":
                 return self._result(req_id, {"tools": list(MCP_TOOLS)})
             if method == "tools/call":
-                tool_name = str(params.get("name") or "")
-                tool_args = params.get("arguments") or {}
+                tool_name = params.get("name")
+                if not isinstance(tool_name, str) or not any(tool["name"] == tool_name for tool in MCP_TOOLS):
+                    return self._error(req_id, -32602, "Unknown or missing tool name")
+                tool_args = params.get("arguments", {})
                 if not isinstance(tool_args, Mapping):
                     return self._error(req_id, -32602, "tool arguments must be an object")
                 return self._result(req_id, self._call_tool(tool_name, tool_args))
             if method == "resources/list":
                 return self._result(req_id, {"resources": list(MCP_RESOURCES)})
             if method == "resources/read":
-                uri = str(params.get("uri") or "")
+                uri = params.get("uri")
+                if not isinstance(uri, str) or not uri:
+                    return self._error(req_id, -32602, "Missing resource URI")
                 return self._result(req_id, self._read_resource(uri))
             return self._error(req_id, -32601, f"Method not found: {method}")
         except CatalogError as exc:
+            if method == "resources/read":
+                return self._error(req_id, -32002, exc.message)
             return self._result(
                 req_id,
                 self._tool_payload(
@@ -321,8 +367,7 @@ class OrpheusMcpServer:
         catalog = self._catalog()
         target_id = str(args.get("id") or "").strip()
         item = get_item(catalog, target_id)
-        if "runnable" not in (item.get("availability") or {}):
-            apply_runtime(catalog, targets=[target_id])
+        apply_runtime(catalog, targets=[target_id], probe=RuntimeProbe(root=self.root))
         payload = {k: v for k, v in item.items() if k != "evaluations"} if args.get("brief", True) else item
         return self._tool_payload(payload)
 
@@ -341,11 +386,15 @@ class OrpheusMcpServer:
             doc_res = docs_reader.section_excerpt(targets[0], str(section), max_chars=max_chars)
         elif docs_reader.looks_like_path(targets[0]):
             if not toc:
-                raise CatalogError("ARGUMENT_ERROR", "ファイルパス指定時は section または toc=true を指定してください")
+                raise CatalogError(
+                    "ARGUMENT_ERROR", "ファイルパス指定時は section または toc=true を指定してください"
+                )
             doc_res = docs_reader.toc_for_path(targets[0])
         else:
             item = get_item(catalog, targets[0])
-            doc_res = docs_reader.toc_for_item(item) if toc else docs_reader.excerpt_for_item(item, max_chars=max_chars)
+            doc_res = (
+                docs_reader.toc_for_item(item) if toc else docs_reader.excerpt_for_item(item, max_chars=max_chars)
+            )
         text_body = docs_reader.render_text(doc_res) if (as_text and not toc) else None
         return self._tool_payload(doc_res, text_override=text_body)
 
@@ -404,10 +453,22 @@ class OrpheusMcpServer:
             extra_argv.extend(["--out", str(args["out"])])
         if args.get("brief", True):
             extra_argv.append("--brief")
-        code, exec_res = exec_capability(self._catalog(), f"mv.workflow.{action}", extra_argv, timeout=30.0, root=self.root)
-        return self._tool_payload(exec_res, is_error=(code != 0))
+        code, exec_res = exec_capability(
+            self._catalog(), f"mv.workflow.{action}", extra_argv, timeout=30.0, root=self.root
+        )
+        # An incomplete workflow is a successful inspection with a nonzero status.
+        output = exec_res["output"]
+        inspected = isinstance(output, Mapping) and output.get("ok") is True
+        return self._tool_payload(exec_res, is_error=bool(code and not inspected))
 
     def _call_tool(self, name: str, args: Mapping[str, Any]) -> dict[str, Any]:
+        # Reuse the catalog's existing validator only for tool requests. The
+        # JSON-RPC transport and capability negotiation use the standard library.
+        from jsonschema import Draft202012Validator
+
+        spec = next(tool for tool in MCP_TOOLS if tool["name"] == name)
+        for issue in Draft202012Validator(spec["inputSchema"]).iter_errors(args):
+            raise CatalogError("ARGUMENT_ERROR", f"{issue.json_path}: {issue.message}", rule=issue.validator)
         handlers = {
             "orpheus_search": self._tool_search,
             "orpheus_show": self._tool_show,
@@ -418,20 +479,7 @@ class OrpheusMcpServer:
             "orpheus_doctor": self._tool_doctor,
             "orpheus_workflow": self._tool_workflow,
         }
-        handler = handlers.get(name)
-        if handler is not None:
-            return handler(args)
-        return self._tool_payload(
-            {
-                "ok": False,
-                "error": {
-                    "code": "UNKNOWN_TOOL",
-                    "message": f"未登録の MCP ツールです: {name}",
-                    "candidates": [t["name"] for t in MCP_TOOLS],
-                },
-            },
-            is_error=True,
-        )
+        return handlers[name](args)
 
     def _read_resource(self, uri: str) -> dict[str, Any]:
         catalog = self._catalog()
@@ -473,7 +521,7 @@ class OrpheusMcpServer:
         }
 
 
-def _read_message(stream: BinaryIO) -> tuple[dict[str, Any] | None, str]:
+def _read_message(stream: BinaryIO) -> tuple[bytes | None, str]:
     """Read one JSON-RPC message from binary stdin, auto-detecting Content-Length vs JSONL."""
     while True:
         line = stream.readline()
@@ -483,17 +531,18 @@ def _read_message(stream: BinaryIO) -> tuple[dict[str, Any] | None, str]:
         if not stripped:
             continue
         if stripped.lower().startswith(b"content-length:"):
-            length = int(stripped.split(b":", 1)[1].strip())
+            size = stripped.split(b":", 1)[1].strip()
             # Consume remaining headers until blank line
             while True:
                 hdr = stream.readline()
                 if not hdr or not hdr.strip():
                     break
+            if not size.isdigit():
+                return b"", "header"
+            length = int(size)
             payload = stream.read(length)
-            if not payload:
-                return None, "header"
-            return json.loads(payload.decode("utf-8")), "header"
-        return json.loads(stripped.decode("utf-8")), "jsonl"
+            return (payload if len(payload) == length else b""), "header"
+        return stripped, "jsonl"
 
 
 def _write_message(stream: BinaryIO, response: Mapping[str, Any], framing: str) -> None:
@@ -519,14 +568,16 @@ def serve_stdio(
     server = OrpheusMcpServer(root=root)
 
     while True:
+        framing = "jsonl"
         try:
-            msg, framing = _read_message(in_stream)
-        except (ValueError, UnicodeDecodeError) as exc:
+            payload, framing = _read_message(in_stream)
+            if payload is None:
+                return 0
+            msg = json.loads(payload.decode("utf-8"))
+        except (ValueError, OverflowError, RecursionError) as exc:
             err = OrpheusMcpServer._error(None, -32700, f"Parse error: {exc}")
-            _write_message(out_stream, err, "jsonl")
+            _write_message(out_stream, err, framing)
             continue
-        if msg is None:
-            return 0
         reply = server.handle_message(msg)
         if reply is not None:
             _write_message(out_stream, reply, framing)

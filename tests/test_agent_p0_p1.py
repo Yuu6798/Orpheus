@@ -4,6 +4,7 @@
 - `orpheus template` dynamic file vocabulary extraction (.glb, .obj, .wav, .json) & schema synthesis
 - `orpheus mcp` stdio JSON-RPC 2.0 server (both JSONL and Content-Length framing)
 """
+
 from __future__ import annotations
 
 import io
@@ -75,6 +76,9 @@ def test_orpheus_agent_env_auto_enables_mv_and_model3d_json_envelopes(monkeypatc
     mv_err = json.loads(capsys.readouterr().out)
     assert mv_err["ok"] is False
     assert mv_err["error"]["code"] == "ARGUMENT_ERROR"
+    assert mv_cli.main(["workflow", "plan", "test", "--purpose", "lyric-mv", "--bref"]) == 2
+    hints = json.loads(capsys.readouterr().out)["error"]["details"]
+    assert "--brief" in hints["candidates"] and "--brief" in hints["fix_hint"]
 
     # `model3d` under ORPHEUS_AGENT=1 wraps output and structured errors
     m3d_cli = pytest.importorskip("model3d.cli")
@@ -90,7 +94,9 @@ def test_orpheus_agent_env_auto_enables_mv_and_model3d_json_envelopes(monkeypatc
 def test_separate_python_workspace_probe_distinguishes_synced_and_missing_venvs(tmp_path):
     proj = tmp_path / "tools" / "daedalus"
     proj.mkdir(parents=True)
-    (proj / "pyproject.toml").write_text('[project]\nname = "orpheus-daedalus"\nversion = "0.1.0"\n', encoding="utf-8")
+    (proj / "pyproject.toml").write_text(
+        '[project]\nname = "orpheus-daedalus"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
 
     avail: dict[str, Any] = {"available": True, "reason": None}
     item: dict[str, Any] = {
@@ -98,11 +104,16 @@ def test_separate_python_workspace_probe_distinguishes_synced_and_missing_venvs(
         "kind": "command",
         "maturity": "experimental",
         "summary": "demo",
-        "entrypoint": {"argv": ["uv", "run", "--no-sync", "--project", "tools/daedalus", "daedalus", "demo"], "docs": "docs/daedalus.md"},
+        "entrypoint": {
+            "argv": ["uv", "run", "--no-sync", "--project", "tools/daedalus", "daedalus", "demo"],
+            "docs": "docs/daedalus.md",
+        },
         "requires": {
             "extras": [],
             "tools": ["separate-python"],
-            "tool_requirements": [{"name": "separate-python", "resolution": "separate-environment", "required_on_path": None}],
+            "tool_requirements": [
+                {"name": "separate-python", "resolution": "separate-environment", "required_on_path": None}
+            ],
             "network": {"mode": "never"},
             "external_process": {"mode": "never"},
         },
@@ -134,18 +145,20 @@ def test_orpheus_template_extracts_glb_obj_wav_vocabulary_and_synthesizes_schema
     obj.write_text("g HairFront\nusemtl HairInk\nv 0 0 0\nv 1 0 0\nv 0 1 1.6\nf 1 2 3\n", encoding="utf-8")
     out_json = tmp_path / "fx_template.json"
 
-    code = capabilities_cli.main([
-        "template",
-        "fx-shot",
-        "--for",
-        str(glb),
-        "--for",
-        str(wav),
-        "--for",
-        str(obj),
-        "--out",
-        str(out_json),
-    ])
+    code = capabilities_cli.main(
+        [
+            "template",
+            "fx-shot",
+            "--for",
+            str(glb),
+            "--for",
+            str(wav),
+            "--for",
+            str(obj),
+            "--out",
+            str(out_json),
+        ]
+    )
     assert code == 0
     envelope = json.loads(capsys.readouterr().out)
     res = envelope["result"]
@@ -196,12 +209,39 @@ def test_orpheus_exec_invokes_capability_and_parses_structured_output(capsys):
 def test_mcp_stdio_lifecycle_and_tool_calls(tmp_path):
     glb = _make_minimal_glb(tmp_path / "avatar.glb")
     requests = [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "pytest", "version": "1.0"}}},
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "pytest", "version": "1.0"},
+            },
+        },
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "orpheus_search", "arguments": {"query": "歌詞付きMVの下書き", "limit": 2, "brief": True}}},
-        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "orpheus_template", "arguments": {"id": "daedalus.look", "for_paths": [str(glb)]}}},
-        {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "orpheus_docs", "arguments": {"targets": ["orpheus.template"], "as_text": True}}},
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "orpheus_search",
+                "arguments": {"query": "歌詞付きMVの下書き", "limit": 2, "brief": True},
+            },
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "orpheus_template", "arguments": {"id": "daedalus.look", "for_paths": [str(glb)]}},
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "orpheus_docs", "arguments": {"targets": ["orpheus.template"], "as_text": True}},
+        },
         {"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "orpheus://architecture/roles"}},
     ]
     in_buf = io.BytesIO("".join(json.dumps(r) + "\n" for r in requests).encode("utf-8"))
@@ -236,3 +276,156 @@ def test_mcp_stdio_lifecycle_and_tool_calls(tmp_path):
     assert raw_reply.startswith(b"Content-Length:")
     body = json.loads(raw_reply.split(b"\r\n\r\n", 1)[1].decode("utf-8"))
     assert body == {"jsonrpc": "2.0", "id": 99, "result": {}}
+
+
+def test_all_registered_schema_versions_generate_valid_examples():
+    from jsonschema.validators import validator_for
+
+    from orpheus_catalog import formats
+
+    pytest.importorskip("model3d")
+    registry = formats.load()
+    names = [f"{row['name']}/{version}" for row in registry["formats"] for version in row["schemas"]]
+    names.extend(row["name"] for row in registry["unversioned"] if row.get("schema"))
+    catalog = capabilities_cli._build_static_catalog()
+    for name in names:
+        schema = formats.schema(name)["schema"]
+        report = templates.generate_template(catalog, name)
+        assert report["format_version"] == name
+        assert validator_for(schema)(schema).is_valid(report["json_template"]), name
+
+
+def test_generated_recipes_plan_for_every_installed_model3d_operation(tmp_path):
+    ops = pytest.importorskip("model3d.ops")
+    planning = pytest.importorskip("model3d.planning")
+    catalog = capabilities_cli._build_static_catalog()
+    recipe = tmp_path / "example.json"
+    for name, spec in ops.load_all().items():
+        report = templates.generate_template(catalog, f"model3d.{name}", out_path=recipe)
+        step = report["json_template"]["steps"][0]
+        assert step["operation"] == name
+        assert set(step["inputs"]) == set(spec.inputs)
+        assert set(step["outputs"]) == set(spec.outputs)
+        planned = planning.plan_recipe(recipe)
+        assert not planned["parameter_issues"], name
+        assert planned["steps"][0]["operation"] == name
+
+
+def test_template_binds_matching_inputs_without_treating_outputs_as_inputs(tmp_path):
+    import numpy as np
+    from PIL import Image
+
+    from orpheus_catalog import formats
+
+    catalog = capabilities_cli._build_static_catalog()
+    media = tmp_path / "material"
+    media.mkdir()
+    glb = _make_minimal_glb(media / "char.glb")
+    wav = _make_minimal_wav(media / "song.wav", duration_s=0.5)
+    image = media / "frame.png"
+    Image.new("RGBA", (240, 140)).save(image)
+    np.savez(media / "rig.npz", joint_names=np.array(["Wrist"]), morph_names=np.array(["Laugh"]))
+    (media / "mesh.gltf").write_text('{"meshes":[{"name":"Belt"}]}', encoding="utf-8")
+    (media / "rig.json").write_text('{"expressions":["Wave"]}', encoding="utf-8")
+    report = templates.generate_template(
+        catalog, "mv.fx.render", for_paths=[media], out_path=tmp_path / "spec.json"
+    )
+    shot = report["json_template"]
+    assert report["argv_template"] == ["mv", "fx", "render", str(tmp_path / "spec.json")]
+    assert shot["schema_version"] == f"fx-shot/{formats.show('fx-shot')['current']}"
+    assert shot["output"] == {"width": 240, "height": 140}
+    assert shot["assets"]["base"] == "material/frame.png"
+    assert shot["audio"]["path"] == "material/song.wav"
+    assert shot["duration_s"] == 0.5
+    assert "Wrist" in report["vocabulary"]["bones"]
+    assert "Belt" in report["vocabulary"]["parts"]
+    assert {"Laugh", "Blink", "Wave"} <= set(report["vocabulary"]["expressions"])
+    assert any(p["pointer"] == "/output/width" and p["minimum"] > 0 for p in report["parameter_guide"])
+    outside = templates.generate_template(
+        catalog, "fx-shot", for_paths=[image], out_path=tmp_path / "elsewhere" / "shot.json"
+    )
+    assert "path_hint" in outside and outside["json_template"]["assets"]["base"] == "<BASE>"
+    look = templates.generate_template(catalog, "daedalus.look", for_paths=[glb, wav])
+    assert look["argv_template"][-2:] == ["<SPEC>", "<TARGET>"]
+    assert "input_json_templates" not in look
+    original = glb.read_bytes()
+    with pytest.raises(templates.CatalogError, match="--out"):
+        templates.generate_template(catalog, "fx-shot", for_paths=[glb], out_path=glb)
+    assert glb.read_bytes() == original
+
+
+def test_sheet_match_uses_supplied_images_in_order(tmp_path):
+    from PIL import Image
+
+    pytest.importorskip("model3d")
+    paths = [tmp_path / f"{key}.png" for key in ("sheet", "render")]
+    for path in paths:
+        Image.new("RGBA", (60, 110)).save(path)
+    report = templates.generate_template(
+        {}, "check.sheet_match", for_paths=paths, out_path=tmp_path / "recipe.json"
+    )
+    assert [i["path"] for i in report["json_template"]["inputs"].values()] == list(map(str, paths))
+    assert report["json_template"]["steps"][0]["outputs"] == {"report": "report.json", "overlay": "overlay.png"}
+
+
+def test_exec_resolves_entrypoint_without_changing_the_callers_directory(tmp_path, monkeypatch, capsys):
+    from orpheus_catalog import agent_mode
+
+    monkeypatch.chdir(tmp_path)
+    assert (
+        capabilities_cli.main(
+            ["exec", "mv.workflow.plan", "--timeout", "60", "--", "work", "--purpose", "lyric-mv"]
+        )
+        == 0
+    )
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["result"]["argv"] == ["mv", "workflow", "plan", "work", "--purpose", "lyric-mv"]
+    assert (tmp_path / "work/workflow.json").is_file()
+    assert capabilities_cli.main(["exec", "orpheus.evaluations", "--", "--limit", "1"]) == 1
+    failure = json.loads(capsys.readouterr().err)
+    assert validation_errors("response", failure) == []
+    assert failure["error"]["details"]["child_ok"] is False
+    assert failure["error"]["details"]["candidates"] == ["--per-kind"]
+    with pytest.raises(agent_mode.CatalogError, match="仮想環境"):
+        agent_mode.resolve_capability_argv(
+            ["uv", "run", "--no-sync", "--project", "tools/aether", "aether"], root=tmp_path
+        )
+    for value in ("0", "nan", "inf"):
+        assert capabilities_cli.main(["exec", "orpheus.formats", "--timeout", value]) == 2
+        assert json.loads(capsys.readouterr().err)["error"]["code"] == "ARGUMENT_ERROR"
+
+
+def test_mcp_print_config_and_invalid_requests_are_machine_readable(capsys):
+    assert capabilities_cli.main(["mcp", "--print-config"]) == 0
+    config = json.loads(capsys.readouterr().out)
+    assert set(config) == {"mcpServers"}
+    assert config["mcpServers"]["orpheus"]["args"][-1] == "mcp"
+    server = mcp_server.OrpheusMcpServer()
+
+    def call(method, **params):
+        return server.handle_message({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+
+    assert call("resources/read", uri="orpheus://unknown")["error"]["code"] == -32002
+    assert call("tools/call", name="missing")["error"]["code"] == -32602
+    assert call("tools/call", name="orpheus_search", arguments=[])["error"]["code"] == -32602
+    bad = call("tools/call", name="orpheus_search", arguments={"query": "test", "limit": "5"})
+    assert bad["result"]["isError"] and bad["result"]["structuredContent"]["error"]["code"] == "ARGUMENT_ERROR"
+    tools = {tool["name"]: tool for tool in call("tools/list")["result"]["tools"]}
+    assert len(tools) == 8 and not tools["orpheus_template"]["annotations"]["readOnlyHint"]
+    resources = call("resources/list")["result"]["resources"]
+    assert len(resources) == 3
+    for item in resources:
+        contents = call("resources/read", uri=item["uri"])["result"]["contents"]
+        assert contents[0]["uri"] == item["uri"] and json.loads(contents[0]["text"])
+
+
+def test_mcp_parse_errors_preserve_framing_and_do_not_interrupt_next_request():
+    data = b'Content-Length: 1\r\n\r\n{\nnull\n{"jsonrpc":"2.0","id":42,"method":"ping"}\n'
+    output = io.BytesIO()
+    assert mcp_server.serve_stdio(io.BytesIO(data), output) == 0
+    header, raw = output.getvalue().split(b"\r\n\r\n", 1)
+    length = int(header.split(b":", 1)[1])
+    assert json.loads(raw[:length])["error"]["code"] == -32700
+    invalid, ping = [json.loads(line) for line in raw[length:].splitlines()]
+    assert invalid["error"]["code"] == -32600
+    assert ping == {"jsonrpc": "2.0", "id": 42, "result": {}}

@@ -7,6 +7,7 @@ Provides:
 - ``exec_capability()``: runs any registered capability across root and ``tools/*``
   subprojects with transparent virtual-environment resolution and structured output.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -14,7 +15,6 @@ import difflib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -116,10 +116,8 @@ def suggest_cli_tokens(
     candidates: list[str] = []
     for bad in bad_tokens:
         pool = option_pool if bad.startswith("-") else (valid_choices or option_pool)
-        for syn in _SYNONYMS.get(bad, ()):
-            if syn in pool and syn not in candidates:
-                candidates.append(syn)
-        for close in difflib.get_close_matches(bad, pool, n=3, cutoff=0.45):
+        synonyms = [syn for syn in _SYNONYMS.get(bad, ()) if syn in pool]
+        for close in synonyms or difflib.get_close_matches(bad, pool, n=3, cutoff=0.45):
             if close not in candidates:
                 candidates.append(close)
 
@@ -165,29 +163,26 @@ def resolve_capability_argv(entrypoint_argv: Sequence[str], *, root: Path | None
         rest = argv[6:]
         venv_dir = repo_root / project_rel / ".venv"
         direct_bin = _venv_executable(venv_dir, cli_name)
-        if direct_bin.is_file():
+        if direct_bin.is_file() and _venv_executable(venv_dir, "python").is_file():
             return [str(direct_bin), *rest]
-        uv_bin = shutil.which("uv")
-        if uv_bin:
-            return [uv_bin, *argv[1:]]
         raise CatalogError(
             "DEPENDENCY_ERROR",
-            f"{project_rel} の仮想環境または uv が見つかりません",
+            f"{project_rel} の仮想環境または {cli_name} が見つかりません",
             project=project_rel,
             fix_hint=f"uv sync --locked --project {project_rel}",
         )
 
     head = argv[0]
     if head == "python":
+        if len(argv) > 1 and argv[1].endswith(".py"):
+            argv[1] = str(repo_root / argv[1])
         return [sys.executable, *argv[1:]]
     if head in ("mv", "orpheus-mv", "orpheus", "model3d", "orpheus-start"):
-        current_venv = Path(sys.executable).resolve().parent
+        # POSIX venv interpreters commonly symlink to the system interpreter.
+        current_venv = Path(sys.executable).absolute().parent
         candidate = current_venv / (f"{head}.exe" if sys.platform == "win32" else head)
         if candidate.is_file():
             return [str(candidate), *argv[1:]]
-        found = shutil.which(head)
-        if found:
-            return [found, *argv[1:]]
         module_map = {
             "mv": "mv_pipeline.cli",
             "orpheus-mv": "mv_pipeline.cli",
@@ -199,6 +194,31 @@ def resolve_capability_argv(entrypoint_argv: Sequence[str], *, root: Path | None
     return argv
 
 
+def _check_operation(target_id: str, args: Sequence[str]) -> None:
+    """A specific operation ID must not silently run other steps from a different recipe."""
+    if list(args) in (["--help"], ["-h"]):
+        return
+    hint = f"orpheus template {target_id} --out recipe.json を編集し、orpheus exec {target_id} -- recipe.json"
+    if not args or args[0].startswith("-"):
+        raise CatalogError("ARGUMENT_ERROR", "先頭にレシピ JSON を指定してください", fix_hint=hint)
+    try:
+        data = json.loads(Path(args[0]).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise CatalogError("ARGUMENT_ERROR", f"レシピを読めません: {exc}", fix_hint=hint) from exc
+    steps = data.get("steps") if isinstance(data, dict) else None
+    if (
+        not isinstance(steps, list)
+        or len(steps) != 1
+        or not isinstance(steps[0], dict)
+        or steps[0].get("operation") != target_id.removeprefix("model3d.")
+    ):
+        raise CatalogError(
+            "ARGUMENT_ERROR",
+            f"{target_id} 単独のレシピを指定してください",
+            fix_hint="複数の工程を実行する場合は orpheus exec model3d.run -- recipe.json",
+        )
+
+
 def exec_capability(
     catalog: Mapping[str, Any],
     target_id: str,
@@ -208,14 +228,12 @@ def exec_capability(
     root: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Execute a registered capability with ORPHEUS_AGENT=1 and wrap its output uniformly."""
-    if timeout is not None and (timeout <= 0 or timeout > 3600):
-        raise CatalogError("ARGUMENT_ERROR", "timeout は 0 より大きく 3600 秒以下にしてください", timeout=timeout)
+    if timeout is not None and not 0 < timeout <= 3600:
+        raise CatalogError(
+            "ARGUMENT_ERROR", "timeout は 0 より大きく 3600 秒以下にしてください", timeout=str(timeout)
+        )
 
-    by_id = {
-        item["id"]: item
-        for key in ("capabilities", "workflows")
-        for item in catalog.get(key, ())
-    }
+    by_id = {item["id"]: item for key in ("capabilities", "workflows") for item in catalog.get(key, ())}
     if target_id not in by_id:
         candidates = suggest_ids(target_id, list(by_id))
         extra: dict[str, Any] = {"id": target_id}
@@ -252,18 +270,19 @@ def exec_capability(
         )
 
     clean_extra = list(extra_args)
-    if clean_extra and clean_extra[0] == "--":
-        clean_extra = clean_extra[1:]
-
     repo_root = Path(root or ROOT).resolve()
     base_argv = (item.get("entrypoint") or {}).get("argv") or []
+    if base_argv and base_argv[-1] == "RECIPE":
+        base_argv = base_argv[:-1]
+    if item["kind"] == "operation":
+        _check_operation(target_id, clean_extra)
     resolved = [*resolve_capability_argv(base_argv, root=repo_root), *clean_extra]
-    child_env = {**os.environ, AGENT_ENV: "1"}
+    child_env = {**os.environ, AGENT_ENV: "1", "PYTHONIOENCODING": "utf-8"}
 
     try:
         completed = subprocess.run(
             resolved,
-            cwd=repo_root,
+            cwd=repo_root if base_argv[:2] == ["python", "-m"] else None,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -309,6 +328,5 @@ def exec_capability(
         "output": parsed_output,
     }
     if stderr_text and parsed_output != stderr_text and not stderr_text.startswith("{"):
-        result[" diagnostics"] = stderr_text[-1000:]
-        result["diagnostics"] = result.pop(" diagnostics")
+        result["diagnostics"] = stderr_text[-1000:]
     return (0 if completed.returncode == 0 else 1), result

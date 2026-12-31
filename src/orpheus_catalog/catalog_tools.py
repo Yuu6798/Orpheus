@@ -295,7 +295,7 @@ ORPHEUS_RUNTIME: dict[str, dict[str, Any]] = {
              "external_note": "指定した能力の入口を ORPHEUS_AGENT=1 付きの子プロセスとして起動する"},
     "mcp": {"network": "recipe-defined", "external": "opt-in",
             "network_note": "標準入出力の JSON-RPC 2.0 のみ。呼び出すツールが通信する場合のみその条件に従う",
-            "external_note": "検索・資料・雛形・形式照会は同一プロセス内で即答し、orpheus_workflow 呼び出し時のみ子プロセスを起動する"},
+            "external_note": "資料・雛形・形式照会は同一プロセスで処理する。実行前提の確認では版の検査、orpheus_workflow では mv を起動する"},
 }
 
 

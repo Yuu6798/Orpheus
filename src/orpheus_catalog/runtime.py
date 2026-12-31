@@ -330,7 +330,7 @@ class RuntimeProbe:
                 project=project_rel,
                 path=str(venv_python),
             )
-        details: dict[str, Any] = {"project": project_rel, "path": str(venv_python.resolve())}
+        details: dict[str, Any] = {"project": project_rel, "path": str(venv_python.absolute())}
         if not self.active:
             return check_result(
                 "separate-python",
@@ -338,8 +338,8 @@ class RuntimeProbe:
                 f"{project_rel} の仮想環境と入口を確認しました（起動は doctor で確認できます）",
                 **details,
             )
-        target_bin = str(cli_bin.resolve()) if cli_bin is not None else str(venv_python.resolve())
-        passed, output = self._run([target_bin, "--version"])
+        target_bin = str(cli_bin if cli_bin is not None else venv_python)
+        passed, output = self._run([target_bin, "--version"], extra_env={"ORPHEUS_AGENT": ""})
         if not passed:
             return check_result(
                 "separate-python",

@@ -22,9 +22,10 @@ SCHEMA = "mv-cli-response/0.1"
 
 
 class ArgumentError(Exception):
-    def __init__(self, command, message, usage, required_inputs=()):
+    def __init__(self, command, message, usage, required_inputs=(), *, hints=None):
         self.command, self.message, self.usage = command, message, usage
         self.required_inputs = list(required_inputs)
+        self.hints = hints or {}
 
 
 class HelpRequested(Exception):
@@ -72,12 +73,12 @@ class ArgumentParser(argparse.ArgumentParser):
             items.append(recovery.requirement(f"argument:{item.dest}", "argument",
                 "invalid" if invalid is not None else "missing", message,
                 field=field, evidence=evidence))
+        hint_details = suggest_cli_tokens(self, getattr(self, "_raw_argv", ()), message)
         if not items:
-            hint_details = suggest_cli_tokens(self, getattr(self, "_raw_argv", ()), message)
             evidence = {"usage": self.format_usage(), **hint_details}
             items.append(recovery.requirement("arguments", "argument", "invalid", message,
                 evidence=evidence))
-        raise ArgumentError(self.prog, message, self.format_usage(), items)
+        raise ArgumentError(self.prog, message, self.format_usage(), items, hints=hint_details)
 
     def print_help(self, file=None):
         raise HelpRequested(self.prog, self.format_help())
@@ -182,7 +183,7 @@ def _error_summary(error):
     details = {"type": type(error).__name__}
     message = str(error)
     if isinstance(error, ArgumentError):
-        return error.message, {"usage": error.usage}
+        return error.message, {"usage": error.usage, **error.hints}
     if isinstance(error, RecoveryError):
         details.update(error.recovery_details)
         return message, details
