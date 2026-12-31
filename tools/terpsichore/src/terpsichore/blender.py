@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from . import _process_tree
 from .jobs import JOB, new_output, read, write
 from .motion import Motion, arrays, mv, sha256, state_hash
 from .pipeline import verify
@@ -53,7 +54,7 @@ def launch(program, worker, arguments, out):
     ]
     with (out / "blender.log").open("xb") as stream:
         try:
-            result = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT, timeout=3600, check=False)
+            result = _process_tree.run(args, stdout=stream, stderr=subprocess.STDOUT, timeout=3600)
         except subprocess.TimeoutExpired as exc:
             raise ValueError(f"Blender timed out, see {stream.name}") from exc
         if result.returncode:
@@ -70,7 +71,12 @@ def background(executable: Path, worker: str, request: dict, out: Path):
 
 
 def bake(take: Path, out: Path, executable: Path):
-    out = new_output(out)
+    # Blender's own logs must stay available at the requested path even on failure.
+    with new_output(out, direct=True) as directory:
+        return _bake(take, directory, executable)
+
+
+def _bake(take, out, executable):
     receipt = verify(take)
     path = (take / "motion.npz").resolve()
     digest = receipt["outputs"]["motion"]["sha256"]

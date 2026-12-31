@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from . import _process_tree
 from .capability_catalog import CatalogError
 from .resources import ROOT
 
@@ -286,25 +287,15 @@ def exec_capability(
         child_env["PYTHONPATH"] = str(repo_root) + (os.pathsep + inherited if inherited else "")
 
     try:
-        if timeout is None:
-            completed = subprocess.run(
-                resolved, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", check=False, env=child_env,
-            )
-        else:
-            # Load the runtime only on execution. Its capture helper owns a
-            # Windows job or POSIX process group, including inherited workers.
-            from mv_pipeline import process
-
-            completed, expired = process.capture(resolved, None, child_env, timeout, stdin=subprocess.DEVNULL)
-            if expired:
-                raise CatalogError(
-                    "PROCESS_TIMEOUT",
-                    f"{target_id} が {timeout:g} 秒以内に完了しませんでした",
-                    id=target_id,
-                    timeout_s=timeout,
-                    process_ended=completed.returncode is not None,
-                )
+        completed = _process_tree.run(resolved, stdin=subprocess.DEVNULL, timeout=timeout, env=child_env)
+    except _process_tree.TreeTimeout as exc:
+        raise CatalogError(
+            "PROCESS_TIMEOUT",
+            f"{target_id} が {timeout:g} 秒以内に完了しませんでした",
+            id=target_id,
+            timeout_s=timeout,
+            process_ended=exc.process_ended,
+        ) from exc
     except OSError as exc:
         raise CatalogError(
             "PROCESS_FAILED",

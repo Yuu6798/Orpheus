@@ -5,6 +5,7 @@ import pytest
 
 from terpsichore.cli import main
 from terpsichore.jobs import JOB, Job, read, recipe, write
+from terpsichore.motion import sha256
 from terpsichore.pipeline import freeze, replay, run, verify
 
 
@@ -12,12 +13,19 @@ def replace(path, obj):
     path.write_text(json.dumps(obj), encoding="utf8")
 
 
+def file_hashes(folder):
+    return {path.relative_to(folder): sha256(path) for path in folder.rglob("*") if path.is_file()}
+
+
 def test_freeze_renames_inputs_and_pins_states_and_exports(fitted, tmp_path):
     old = Job(fitted)
     reference = tmp_path / "take"
     original = run(old, reference)
+    sealed = file_hashes(reference)
     kit = tmp_path / "portable"
     assert main(["freeze", str(fitted), str(reference), str(kit)]) == 0
+    snapshot = file_hashes(kit)
+    assert sealed == file_hashes(reference)
     new = kit.rename(tmp_path / "移動先")
     for file in old.files.values():
         file.unlink()
@@ -28,11 +36,15 @@ def test_freeze_renames_inputs_and_pins_states_and_exports(fitted, tmp_path):
     assert read(new / "environment.json") == original["environment"]
     take = tmp_path / "rebuilt"
     r = run(moved, take)
+    rebuilt = file_hashes(take)
     assert verify(take) == r
     assert r["reference_matches"] == ["actor", "target"]
     assert r["arrays"] == original["arrays"]
     assert r["frozen_from_sha256"] == moved.frozen["reference"]
-    assert replay(moved, take, tmp_path / "repeated")["replayed_from_sha256"]
+    repeated = replay(moved, take, tmp_path / "repeated")
+    assert repeated["replayed_from_sha256"] and repeated["outputs"] == r["outputs"]
+    assert rebuilt == file_hashes(take)
+    assert snapshot == file_hashes(new)
     with pytest.raises(ValueError, match="empty"):
         freeze(moved, take, new)
     spec = read(moved.file)

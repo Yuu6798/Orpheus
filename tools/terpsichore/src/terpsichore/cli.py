@@ -11,20 +11,7 @@ import zipfile
 from fractions import Fraction
 from pathlib import Path
 
-from . import __version__, rig
-from .blender import bake
-from .choreo.folder import draft, lay_out
-from .choreo.sample import dance as sample_dance
-from .choreo.sheet import words
-from .clock import beat_times
-from .comparison import match_job, verify_match
-from .garment import GarmentContact, handoff, receipt
-from .generation import ARRANGEMENTS
-from .jobs import JOB, Job, read, recipe, write
-from .observe import observe, verify_observations
-from .phrasing import leading_silence, wav_accents
-from .pipeline import freeze, replay, run, verify
-from .sam3d import ingest as ingest_sam3d
+from . import ARRANGEMENTS, __version__
 
 
 def parser(parser_class=argparse.ArgumentParser):
@@ -155,6 +142,8 @@ def demo_score(a):
     if a.bpm is not None or not timing:
         timing["bpm"] = 120 if a.bpm is None else a.bpm
     if a.lead == "auto":
+        from .phrasing import leading_silence
+
         if a.audio is None:
             raise ValueError("--lead auto measures the silence of --audio")
         timing["lead_s"] = leading_silence(a.audio)
@@ -164,8 +153,13 @@ def demo_score(a):
     if a.arrangement is not None:
         score["arrangement"] = a.arrangement
     if a.pattern is not None:
+        from .jobs import read
+
         score["pattern"] = read(a.pattern)
     if a.audio is not None:
+        from .clock import beat_times
+        from .phrasing import wav_accents
+
         times = beat_times(
             a.beats, bpm=timing.get("bpm"), tempo=timing.get("tempo"),
             times=timing.get("beat_times"), lead_s=timing.get("lead_s"),
@@ -178,6 +172,9 @@ def demo_score(a):
 
 def lay(a, sheet):
     """The folder of a dance, with the model3d recipe beside its job."""
+    from .choreo.folder import lay_out
+    from .jobs import recipe
+
     files = {k: getattr(a, k) for k in ("bind", "profile", "character")} | {"before": getattr(a, "after", None)}
     lookahead = {k: v for k in ("lead_s", "warmup_s") if (v := getattr(a, k, None)) is not None}
     job = lay_out(a.directory, sheet, Fraction(a.fps), files, a.mass_kg, lookahead)
@@ -187,12 +184,20 @@ def lay(a, sheet):
 
 def _execute_direct(a, directory):
     if a.cmd == "handoff":
+        from .garment import handoff
+
         return handoff(a.take.resolve(), a.meshes.resolve(), a.clip.resolve(), directory, declared=a.declared, between=a.between)
     if a.cmd == "match":
+        from .comparison import match_job
+
         return match_job(a.job, directory, movie=a.movie, edits=a.edits)
     if a.cmd == "observe":
+        from .observe import observe
+
         return observe(a.job, directory, keep_cache=a.keep_cache)
     if a.cmd == "sam3d":
+        from .sam3d import ingest as ingest_sam3d
+
         return ingest_sam3d(
             a.keypoints,
             directory,
@@ -205,6 +210,8 @@ def _execute_direct(a, directory):
             mass_kg=a.mass_kg,
         )
     if a.cmd == "rig":
+        from . import rig
+
         if a.step == "probe":
             return rig.probe(a.blend, directory, a.executable, armature=a.armature, joint_map=a.map)
         if a.step == "surfaces":
@@ -214,21 +221,37 @@ def _execute_direct(a, directory):
             armature=a.armature, distal=a.distal, mute_constraints=a.mute_constraints,
         )  # fmt: skip
     if a.cmd == "blender":
+        from .blender import bake
+
         return bake(a.take, directory, a.executable)
     if a.cmd == "freeze":
+        from .jobs import Job
+        from .pipeline import freeze
+
         job = freeze(Job(a.job), a.reference, directory)
         return {"job": str(job.file), "expected_states": job.expected, "inputs": sorted(job.data_hashes())}
     if a.cmd == "dance" and a.step == "draft":
+        from .choreo.folder import draft
+        from .jobs import Job
+
         return draft(Job(a.job), directory)
     return None
 
 
 def _execute_demo(a, directory):
+    from .jobs import new_output
+
+    with new_output(directory, invalid="choose an empty demo folder") as work:
+        record = _demo_take(a, work, directory)
+    return directory / "take", record
+
+
+def _demo_take(a, directory, destination):
+    from .jobs import JOB, Job, recipe, write
+    from .pipeline import run
+
     fps = Fraction(a.fps)
     score = demo_score(a)
-    directory.mkdir(parents=True, exist_ok=True)
-    if any(directory.iterdir()):
-        raise ValueError("choose an empty demo folder")
     path = directory / "job.json"
     write(
         path,
@@ -241,22 +264,27 @@ def _execute_demo(a, directory):
         },
     )
     job = Job(path)
-    recipe(job, directory / "recipe.json", a.audio)
-    take_dir = directory / "take"
-    return take_dir, run(job, take_dir)
+    recipe(job, directory / "recipe.json", a.audio, published_job=destination / path.name)
+    return run(job, directory / "take")
 
 
 def _execute_verify(a, directory):
     if a.garment and not (directory / "run.json").exists():
         raise ValueError("--garment applies to a computed take")
     if (directory / "match.json").exists():
+        from .comparison import verify_match
+
         return None, verify_match(directory)
     if not (directory / "run.json").exists() and (directory / "observations.json").exists():
+        from .observe import verify_observations
+
         observation = verify_observations(directory)
         return None, {
             "report": str(directory / "observations.json"),
             **{k: observation[k] for k in ("frames", "fps", "state_sha256")},
         }
+    from .pipeline import verify
+
     return directory, verify(directory)
 
 
@@ -266,11 +294,18 @@ def execute(a):
 
         return recast(a.ledger, a.take, a.profile, a.directory)
     if a.cmd == "dance" and a.step == "words":
+        from .choreo.sheet import words
+
         return words()
     if a.cmd == "dance" and a.step == "new":
+        from .choreo.sample import dance as sample_dance
+        from .jobs import read
+
         sheet = read(a.sheet) if a.sheet else sample_dance()
         return {"job": str(lay(a, sheet if a.bpm is None else {**sheet, "bpm": a.bpm}).file)}
     if a.cmd == "recipe":
+        from .jobs import Job, recipe
+
         recipe(Job(a.job), a.output, a.audio)
         return {"recipe": str(a.output.resolve())}
     directory = a.directory.resolve()
@@ -278,12 +313,18 @@ def execute(a):
     if direct is not None:
         return direct
     if a.cmd == "dance":
+        from .choreo.sample import dance as sample_dance
+        from .pipeline import run
+
         job = lay(a, sample_dance(a.bpm))
         directory = directory / "take"
         record = run(job, directory)
     elif a.cmd == "demo":
         directory, record = _execute_demo(a, directory)
     elif a.cmd == "run":
+        from .jobs import Job
+        from .pipeline import run
+
         job = Job(a.job)
         if a.expected_context is not None and job.context() != a.expected_context:
             raise ValueError("recipe inputs or environment changed, regenerate the recipe")
@@ -294,13 +335,21 @@ def execute(a):
             return result
         directory, record = target_dir, result
     else:
+        from .jobs import Job
+        from .pipeline import replay
+
         record = replay(Job(a.job), a.reference, directory)
+    garment = {}
+    if getattr(a, "garment", None):
+        from .garment import receipt
+
+        garment = receipt(directory, a.garment.resolve())
     return {
         "run": str(directory / "run.json"),
         "scope": "local_review",
         "accepted": False,
         "garment_status": "not_checked",
-        **(receipt(directory, a.garment.resolve()) if getattr(a, "garment", None) else {}),
+        **garment,
         "review": str(directory / "review.html"),
         **{k: record[k] for k in ("mode", "frames", "fps", "joints", "state_sha256", "reference_matches")},
     }
@@ -375,6 +424,8 @@ def main(argv=None):
     ) as exc:
         error = {"ok": False, "error": str(exc)}
         if args.cmd == "handoff":
+            from .garment import GarmentContact
+
             error.update(accepted=False, garment_status="not_checked")
             if isinstance(exc, GarmentContact):
                 error.update(exc.summary)

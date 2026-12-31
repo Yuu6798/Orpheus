@@ -3,18 +3,20 @@ of day, so nothing here may be used by what paints."""
 
 import sys
 import time
+from time import monotonic, sleep
+from time import time_ns as time_ns
 
 
 def publish(work, target, patience=60.0, step=0.25):
     """Give something finished its name. Windows refuses that while a virus scanner still reads what is new in it."""
-    until = time.monotonic() + patience
+    until = monotonic() + patience
     while True:
         try:
             return work.replace(target)
         except PermissionError:
-            if time.monotonic() > until:
+            if monotonic() > until:
                 raise
-            time.sleep(step)
+            sleep(step)
 
 
 def atomic_replace(work, target):

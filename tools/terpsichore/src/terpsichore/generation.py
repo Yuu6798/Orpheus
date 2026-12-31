@@ -5,15 +5,13 @@ from fractions import Fraction
 import numpy as np
 from scipy.interpolate import CubicSpline
 
-from . import clock
+from . import ARRANGEMENTS, clock
 from .hands import euler, fingers, shaped
 from .kinematics import X, Y, Z, ease, norm, swing, turn, two_link, unit
 from .motion import SIDES, mv, number
-from .patterns import PATTERNS, resolve
+from .patterns import resolve
 from .phrasing import accent_curve, arm_path
 from .skeleton import Body, assemble
-
-ARRANGEMENTS = ("study", "phrase", *PATTERNS)
 
 
 def score_leg(beat, sign, body, travel, arrangement):

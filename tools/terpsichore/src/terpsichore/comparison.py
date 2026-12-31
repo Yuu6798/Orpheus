@@ -165,7 +165,12 @@ def _load_match_tracks(spec, files, sync, out):
 
 
 def match_job(path, out, *, movie=False, edits=None):
-    out = new_output(out)
+    with new_output(out) as work:
+        record = _match_job(path, work, movie=movie, edits=edits)
+    return summary(out.resolve(), record)
+
+
+def _match_job(path, out, *, movie, edits):
     path = path.resolve(strict=True)
     job_hash = sha256(path)
     spec = read(path)
@@ -179,7 +184,6 @@ def match_job(path, out, *, movie=False, edits=None):
     sync = Sync.parse(spec["source"], spec.get("model", {}))
     sync.window(spec["calibration"], 2)
     files, hashes = _resolve_match_inputs(path, spec, movie, edits)
-    out.mkdir(exist_ok=True, parents=True)
     ref, model, info = _load_match_tracks(spec, files, sync, out)
     save_points(out / "reference.csv", sync.frames, ref)
     save_points(out / "model.csv", sync.model_frames, model)
@@ -243,7 +247,7 @@ def match_job(path, out, *, movie=False, edits=None):
         "comparison_sha256": digest,
     }
     write(out / "match.json", record)
-    return summary(out, record)
+    return record
 
 
 def verify_match(out):

@@ -9,6 +9,7 @@ import pytest
 
 from mv_pipeline import cli, demo, process
 from mv_pipeline.io import RecoveryError, atomic_json, read_json, run
+from orpheus_catalog import _process_tree
 from orpheus_catalog.schemas import validation_errors
 
 
@@ -110,7 +111,7 @@ def test_job_termination_waits_for_file_release_without_killing_twice(monkeypatc
         wait=lambda timeout: events.append(("wait", timeout)),
     )
     job = SimpleNamespace(terminate=lambda: events.append("terminate") or True)
-    monkeypatch.setattr(process, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(_process_tree, "os", SimpleNamespace(name="nt"))
     process._stop(child, job)
     assert events == ["terminate", ("wait", 10)]
 
@@ -123,8 +124,8 @@ def test_a_failed_signal_does_not_skip_waiting_for_cleanup(monkeypatch):
 
     waits = []
     child = SimpleNamespace(pid=18, poll=lambda: None, kill=denied, wait=lambda timeout: waits.append(timeout))
-    monkeypatch.setattr(process, "os", SimpleNamespace(name="posix", killpg=denied))
-    monkeypatch.setattr(process, "signal", SimpleNamespace(SIGKILL=9))
+    monkeypatch.setattr(_process_tree, "os", SimpleNamespace(name="posix", killpg=denied))
+    monkeypatch.setattr(_process_tree, "signal", SimpleNamespace(SIGKILL=9))
     process._stop(child, None)
     assert waits == [10]
 

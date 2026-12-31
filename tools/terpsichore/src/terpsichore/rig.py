@@ -5,12 +5,12 @@
 """
 
 import re
-import tempfile
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from ._staging import staging
 from .blender import background
 from .contract import DIGITS, HANDS, LIMB, SIDES, TARGET
 from .garment import record_surfaces
@@ -226,7 +226,11 @@ def bind_from(probe, joints):
 
 
 def probe(blend: Path, out: Path, executable: Path, *, armature=None, joint_map: Path | None = None):
-    out = new_output(out)
+    with new_output(out, direct=True) as directory:
+        return _probe(blend, directory, executable, armature, joint_map)
+
+
+def _probe(blend, out, executable, armature, joint_map):
     blend = blend.resolve(strict=True)
     digest = sha256(blend)
     out.mkdir(parents=True, exist_ok=True)
@@ -278,7 +282,12 @@ def apply(take: Path, blend: Path, joint_map: Path, out: Path, executable: Path,
     """Key a retargeted take onto a copy of the armature and read every frame back from the saved file."""
     if not 0 <= distal <= 1:
         raise ValueError("distal is the share of the middle bend that the last phalanx adds, from 0 to 1")
-    out = new_output(out)
+    # The saved Blender request includes absolute paths to the keys in this folder.
+    with new_output(out, direct=True) as directory:
+        return _apply(take, blend, joint_map, directory, executable, armature, distal, mute_constraints)
+
+
+def _apply(take, blend, joint_map, out, executable, armature, distal, mute_constraints):
     receipt = verify(take)
     if "target" not in receipt["outputs"]:
         raise ValueError("run the job with the bind from `rig probe` first")
@@ -397,16 +406,18 @@ def surfaces(take: Path, applied: Path, movie: Path, parts: Path, meshes: Path, 
     # The clothes may have been simulated or corrected after `apply`. Read the file as it is now.
     request = {"mode": "surfaces", "blend": str(blend.resolve(strict=True)), "sha256": sha256(blend),
                "parts": check_parts(read(parts))}  # fmt: skip
-    meshes.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=meshes.parent) as temp:
-        work = Path(temp)
+    with (
+        new_output(meshes, allow_empty=False, invalid="choose a new folder for the surfaces") as output,
+        staging(output.parent, ".terpsichore-") as work,
+    ):
         background(executable, "_rig_worker.py", request, work)
         scene = read(work / "scene.json")
         points = np.load(work / "vertices.npy", mmap_mode="r", allow_pickle=False)
         try:
             if len(points) != receipt["frames"]:
                 raise ValueError(f"the file plays {len(points)} frames, the take has {receipt['frames']}")
-            record_surfaces(take, movie, meshes, arrays(work / "parts.npz"), enumerate(points, 1))
+            output.rmdir()  # record_surfaces creates the take itself.
+            record_surfaces(take, movie, output, arrays(work / "parts.npz"), enumerate(points, 1))
         finally:
             points._mmap.close()
     return {

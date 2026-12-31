@@ -219,7 +219,7 @@ def _retarget_target(job, m, camera, report, hashes):
     return target
 
 
-def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash, frames):
+def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash):
     dance = info.get("choreography")
     for key in ("reach_recovery", "choreography"):
         if key in info:
@@ -241,12 +241,14 @@ def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, 
     write_joints(m, out / paths["joints"])
     clock = (dance["bpm"], dance["start_beat"]) if dance else None
     review.review(out / paths["review"], m, target, camera, job.mode, source_hash, clock=clock)
-    if frames:
-        review.frames(out, m, target)
 
 
 def run(job: Job, out: Path, *, frames=False, reference=None):
-    out = new_output(out)
+    with new_output(out) as work:
+        return _run(job, work, published=out, frames=frames, reference=reference)
+
+
+def _run(job, out, *, published, frames, reference):
     environment = version()
     m, marks, camera, solved, info, source_hash = source(job)
     report = {"fk_error_m": m.fk_error_m, "actor_anchors": anchors(m, m.points, m.names)}
@@ -256,9 +258,10 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
     for k, v in job.expected.items():
         if hashes[k] != v:
             raise ValueError(f"reference state mismatch for {k}: {hashes[k]}")
-    out.mkdir(parents=True, exist_ok=True)
     paths = job.outputs(frames)
-    _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash, frames)
+    _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash)
+    if frames:
+        review.frames(out, m, target, published=published)
     if job.hashes != job.inventory():
         raise ValueError("inputs changed during the run")
     write(out / paths["report"], report)
@@ -451,12 +454,16 @@ def baseline(job: Job, reference: Path):
 
 def freeze(job: Job, reference: Path, out: Path):
     """Copy only the explicitly supplied data files. No recipe, program or automatic media discovery."""
-    out = new_output(out)
+    with new_output(out) as work:
+        _freeze(job, reference, work)
+    return Job(out / "job.json")
+
+
+def _freeze(job, reference, out):
     expected, pins = baseline(job, reference)
     spec = {k: v for k, v in job.spec.items() if k != "frozen"}
     spec["inputs"] = {}
     spec["expected_states"] = expected["state_sha256"]
-    out.mkdir(parents=True, exist_ok=True)
     for key, digest in job.data_hashes().items():
         suffix = ".csv" if key == "audit" else ".json" if key in WRITTEN else ".npz"
         dest = out / (key + suffix)
@@ -468,7 +475,7 @@ def freeze(job: Job, reference: Path, out: Path):
     spec["frozen"] = {**pins, "settings": digest_json(spec), "inputs": job.data_hashes()}
     write(out / "environment.json", expected["environment"])
     write(out / "job.json", spec)
-    return Job(out / "job.json")
+    Job(out / "job.json")  # Check the frozen job before giving it its final name.
 
 
 def replay(job: Job, reference: Path, out: Path):

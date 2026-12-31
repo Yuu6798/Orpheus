@@ -103,6 +103,9 @@ def test_manifest_checks_each_image(tmp_path):
     dest = tmp_path / "out"
     run(Job(path), dest, frames=True)
     assert verify(dest)["frames"] == 6
+    preview = read(dest / "frames.json")
+    assert preview["directory"] == str((dest / "preview").resolve())
+    assert [row["file"] for row in preview["frames"]] == sorted(p.name for p in (dest / "preview").glob("*.png"))
     (dest / "preview/f0003.png").write_bytes(b"")
     with pytest.raises(ValueError, match="preview mismatch"):
         verify(dest)

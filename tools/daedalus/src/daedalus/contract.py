@@ -5,16 +5,16 @@ import json
 import ntpath
 import platform
 import sys
-import tempfile
 import time
 import tomllib
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
 from . import __version__
+from ._file_ops import write_parts
+from ._staging import output_folder
 from .coords import VIEWS
 
 SPEC = "daedalus-spec/0.1"
@@ -33,7 +33,7 @@ def canonical(data):
 
 
 def write(path, data):
-    Path(path).write_bytes((canonical(data) + "\n").encode())
+    write_parts(Path(path), ((canonical(data) + "\n").encode("utf-8"),))
 
 
 def read(path):
@@ -150,24 +150,9 @@ def publish(work, target, patience=10.0, step=0.25):
             time.sleep(step)
 
 
-@contextmanager
 def destination(target):
-    """Publish a complete new directory only after all calculations succeed."""
-    target = Path(target).absolute()
-    if (
-        target.is_symlink()
-        or target.is_junction()
-        or (target.exists() and (not target.is_dir() or any(target.iterdir())))
-    ):
-        raise ValueError(f"output must be new or empty: {target}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".daedalus-") as tmp:
-        work = Path(tmp) / "take"
-        work.mkdir()
-        yield work
-        if target.is_dir():
-            target.rmdir()
-        publish(work, target)
+    """Publish a complete result only after all calculations succeed."""
+    return output_folder(Path(target), ".daedalus-", publish)
 
 
 @dataclass(frozen=True)

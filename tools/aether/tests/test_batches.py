@@ -139,4 +139,4 @@ def test_worker_exception_leaves_no_partial_render(character, tmp_path, parallel
     with pytest.raises(ValueError, match="field"):
         cli.dispatch("render", spec=character, target=tmp_path / "bad", jobs=2)
     assert not (tmp_path / "bad").exists()
-    assert not list(tmp_path.glob("*.aether-tmp"))
+    assert not list(tmp_path.glob(".aether-*"))

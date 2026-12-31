@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from .intersections import Patch
-from .jobs import read, write
+from .jobs import new_output, read, write
 from .motion import arrays, rate, sha256
 from .pipeline import verify
 from .video import check_clock, find_ffmpeg
@@ -361,16 +361,13 @@ def handoff(take: Path, meshes: Path, movie: Path, directory: Path, *, declared:
         **({"declared_sha256": declared_hash} if declared is not None else {}),
         **result,
     }
-    directory.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
-        work = Path(temp)
+    with new_output(directory, allow_empty=False, invalid="choose a new handoff directory") as work:
         if not blocked:
             copy = work / "checked.mp4"
             shutil.copyfile(movie, copy)
             if sha256(copy) != expected["video"]:
                 raise ValueError("copied video did not match inspected input")
         write(work / "contacts.json", report)
-        work.rename(directory)
     if blocked:
         raise GarmentContact(result, directory)
     return {

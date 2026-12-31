@@ -2,6 +2,8 @@
 
 import csv
 import json
+import runpy
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -73,6 +75,19 @@ def example(folder):
             {"id": "hidden", "kind": "min", "signal": "knee.R", "window": [25, 28], "tolerance": 2},
         ],
     }
+
+
+def test_documented_reference_match_example(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "examples" / "reference_match.py"
+    folder = tmp_path / "match-example"
+    runpy.run_path(str(script))["example"](folder)
+    assert {file.name for file in folder.iterdir()} == {"marks.npz", "match.json"}
+    review = folder / "review"
+    match_job(folder / "match.json", review)
+    expected = verify_match(review)["comparison_sha256"]
+    again = folder / "recalculated"
+    match_job(review / "recompare.json", again)
+    assert verify_match(again)["comparison_sha256"] == expected
 
 
 def test_fixed_scale_mixed_clocks_and_sparse_measures(tmp_path, capsys):

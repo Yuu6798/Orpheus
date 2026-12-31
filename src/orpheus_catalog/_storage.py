@@ -10,10 +10,11 @@ import hashlib
 import os
 import re
 import stat
-import tempfile
 from pathlib import Path, PureWindowsPath
 
-from .waiting import atomic_replace
+from ._file_ops import file_lock as file_lock
+from ._file_ops import try_lock as try_lock
+from ._file_ops import write_parts
 
 _WINDOWS_RESERVED = frozenset(
     {
@@ -55,23 +56,9 @@ def safe_relative_path(name: str) -> Path:
 
 def atomic_write_bytes(path: str | os.PathLike[str], payload: bytes) -> Path:
     """同一ディレクトリの仮ファイルへ fsync してからアトミックに置換する。"""
-    return _write_parts(Path(path), (payload,))
-
-
-def _write_parts(dest: Path, parts: tuple[bytes | memoryview, ...]) -> Path:
+    dest = Path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            for part in parts:
-                stream.write(part)
-            stream.flush()
-            os.fsync(stream.fileno())
-        atomic_replace(Path(tmp), dest)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-    return dest
+    return write_parts(dest, (payload,))
 
 
 _KEY = re.compile(r"[0-9a-f]{64}")
@@ -182,7 +169,7 @@ class ContentAddressedStore:
         if not self._ready(path.parent, create=True) or path.is_symlink():
             raise OSError(f"invalid cache entry: {path}")
         view = memoryview(payload).cast("B")
-        _write_parts(path, (_header(path.name, view), view))
+        write_parts(path, (_header(path.name, view), view))
         self.prune_lru()
         return path
 
@@ -217,10 +204,17 @@ class ContentAddressedStore:
         return entries
 
     def prune_lru(self) -> int:
+        """Let at most one writer scan the cache. A busy cache can be trimmed on a later put."""
         try:
-            entries = self._entries()
+            if not self._ready(self.base):
+                return 0
+            with try_lock(self.base / ".prune.lock") as acquired:
+                return self._prune_locked() if acquired else 0
         except OSError:
             return 0
+
+    def _prune_locked(self) -> int:
+        entries = self._entries()
         excess = len(entries) - self.max_entries
         if excess <= 0:
             return 0

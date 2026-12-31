@@ -41,15 +41,18 @@ def test_seal_relocate_and_freeze(spec, tmp_path):
     env_sha = info.pop("sha256")
     assert env_sha == hashlib.sha256(contract.canonical(info).encode()).hexdigest()
     assert str(tmp_path) not in contract.canonical(manifest)
+    sealed = contract.hashes(ref)
     assert contract.verify(ref, spec)["technical_pass"]
     frozen = tmp_path / "frozen"
     assert contract.freeze(spec, ref, frozen, produce)["identical"]
+    snapshot = contract.hashes(frozen)
     moved = frozen.rename(tmp_path / "別の場所")
     spec.unlink()
     assert contract.verify(moved)["frozen"]
     again = tmp_path / "again"
     assert contract.replay(moved / "take/source/spec.json", moved, again, produce)["identical"]
-    assert contract.hashes(ref) == contract.hashes(again)
+    assert sealed == contract.hashes(ref) == contract.hashes(again)
+    assert snapshot == contract.hashes(moved)
     (moved / "src/aether/cli.py").write_bytes(b"tampered")
     with pytest.raises(ValueError, match="file mismatch"):
         contract.verify(moved)

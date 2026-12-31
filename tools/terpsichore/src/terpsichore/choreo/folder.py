@@ -23,7 +23,12 @@ def lay_out(directory, sheet, fps, files=None, mass_kg=60, lookahead=None):
     ``sheet``: the content, or the path of a JSON file; ``files``: paths of bind, profile and character, and of the version
     ``before`` (a take that has kept its state, or that file). Then only what the sheet has changed is solved.
     """
-    directory = new_output(directory)
+    with new_output(directory) as work:
+        _lay_out(work, sheet, fps, files, mass_kg, lookahead)
+    return Job(directory / "job.json")
+
+
+def _lay_out(directory, sheet, fps, files, mass_kg, lookahead):
     sources = {k: v for k, v in (files or {}).items() if v is not None}
     if unknown := set(sources) - set(FILES) | ({"dance"} & set(sources)):
         raise ValueError(f"unknown files of a character: {sorted(unknown)}")
@@ -32,7 +37,6 @@ def lay_out(directory, sheet, fps, files=None, mass_kg=60, lookahead=None):
         if not sources["before"].is_file():
             raise ValueError("this take has kept no state to go on from: solve it once more with keep_state in its job")
     content = sheet if isinstance(sheet, dict) else read(sheet)
-    directory.mkdir(parents=True, exist_ok=True)
     write(directory / FILES["dance"], content)
     for key, path in sources.items():
         shutil.copyfile(path, directory / FILES[key])
@@ -46,18 +50,21 @@ def lay_out(directory, sheet, fps, files=None, mass_kg=60, lookahead=None):
         "keep_state": True,
         "mass_kg": mass_kg,
     })  # fmt: skip
-    return Job(path)
+    Job(path)  # Reject invalid inputs before publication.
 
 
 def draft(job, directory):
     """The declared table and a page to look at. It is not a take: there is no run.json, and nothing is claimed."""
     if job.mode != "choreograph":
         raise ValueError("only a choreograph job has a draft")
-    directory = new_output(directory)
+    with new_output(directory) as work:
+        return _draft(job, work, directory.resolve())
+
+
+def _draft(job, directory, dest):
     (dance, before), sheet = rehearsal(job), read(job.files["dance"])
     motion = dance.who.fitted(dance.planned().motion)
     target = retarget(motion, dance.who.bind, dance.who.profile)[0] if "bind" in job.files else None
-    directory.mkdir(parents=True, exist_ok=True)
     page, declared = directory / "review.html", directory / "declared.md"
     review(page, motion, target, None, "draft", clock=(dance.score["bpm"], dance.score["origin"]))
     declared.write_text(listing.table(sheet, dance.score, job.fps), encoding="utf8", newline="\n")
@@ -73,8 +80,8 @@ def draft(job, directory):
     return {
         "scope": "draft_without_balance",
         "accepted": False,
-        "review": str(page),
-        "declared": str(declared),
+        "review": str(dest / page.name),
+        "declared": str(dest / declared.name),
         "frames": motion.count,
         "fps": [job.fps.numerator, job.fps.denominator],
         "seconds": float(motion.count / job.fps),

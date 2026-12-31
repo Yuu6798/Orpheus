@@ -6,7 +6,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from orpheus_catalog import capabilities_cli, runtime
+from orpheus_catalog import _process_tree, capabilities_cli, runtime
 from orpheus_catalog.schemas import validation_errors
 
 
@@ -49,7 +49,7 @@ class FakeProbe:
 
 def test_discovery_never_starts_blender_and_leaves_its_execution_unknown(monkeypatch, tmp_path):
     blender = executable(tmp_path, "blender")
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: pytest.fail("discovery launched a process"))
+    monkeypatch.setattr(_process_tree, "run", lambda *a, **k: pytest.fail("discovery launched a process"))
     probe = runtime.RuntimeProbe(root=tmp_path, tools={"blender": str(blender)})
     assert probe.tool({"name": "blender"})["status"] == "unknown"
     assert "未検査" in probe.tool({"name": "blender"})["reason"]
@@ -77,14 +77,14 @@ def test_version_timeout_and_wrong_executable_are_not_success(monkeypatch, tmp_p
         calls.append(kwargs)
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
 
-    monkeypatch.setattr(runtime.subprocess, "run", timeout)
+    monkeypatch.setattr(_process_tree, "run", timeout)
     report = runtime.RuntimeProbe(active=True, root=tmp_path, timeout=0.25).tool({"name": "node"})
     assert report["status"] == "fail" and "timeout" in report["reason"]
     assert "doctor --timeout 30" in report["reason"]
     assert calls[0]["timeout"] == 0.25 and calls[0]["stdin"] is subprocess.DEVNULL
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="unrelated program", stderr=""))
+    monkeypatch.setattr(_process_tree, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="unrelated program", stderr=""))
     assert runtime.RuntimeProbe(active=True, root=tmp_path).tool({"name": "node"})["status"] == "unknown"
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="v20.0.0\n", stderr=""))
+    monkeypatch.setattr(_process_tree, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="v20.0.0\n", stderr=""))
     assert runtime.RuntimeProbe(active=True, root=tmp_path).tool({"name": "node"})["status"] == "fail"
 
 
@@ -97,7 +97,7 @@ def test_discovery_checks_node_version_with_a_timeout(monkeypatch, tmp_path):
         calls.append((argv, kwargs["timeout"]))
         return SimpleNamespace(returncode=0, stdout="v20.0.0\n", stderr="")
 
-    monkeypatch.setattr(runtime.subprocess, "run", run)
+    monkeypatch.setattr(_process_tree, "run", run)
     report = runtime.RuntimeProbe(root=tmp_path, timeout=0.25).tool({"name": "node"})
     assert report["status"] == "fail"
     assert calls == [([str(binary), "--version"], 0.25)]
@@ -105,7 +105,7 @@ def test_discovery_checks_node_version_with_a_timeout(monkeypatch, tmp_path):
 
 def test_explicit_browser_failure_does_not_find_or_download_a_replacement(monkeypatch, tmp_path):
     monkeypatch.setenv("ORPHEUS_BROWSER", str(tmp_path / "missing-browser"))
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: pytest.fail("missing browser was launched"))
+    monkeypatch.setattr(_process_tree, "run", lambda *a, **k: pytest.fail("missing browser was launched"))
     result = runtime.RuntimeProbe(active=True, root=tmp_path).tool({"name": "browser"})
     assert result["status"] == "fail" and result["source"] == "ORPHEUS_BROWSER"
 
@@ -123,7 +123,7 @@ def test_command_names_do_not_fall_back_to_unsearched_local_files(monkeypatch, t
     executable(tmp_path, "custom-node")
     monkeypatch.setenv("ORPHEUS_NODE", "custom-node")
     monkeypatch.setattr(runtime.shutil, "which", lambda value: None)
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: pytest.fail("unresolvable command was launched"))
+    monkeypatch.setattr(_process_tree, "run", lambda *a, **k: pytest.fail("unresolvable command was launched"))
     assert runtime.RuntimeProbe(root=tmp_path).tool({"name": "node"})["status"] == "fail"
 
 
@@ -140,7 +140,7 @@ def test_ffprobe_relative_override_uses_the_callers_directory(monkeypatch, tmp_p
         calls.append(argv)
         return SimpleNamespace(returncode=0, stdout="ffprobe version 7.1.5\n", stderr="")
 
-    monkeypatch.setattr(runtime.subprocess, "run", run)
+    monkeypatch.setattr(_process_tree, "run", run)
     result = runtime.RuntimeProbe(active=True, root=repo).tool({"name": "ffprobe"})
     assert result["status"] == "pass" and result["path"] == str(binary)
     assert calls == [[str(binary), "-version"]]
@@ -159,7 +159,7 @@ def test_managed_browser_checks_the_installed_version_without_downloading(monkey
     folder.mkdir(parents=True)
     executable(folder, "chrome-headless-shell")
     (cache / "VERSION").write_text("148.0.0.0")
-    monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: pytest.fail("browser inspection launched a process"))
+    monkeypatch.setattr(_process_tree, "run", lambda *a, **k: pytest.fail("browser inspection launched a process"))
     assert runtime.RuntimeProbe(root=tmp_path).tool({"name": "browser"})["status"] == "fail"
     (cache / "VERSION").write_text("149.0.0.0")
     result = runtime.RuntimeProbe(root=tmp_path).tool({"name": "browser"})
@@ -301,7 +301,7 @@ def test_doctor_warns_when_selected_ffmpeg_differs_from_the_bundle(monkeypatch, 
         calls.append((argv, kwargs["timeout"]))
         return SimpleNamespace(returncode=0, stdout="ffmpeg version 9.0.2 Copyright\n", stderr="")
 
-    monkeypatch.setattr(runtime.subprocess, "run", run)
+    monkeypatch.setattr(_process_tree, "run", run)
     result = runtime.RuntimeProbe(active=True, root=tmp_path, timeout=0.5).tool({"name": "ffmpeg"})
     assert result["status"] == "pass" and result["warnings"]
     assert result["bundled"]["version"] == "9.0.2"
@@ -383,7 +383,7 @@ def test_render_doctor_probes_real_renderer_path_even_with_an_override(
         assert argv == [str(bundled), "-version"]
         return SimpleNamespace(returncode=returncode, stdout=version, stderr="")
 
-    monkeypatch.setattr(runtime.subprocess, "run", run)
+    monkeypatch.setattr(_process_tree, "run", run)
     catalog = {"capabilities": [capability("mv.render", ["remotion-ffmpeg"])], "workflows": []}
     report = runtime.doctor(catalog, target="mv.render", timeout=0.75, root=tmp_path)
     assert len(calls) == 3
