@@ -33,8 +33,8 @@ uv run --no-sync --project tools/daedalus daedalus preflight "$p/take" "$p/check
   --poses "$p/simulation/poses.npz" --cloth "$p/simulation/cloth.npz" --surface-plan "$p/contact.json" \
   --camera "$p/cameras.json" --beats "$p/beats.json" --keys "$p/curve/keys.json" --strict-keys --surface-backend numba
 uv run --no-sync mv gate preflight "$p/check/preflight.json" --strict --fail-on-warn \
-  --poses "$p/simulation/poses.npz" --cloth "$p/simulation/cloth.npz" \
-  --surface-plan "$p/contact.json" --keys "$p/curve/keys.json"
+  --take "$p/take" --poses "$p/simulation/poses.npz" --cloth "$p/simulation/cloth.npz" \
+  --surface-plan "$p/contact.json" --camera "$p/cameras.json" --beats "$p/beats.json" --keys "$p/curve/keys.json"
 uv run --no-sync --project tools/aether aether keyflow "$p/preview.json" "$p/filled" --jobs 2
 uv run --no-sync --directory "$p/filled" mv dance finish finish.json --out ../movie
 ```

@@ -15,6 +15,10 @@ CHECKS = ("collision_bars", "iris_occlusion", "grounding_and_motion", "interpola
 SURFACE = ("surface_contacts", "motion_limits", *CHECKS[1:])
 UNFINISHED = {"not_run", "not_recorded", "partial", "skip"}
 STATES = {"pass", "warn", "fail", "info"} | UNFINISHED
+# 報告が inputs に記録する入力。1 つずつ渡すものと、take のフォルダーで渡すもの（開くのは、この決まった名前だけ）。
+FILES = ("poses", "keys", "cloth", "surface_plan", "camera", "beats")
+TAKE = {"take": "manifest.json", "skeleton": "skeleton.json", "spec": "source/spec.json", "rig": "recast.json", "model": "model.npz"}
+SEALED = {"anchors"}       # 予定キーのファイルが SHA-256 を持ち、中割りを描く側が照合する
 
 
 def _object(pairs):
@@ -99,6 +103,31 @@ def _freshness(inputs, key, path):
             "recorded": expected, "sha256": actual}
 
 
+def _uncompared(key, how):
+    """記録はあるのに、今のファイルが渡されなかった入力。古いかどうか分からないので、合格に数えない。"""
+    return {"check": key + "_sha256", "status": "not_run", "summary": f"{key} が今のファイルと同じかを見ていません（{how}）"}
+
+
+def _compared(inputs, files, take):
+    """報告が記録した入力ごとに、今のファイルと同じかを 1 行ずつ出す。"""
+    rows = []
+    for key in FILES:
+        if files.get(key) is not None:
+            rows.append(_freshness(inputs, key, Path(files[key])))
+        elif inputs.get(key) is not None:
+            rows.append(_uncompared(key, f"--{key.replace('_', '-')} で渡してください"))
+    members = [key for key in TAKE if inputs.get(key) is not None]
+    if take is not None:
+        folder = Path(take)
+        if not (folder / "manifest.json").is_file() and (folder / "take" / "manifest.json").is_file():
+            folder /= "take"
+        rows += [_freshness(inputs, key, folder / TAKE[key]) for key in members or ["take"]]
+    elif members:
+        rows.append(_uncompared("take", "--take でフォルダーを渡してください"))
+    known = {*FILES, *TAKE, *SEALED}
+    return rows + [_uncompared(key, "照合する指定がまだありません") for key in sorted(set(inputs) - known) if inputs[key] is not None]
+
+
 def _status(rows, fail_on_warn=False):
     states = {r["status"] for r in rows}
     if "fail" in states or (fail_on_warn and "warn" in states):
@@ -108,7 +137,8 @@ def _status(rows, fail_on_warn=False):
     return "pass_with_warnings" if "warn" in states else "pass"
 
 
-def measure(report, poses=None, keys=None, *, cloth=None, surface_plan=None, fail_on_warn=False):
+def measure(report, poses=None, keys=None, *, cloth=None, surface_plan=None, camera=None, beats=None, take=None,
+            fail_on_warn=False):
     source = Path(report)
     data, digest = _read(source)
     rows, plan = _checks(data), _plan(data)
@@ -119,22 +149,23 @@ def measure(report, poses=None, keys=None, *, cloth=None, surface_plan=None, fai
         rows.append({"check": "key_plan", "status": "fail", "summary": "直接描画の漏れが中割りの検査結果に反映されていません"})
     if data["status"] != state or data["technical_pass"] != (state != "fail"):
         rows.append({"check": "report_status", "status": "fail", "summary": "検査行の結果と報告の集計が一致しません"})
-    for key, path in (("poses", poses), ("keys", keys), ("cloth", cloth), ("surface_plan", surface_plan)):
-        if path is not None:
-            rows.append(_freshness(data["inputs"], key, Path(path)))
+    rows += _compared(data["inputs"], {"poses": poses, "keys": keys, "cloth": cloth, "surface_plan": surface_plan,
+                                       "camera": camera, "beats": beats}, take)
     status = _status(rows, fail_on_warn)
     return {"schema_version": SCHEMA, "accepted": False, "technical_pass": status != "fail", "images_opened": 0,
             "source": {"name": source.name, "sha256": digest}, "status": status, "checks": rows, "key_plan": plan,
             "fail_on_warn": fail_on_warn}
 
 
-def run(report, out=None, poses=None, keys=None, *, cloth=None, surface_plan=None, fail_on_warn=False):
+def run(report, out=None, poses=None, keys=None, *, cloth=None, surface_plan=None, camera=None, beats=None, take=None,
+        fail_on_warn=False):
     source = Path(report)
     out = Path(out) if out else source.with_name(source.stem + "_gate_report")
     target = out / REPORT_NAME
-    if any(target.resolve() == Path(p).resolve() for p in (source, poses, keys, cloth, surface_plan) if p is not None):
+    if any(target.resolve() == Path(p).resolve() for p in (source, poses, keys, cloth, surface_plan, camera, beats) if p is not None):
         raise PipelineError("preflight_report.json を入力と別の場所に書いてください")
-    result = measure(source, poses, keys, cloth=cloth, surface_plan=surface_plan, fail_on_warn=fail_on_warn)
+    result = measure(source, poses, keys, cloth=cloth, surface_plan=surface_plan, camera=camera, beats=beats, take=take,
+                     fail_on_warn=fail_on_warn)
     out.mkdir(parents=True, exist_ok=True)
     atomic_json(target, result)
     return result, out
@@ -149,9 +180,9 @@ def configured(value, base, out):
     """gate.json の preflight 内だけでパスを解決する。外側の poses はつなぎ目の別形式。"""
     if isinstance(value, str):
         value = {"report": value}
-    if (not isinstance(value, dict) or "report" not in value or set(value) - {"report", "keys", "poses", "cloth", "surface_plan"}
+    if (not isinstance(value, dict) or "report" not in value or set(value) - {"report", "take", *FILES}
             or any(not isinstance(v, str) or not v.strip() for v in value.values())):
-        raise PipelineError("preflight は報告のパスか、report と任意の poses・keys・cloth・surface_plan のパスを持つ辞書にしてください")
+        raise PipelineError(f"preflight は報告のパスか、report と、照合する入力（take・{'・'.join(FILES)}）のパスを持つ辞書にしてください")
     paths = {k: base / v for k, v in value.items()}
     report, _ = run(out=out, **paths)
     status = {"fail": "fail", "incomplete": "skip", "pass_with_warnings": "warn", "pass": "pass"}[report["status"]]

@@ -141,7 +141,7 @@ Blender は指定した実行ファイルを別プロセスで起動します。
 ```sh
 uv run --no-sync --project tools/daedalus daedalus contact take contact.json corrected --cache fields --jobs 2
 uv run --no-sync --project tools/daedalus daedalus preflight take report --surface-plan contact.json --poses corrected/poses.npz --cloth corrected/cloth.npz --camera camera.json --beats beats.json
-uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --cloth corrected/cloth.npz --surface-plan contact.json --strict
+uv run mv gate preflight report/preflight.json --take take --poses corrected/poses.npz --cloth corrected/cloth.npz --surface-plan contact.json --camera camera.json --beats beats.json --strict
 ```
 
 合成リグに合わせた接触計画 `contact.json` の例
@@ -149,7 +149,7 @@ uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --clo
 ```json
 {
   "schema_version":"daedalus-contact/0.1",
-  "grid_mm":2, "clearance_mm":1.5, "join_mm":2,
+  "grid_mm":2, "clearance_mm":1.75, "join_mm":2,
   "receivers":{"body":{"parts":["body"],"bone":"Chest"},"arm":{"parts":["upper"],"bone":"UpperArm.L"}},
   "groups":{"sleeve":{"parts":["fabric","lining"],"receivers":["body","arm"],"chains":["cuff"]}}
 }
@@ -174,6 +174,14 @@ uv run mv gate preflight report/preflight.json --poses corrected/poses.npz --clo
   鎖・頂点が重複する群や、別の群を動かす鎖はエラーになる。
 - 格子間隔は 1〜2 mm。三線形補間で距離と押し出し方向を求め、隣接する受け側は `join_mm` の範囲だけ滑らかにつなぐ。
   有界な格子の外側を延長しない。`--cache` は任意で、剛体の形状と格子間隔に応じた NPZ を検証して使う。
+- 閉じた受け側では、面から 3 格子以内の点に、最も近い三角形までの正確な距離を入れる。格子より細い先端も残る。
+  開口部のある受け側（`two_axes`・`outer_shell`）は、内外の格子点から求めた近似のまま。
+- `clearance_mm` は布を離しておく距離。省略すると、1.5 mm と格子間隔の 0.875 倍の大きい方（2 mm 格子なら 1.75 mm）。
+  格子点の間は補間なので、答えの距離は本当の距離より最大で格子間隔の √3/2 倍（2 mm 格子で 1.73 mm）大きい。
+  余裕がこれ以上あれば、閉じた剛体の受け側に入った頂点を「離れている」と取り違えない。
+  出力の `contact.json` の `margin` に、余裕 `clearance_mm`、必要な余裕 `needed_mm`、近似のままの受け側
+  `approximate_receivers`、条件を満たすか `covered` を残す。標準出力では `margin_covered`。
+  頂点と頂点の間の面と、押し出しの回数の中で離しきれなかった所は、この条件の外。下の実表面の検査で確かめる。
 - `--poses` は補正前の姿勢。既定はテイクの姿勢。`--jobs` の既定は 1 で、骨数の多い群から割り当て、
   空き物理メモリの 6 割と論理 CPU 数で制限する。出力順は群名で固定する。
   `poses.npz` は補正後の骨行列、`cloth.npz` は頂点番号 `ids` とスキニング後に加える `offsets`（コマ数×頂点数×3、m）。
@@ -259,7 +267,7 @@ uv run --no-sync --project tools/daedalus daedalus contact take contact.json bou
 ```sh
 uv run --no-sync --project tools/daedalus daedalus demo projects/probe
 uv run --no-sync --project tools/daedalus daedalus preflight projects/probe/take projects/check --camera camera.json --beats beats.json --keys keys.json
-uv run mv gate preflight projects/check/preflight.json --poses projects/probe/take/poses.npz --keys keys.json --strict
+uv run mv gate preflight projects/check/preflight.json --take projects/probe --poses projects/probe/take/poses.npz --keys keys.json --camera camera.json --beats beats.json --strict
 ```
 
 入力は `build` の出力、または `demo` の出力内の `take` です。出力先は入力の外の JSON ファイルかフォルダーです。
@@ -462,7 +470,7 @@ uv run --no-sync --project tools/daedalus daedalus inbetween take project.json c
 
 ```sh
 uv run --no-sync --project tools/daedalus daedalus preflight take checks --poses simulation/poses.npz --camera cameras.json --keys curve/keys.json --strict-keys
-uv run mv gate preflight checks/preflight.json --poses simulation/poses.npz --keys curve/keys.json
+uv run mv gate preflight checks/preflight.json --take take --poses simulation/poses.npz --camera cameras.json --keys curve/keys.json --strict
 ```
 
 描画側の使い方は [部位の重なりと線の太さを保つ](aether.md#部位の重なりと線の太さを保つ) にある。

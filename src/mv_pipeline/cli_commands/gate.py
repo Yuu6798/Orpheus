@@ -21,13 +21,18 @@ def _gate_parser(commands):
                        help="fail unless this check was carried out (lyric_time, flash, tail, ... or all). Repeatable or comma-separated")
     check.add_argument("--fail-on-warn", action="append", metavar="CHECK",
                        help="treat a warning of this check as a failure (seams, tail, ... or all). Repeatable or comma-separated")
-    pre = sub.add_parser("preflight", help="check a pre-render skeleton and physics report and optional input digests")
+    pre = sub.add_parser("preflight", help="check a pre-render skeleton and physics report against the current input files")
     pre.add_argument("report", type=Path, help="daedalus-preflight JSON")
     pre.add_argument("--poses", type=Path, metavar="FILE", help="compare this pose file with the recorded SHA-256")
     pre.add_argument("--keys", type=Path, metavar="FILE", help="compare this key plan with the recorded SHA-256")
     pre.add_argument("--cloth", type=Path, metavar="FILE", help="compare the vertex corrections with the recorded SHA-256")
     pre.add_argument("--surface-plan", type=Path, metavar="FILE", help="compare the contact plan with the recorded SHA-256")
-    pre.add_argument("--strict", action="store_true", help="exit code 1 also for an incomplete report")
+    pre.add_argument("--camera", type=Path, metavar="FILE", help="compare the camera file with the recorded SHA-256")
+    pre.add_argument("--beats", type=Path, metavar="FILE", help="compare the beat file with the recorded SHA-256")
+    pre.add_argument("--take", type=Path, metavar="DIR",
+                     help="compare the manifest, skeleton, design, rig and model of this take with the recorded SHA-256")
+    pre.add_argument("--strict", action="store_true",
+                     help="exit code 1 also for an incomplete report, including recorded inputs that were not passed for comparison")
     pre.add_argument("--fail-on-warn", action="store_true", help="treat warnings as failures")
     pre.add_argument("--out", type=Path, metavar="DIR", help="default: <report stem>_gate_report next to the report")
     lines = sub.add_parser("lines", help="write the line/second table and lines_measured.json")
@@ -165,7 +170,8 @@ def gate_command(args):
     if args.gate_command == "preflight":
         from ..gate import preflight
         report, out = preflight.run(args.report, args.out, args.poses, args.keys, cloth=args.cloth,
-                                    surface_plan=args.surface_plan, fail_on_warn=args.fail_on_warn)
+                                    surface_plan=args.surface_plan, camera=args.camera, beats=args.beats, take=args.take,
+                                    fail_on_warn=args.fail_on_warn)
         args.failed = int(report["status"] == "fail" or (args.strict and report["status"] == "incomplete"))
         return preflight.summary(report, out)
     if args.gate_command == "lines":

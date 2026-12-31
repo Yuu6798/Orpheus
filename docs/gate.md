@@ -86,7 +86,7 @@ uv run mv gate check gate.json [--out DIR] [--strict] [--require lyric_time,flas
 | 顔の見切れ（`face_cut` を書いたときだけ） | `faces`（`mv gate faces` の `faces.json`。`visible` つき）と `face_cut`（`{"min_visible", "roles"}`） | `roles`（既定 main）の枠の `min_visible`（既定 1.0）以上が画面に入る。切れたコマは役と label ごとにまとめて**要確認**（不合格にしない）。`visible` の無い faces では未実施。下の「顔の見切れを数える」 |
 | 重ねの字と顔（`overlay` を書いたときだけ） | `overlay`（`{"layers", "alpha", "roles"}`）と `faces` | `mv overlay` で重ねる透過の字（アルファ × 不透明度が `alpha` より大きい画素）が枠の中に無い。実測の主役の顔に重なれば**不合格**、推定の枠とほかの枠（手・扇など）は**要確認**。下の「重ねの字と顔」 |
 | 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。動画を読めず明滅を測れないときは不合格の行にし、ほかの検査の結果は残す。hooks で足した、timeline に載らない光も数える |
-| 描画前の骨格・物理（`preflight` を書いたときだけ） | 数値検査の報告。任意で姿勢・予定キー・布・接触計画 | 通常は 4 行、実表面の検査では 5 行。指定した入力の SHA-256 を照合し、未実施の行を残す |
+| 描画前の骨格・物理（`preflight` を書いたときだけ） | 数値検査の報告と、報告に使った入力（take・姿勢・予定キー・カメラ・拍・布・接触計画） | 通常は 4 行、実表面の検査では 5 行。記録のある入力の SHA-256 を照合し、渡されない入力があれば未実施 |
 
 任意の検査を一つも書かない gate.json では、検査の行は上の 9 つのまま（合否も同じ）。
 
@@ -229,23 +229,31 @@ uv run mv gate tail final.mp4 [--out DIR] [--max-tail-s 1.0] [--window 0.1] [--f
 
 ## 描画前の報告を照合する（`mv gate preflight`）
 
-実表面の検査では `--cloth` と `--surface-plan` も指定できる。
-`gate.json` では `preflight` 内の `cloth` と `surface_plan` で指定する。
-補正と計画も SHA-256 で照合し、古い報告を失敗とする。
 `profile` が `surface` の場合、バーに代わって実表面と急な運動の検査行を要求する。
 
 [合成デモで数値報告を作る手順](daedalus.md)の後、描画を始める前に使います。実験段階です。
 受け渡すのは `daedalus-preflight/0.1` の JSON です。画像や動画、設計コードは開きません。
 
 ```sh
-uv run mv gate preflight projects/check/preflight.json --poses projects/probe/take/poses.npz --keys keys.json --out projects/checked
-uv run mv gate preflight projects/check/preflight.json --strict --fail-on-warn
+uv run mv gate preflight projects/check/preflight.json --take projects/probe --poses projects/probe/take/poses.npz --keys keys.json --camera camera.json --beats beats.json --strict --out projects/checked
 ```
 
 通常は 4 項目、実表面の検査では 5 項目と全体の整合を確認します。
-`--poses`、`--keys`、`--cloth`、`--surface-plan` で渡したファイルの SHA-256 を報告の `inputs` と照合します。
-同名のまま内容を変えても、古い報告は `fail` です。元の照合値がない場合は `not_recorded` とします。明示したファイルだけが照合の対象です。
-報告自身に書かれたパスを開くことはありません。毎回の照合に必要な入力は毎回指定します。
+続けて、報告の `inputs` に記録された入力を 1 つずつ、今のファイルの SHA-256 と照合します。`daedalus preflight` に渡したものを、同じ名前で渡します。
+
+| 指定 | 照合する入力 |
+| --- | --- |
+| `--take` | take のフォルダー。`manifest.json`・骨格・設計・リグ・モデル |
+| `--poses` `--keys` `--camera` `--beats` | 姿勢、予定キー、カメラ、拍 |
+| `--cloth` `--surface-plan` | 実表面の検査で使った頂点の補正と接触計画 |
+
+- 同名のまま内容を変えても、古い報告は `fail` です。
+- 記録があるのに渡さなかった入力は `not_run` の行に残り、全体は `incomplete` です。古いかどうか分からない報告を `pass` にしません。
+- 渡したのに元の照合値がない場合は `not_recorded` です。
+- 報告自身に書かれたパスを開くことはありません。`--take` の中で開くのも、決まった名前のファイルだけです。
+- 予定キーの投影点（`anchors`）は、予定キーのファイルが SHA-256 を持ち、中割りを描く側が照合します。
+
+2027-01-01 より前は、渡さなかった入力を行にせず、`pass` のままにしていました。`--strict` で使う場合は、上の指定を足してください。
 [動作の差し替えから中割りまでの実行順](parallel-rendering.md) も参照してください。
 
 出力は `preflight_report.json`（`gate-preflight-report/0.1`）です。`--out` を省くと入力の隣に `<入力の拡張子を除いた名前>_gate_report` を作ります。
@@ -260,12 +268,15 @@ uv run mv gate preflight projects/check/preflight.json --strict --fail-on-warn
 
 ### 既存の検査表に追加する
 
-`gate.json` に `"preflight":"preflight.json"` と書けば報告だけを読みます。姿勢と予定キーの照合もする場合は、次のように同じ欄にまとめます。
+`gate.json` の `preflight` に、報告と、照合する入力をまとめて書きます。名前はコマンドの指定と同じで、`--surface-plan` は `surface_plan` です。
 
 ```json
 {
   "timeline": "timeline.json",
-  "preflight": {"report": "preflight.json", "poses": "poses.npz", "keys": "keys.json"}
+  "preflight": {
+    "report": "preflight.json", "take": "take", "poses": "poses.npz",
+    "keys": "keys.json", "camera": "camera.json", "beats": "beats.json"
+  }
 }
 ```
 
@@ -273,13 +284,14 @@ uv run mv gate preflight projects/check/preflight.json --strict --fail-on-warn
 uv run mv gate check gate.json --require preflight --fail-on-warn preflight
 ```
 
-各パスは `gate.json` のある場所が基準です。外側の `poses` はつなぎ目用の別の資料です。
+各パスは `gate.json` のある場所が基準です。外側の `poses` と `beats` は別の検査の資料です。
+`"preflight":"preflight.json"` と報告だけを書いた場合や、記録のある入力を書き漏らした場合、この行は未実施です。
 追加した「描画前の骨格・物理」の詳細は `gate_report/preflight_report.json` に残ります。
 未記載なら JSON の `coverage.not_configured` にだけ載り、Markdown の表にも行を増やしません。通常の合否は変わりません。
 既存の設定をそのまま使えるように、`all` には `preflight` を記載するか明示的に指定したときに加えます。
 `--require preflight` は未記載と未実施の両方で不合格、`--strict` は記載済みの検査の未実施で不合格にします。
 `--fail-on-warn preflight` は警告と未実施が混在しても警告を拾います。追加条件による不合格の理由は `requirements.unmet` に残ります。
-合成した入力で、この終了コード、ファイルの差し替え、SHA-256 が記録されていない場合、未記載時の 9 行を確認しました。実制作での誤警告率は未測定です。
+合成した入力で、この終了コード、ファイルの差し替え、渡し忘れ、SHA-256 が記録されていない場合、未記載時の 9 行を確認しました。実制作での誤警告率は未測定です。
 
 ## 3D で描いた動画の書き出しの表（`mv gate final`）
 

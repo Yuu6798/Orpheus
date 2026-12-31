@@ -15,7 +15,7 @@ gate.json のパスは gate.json のあるフォルダ基準（絶対パスも�
      "faces": "faces.json",                             [{"start", "end", "box": [x0,y0,x1,y1], "role": "main"}]（正規化座標）。"auto" で推定
      "spec": "spec.json",                               "faces": "auto" のときの dance の spec
      "tracks": "tracks.json",                           {"名前": [[t, x, y], …]}（人物に付く要素の位置。画素）
-     "preflight": "preflight.json",                     事前検査の報告。{"report", "poses", "keys"} なら鮮度も照合する
+     "preflight": {"report": "preflight.json", …},      事前検査の報告と、報告が見た入力（poses・keys・camera・take など）。渡さない入力があれば未実施
      "poses": "poses.json",                             [{"t": 秒, "points": [[x, y], …]}]（骨格。正規化座標）
      "beats": "analysis.json",                          "downbeats"・"beats"・"beats_s" のどれかの配列（無ければ timeline の beats）
      "flash": {"delta": 0.10, "max_per_s": 3},          書いたときだけ、master（無ければ video）の明滅を測る検査を足す（gate/flashes.py）

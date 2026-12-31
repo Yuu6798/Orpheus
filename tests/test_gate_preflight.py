@@ -88,15 +88,77 @@ def test_changed_file_is_a_failure_even_with_the_same_name(tmp_path, which):
     assert get(directory / preflight.REPORT_NAME)["status"] == "fail"
 
 
-def test_no_record_is_not_a_match_and_is_only_checked_on_request(tmp_path):
+def test_no_record_is_not_a_match(tmp_path):
     source, poses, keys = report_file(tmp_path, hashes=False)
     first = preflight.measure(source)
-    assert first["status"] == "pass" and len(first["checks"]) == 4
+    assert first["status"] == "incomplete" and [c["check"] for c in first["checks"][4:]] == ["poses_sha256"]
     args = ("gate", "preflight", source, "--poses", poses, "--keys", keys)
     code, report, _ = run_cli(*args)
     assert code == 0 and report["status"] == "incomplete"
     assert [c["status"] for c in report["checks"][-2:]] == ["not_recorded", "not_recorded"]
     assert run_cli(*args, "--strict")[0] == 1
+
+
+def full_report(folder):
+    """本物の報告と同じ入力を全部もつ報告と、照合に渡すファイル。take の中身の名前は、報告には別の名前で書いておく。"""
+    source, poses, keys = report_file(folder)
+    data, take = get(source), folder / "take"
+    files = {"poses": poses, "keys": keys, "take": take}
+    for key in ("camera", "beats", "cloth", "surface_plan"):
+        files[key] = folder / f"{key}.bin"
+        files[key].write_bytes(key.encode())
+        data["inputs"][key] = {"name": files[key].name, "sha256": sha256(files[key])}
+    for key, name in preflight.TAKE.items():
+        path = take / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+        data["inputs"][key] = {"name": "../elsewhere", "sha256": sha256(path)}
+    data["inputs"]["anchors"] = {"name": "anchors.npz", "sha256": "0" * 64}          # 予定キーが封をしている
+    atomic_json(source, data)
+    return source, files
+
+
+def test_a_recorded_input_that_was_not_passed_is_never_a_pass(tmp_path):
+    source, files = full_report(tmp_path)
+
+    def options(names):
+        return [part for name in names for part in ("--" + name.replace("_", "-"), files[name])]
+
+    code, result, _ = run_cli("gate", "preflight", source, *options(files), "--strict")
+    assert code == 0 and result["status"] == "pass"
+    for left_out in files:
+        rest = [name for name in files if name != left_out]
+        code, result, _ = run_cli("gate", "preflight", source, *options(rest))
+        assert code == 0 and result["status"] == "incomplete"
+        assert [r["check"] for r in result["checks"] if r["status"] != "pass"] == [left_out + "_sha256"]
+        assert run_cli("gate", "preflight", source, *options(rest), "--strict")[0] == 1
+    rule = {name: str(path.relative_to(tmp_path)) for name, path in files.items()}
+    row = checks.run(config(tmp_path, {"report": source.name, **rule}))[0]["checks"][-1]
+    assert row["status"] == "pass"
+    del rule["camera"]
+    row = checks.run(config(tmp_path, {"report": source.name, **rule}))[0]["checks"][-1]
+    assert row["status"] == "skip" and [p["text"] for p in row["problems"]] == ["camera_sha256"]
+    assert "--camera" in row["problems"][0]["detail"]
+
+
+@pytest.mark.parametrize("changed", ["camera", "beats", "take/model.npz", "take/source/spec.json"])
+def test_an_edited_camera_or_take_makes_the_report_stale(tmp_path, changed):
+    source, files = full_report(tmp_path)
+    path = files[changed] if changed in files else tmp_path / changed
+    path.write_bytes(path.read_bytes() + b" ")
+    # take を包むフォルダーを渡しても同じ
+    given = {**files, "take": tmp_path}
+    result = preflight.measure(source, given.pop("poses"), given.pop("keys"), **given)
+    assert result["status"] == "fail" and [r["status"] for r in result["checks"]].count("fail") == 1
+
+
+def test_an_input_this_gate_does_not_know_stays_unfinished(tmp_path):
+    source, poses, keys = report_file(tmp_path)
+    data = get(source)
+    data["inputs"].update(weather={"name": "weather.json", "sha256": "0" * 64}, unused=None)
+    atomic_json(source, data)
+    result = preflight.measure(source, poses, keys)
+    assert result["status"] == "incomplete" and result["checks"][-1]["check"] == "weather_sha256"
 
 
 def test_missing_optional_preflight_preserves_the_original_gate(tmp_path):
@@ -152,8 +214,8 @@ def test_table_keeps_one_row_and_handles_both_unfinished_and_warn(tmp_path):
 
 
 def test_specific_warning_policy(tmp_path):
-    source, _, _ = report_file(tmp_path, {"interpolation_risk": "warn"})
-    path = config(tmp_path, source.name)
+    source, poses, keys = report_file(tmp_path, {"interpolation_risk": "warn"})
+    path = config(tmp_path, {"report": source.name, "poses": poses.name, "keys": keys.name})
     ordinary, _ = checks.run(path, require="preflight")
     assert ordinary["checks"][-1]["status"] == "warn" and not ordinary["requirements"]["unmet"]
     assert run_cli("gate", "check", path, "--fail-on-warn", "seams")[0] == 0
