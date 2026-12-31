@@ -1,8 +1,10 @@
 """model3d の CLI。出力は JSON（mv と同じ）。失敗は Error: を stderr に出して終了コード 1。"""
 import argparse
+import difflib
 import errno
 import json
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -421,6 +423,10 @@ def _generate_parser(commands):
     inspect = gen_sub.add_parser("inspect", help="geometry and structure checks of an initial model (OBJ or JSON)")
     inspect.add_argument("mesh", type=Path)
     inspect.add_argument("--out", type=Path)
+    inspect.add_argument("--agent-sheet", type=Path,
+                         help="write a single-image VLM diagnostic sheet (.png) with top/oblique-top views, height ruler and optional XOR diffs")
+    inspect.add_argument("--reference", action="append", default=[], metavar="VIEW=IMAGE",
+                         help="reference RGBA image (front/left/back/right) for XOR silhouette diff on --agent-sheet")
 
 
 def _generate_command(args):
@@ -428,7 +434,14 @@ def _generate_command(args):
     from .mesh import Mesh
     if args.generate_command == "prepare":
         return generate.prepare_file(args.image, args.out, args.foreground_ratio)
-    report = {"check": "initial_model", **generate.inspect_mesh(Mesh.load(args.mesh))}
+    if args.reference and not args.agent_sheet:
+        raise ToolError("--reference は --agent-sheet と一緒に指定してください")
+    loaded = Mesh.load(args.mesh)
+    report = {"check": "initial_model", **generate.inspect_mesh(loaded)}
+    if args.agent_sheet:
+        from . import agent_sheet
+        refs = _pairs(args.reference, "--reference") if args.reference else None
+        report["agent_sheet"] = agent_sheet.render_agent_sheet(loaded, args.agent_sheet, references=refs)
     if args.out:
         atomic_json(args.out, report)
     return report
@@ -607,17 +620,68 @@ def command(args):
     return entry[1](args)
 
 
+class _AgentArgError(Exception):
+    def __init__(self, message, details):
+        super().__init__(message)
+        self.message = message
+        self.details = details
+
+
+def _is_agent_mode():
+    return os.environ.get("ORPHEUS_AGENT", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _agent_arg_details(root_parser, raw_argv, message):
+    options = []
+    for action in root_parser._actions:
+        options.extend(o for o in action.option_strings if o not in ("-h", "--help"))
+        if isinstance(action, argparse._SubParsersAction):
+            for sub in action.choices.values():
+                options.extend(o for a in sub._actions for o in a.option_strings if o not in ("-h", "--help"))
+    pool = list(dict.fromkeys(options))
+    bad = []
+    if match := re.search(r"unrecognized arguments:\s*(.+)$", message):
+        bad = [tok.split("=", 1)[0] for tok in match.group(1).split() if tok.startswith("-")]
+    candidates = []
+    for token in bad:
+        for close in difflib.get_close_matches(token, pool, n=3, cutoff=0.45):
+            if close not in candidates:
+                candidates.append(close)
+    details = {}
+    if bad:
+        details["invalid_tokens"] = bad
+    if candidates:
+        details["candidates"] = candidates
+        details["fix_hint"] = f"有効な候補: {', '.join(candidates)}"
+    return details
+
+
 def main(argv=None):
     if argv is None:
         # model3d is also distributed without the catalog. Keep this entry point standalone.
         for stream, original in ((sys.stdout, sys.__stdout__), (sys.stderr, sys.__stderr__)):
             if stream is original and hasattr(stream, "reconfigure") and not stream.isatty():
                 stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    args = parser().parse_args(argv)
+    agent = _is_agent_mode()
+    raw = list(sys.argv[1:] if argv is None else argv)
+    p = parser()
+    if agent:
+        def _raise_arg_error(msg):
+            raise _AgentArgError(msg, _agent_arg_details(p, raw, msg))
+        p.error = _raise_arg_error
+    try:
+        args = p.parse_args(argv)
+    except _AgentArgError as err:
+        payload = {"ok": False, "error": {"code": "ARGUMENT_ERROR", "message": err.message,
+                                          "details": err.details, "retryable": True}}
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+        return 2
     try:
         result = command(args)
+        failed = getattr(args, "failed", 0)
+        output_obj = {"ok": failed == 0, "command": f"model3d {args.command}", "result": result} if agent else result
         try:
-            print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+            print(json.dumps(output_obj, ensure_ascii=False, indent=None if agent else 2), flush=True)
         except OSError as error:
             # A disconnected pipe can be reported as EINVAL on Windows.
             # Do not hide errors on regular files or modify caller-provided streams.
@@ -632,9 +696,14 @@ def main(argv=None):
                 os.dup2(sink.fileno(), fd)
             return 1
     except (ToolError, OSError, ValueError, KeyError, TypeError, IndexError) as error:   # 形の違う入力は Error: で止める
-        print(f"Error: {error}", file=sys.stderr)
+        if agent:
+            payload = {"ok": False, "error": {"code": "TOOL_ERROR", "message": str(error),
+                                              "details": {"command": f"model3d {args.command}"}, "retryable": False}}
+            print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+        else:
+            print(f"Error: {error}", file=sys.stderr)
         return 1
-    return getattr(args, "failed", 0)
+    return failed
 
 
 if __name__ == "__main__":

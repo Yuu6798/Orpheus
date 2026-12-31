@@ -28,6 +28,17 @@ SINGLE_THREAD_COMMANDS = frozenset({"contact", "preflight", "score"})
 
 
 @dataclass(frozen=True)
+class LookRequest:
+    spec: Path
+    target: Path
+    ledger: Path | None = None
+    views: list[str] | None = None
+    poses: list[str] | None = None
+    height: int = 720
+    agent_sheet: bool = False
+
+
+@dataclass(frozen=True)
 class ContactRequest:
     take: Path
     plan: Path
@@ -85,6 +96,19 @@ def execute(command: str, **options: Any) -> dict[str, Any]:
         with single_thread():
             return dispatch(command, **options)
     return dispatch(command, **options)
+
+
+def run_look(request: LookRequest) -> dict[str, Any]:
+    return execute(
+        "look",
+        spec=Path(request.spec),
+        target=Path(request.target),
+        ledger=Path(request.ledger) if request.ledger is not None else None,
+        views=request.views,
+        poses=request.poses,
+        height=request.height,
+        agent_sheet=request.agent_sheet,
+    )
 
 
 def run_contact(request: ContactRequest) -> dict[str, Any]:

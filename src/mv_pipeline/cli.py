@@ -342,7 +342,8 @@ def main(argv=None):
     invocation_cwd = str(Path.cwd())
     # The catalog uses parser() to inspect the entire tree. Other commands only
     # need the group name in the choice list, never its nested parsers.
-    command_parser = parser(response_json=cli_response.requested(raw), expand_story="story" in raw)
+    json_mode = cli_response.requested(raw)
+    command_parser = parser(response_json=json_mode, expand_story="story" in raw)
     try:
         args = command_parser.parse_args(raw)
     except _VersionRequested:
@@ -351,6 +352,8 @@ def main(argv=None):
         return cli_response.emit(cli_response.failure(error.command, error, 2, argv=actual_argv, cwd=invocation_cwd))
     except cli_response.HelpRequested as help_request:
         return cli_response.emit(cli_response.success(help_request.command, {"help": help_request.text}))
+    if json_mode:
+        args.response_json = True
     function = group_command if args.command in GROUP_COMMANDS else project_command
     name = cli_response.command_name(command_parser, args)
     try:

@@ -366,9 +366,9 @@ def postures(words, doll, keep):
     ]
 
 
-def look(spec, target, ledger=None, views=None, poses=None, height=720):
+def look(spec, target, ledger=None, views=None, poses=None, height=720, agent_sheet=False):
     """The pictures of a design. views: names, all those of the spec if left out. poses: see `postures`. height: pixels
-    of the picture of a whole posture."""
+    of the picture of a whole posture. agent_sheet: also write `agent_sheet.png` + `agent_sheet.json` with top/oblique/XOR views."""
     start, book = time.perf_counter(), Ledger(ledger)
     design = Design.load(spec)
     context = design.context()
@@ -408,6 +408,11 @@ def look(spec, target, ledger=None, views=None, poses=None, height=720):
             named = [(f"{told['pose']}  {told['view']}", image) for told, image in drawn]
             rows += [named[k : k + len(sides)] for k in range(0, len(named), len(sides))]
         tiles(rows).save(folder / "board.png")
+        agent_report = None
+        if agent_sheet:
+            from .agent_sheet import write_daedalus_agent_sheet
+
+            agent_report = write_daedalus_agent_sheet(design, doll, folder, pictures)
         book.close(doll.look)
         blocks = {name: block["parts"] for name, block in book.blocks.items()}
         record = dict(schema_version="daedalus-look/0.1", accepted=False, parts=names, blocks=blocks)
@@ -415,9 +420,12 @@ def look(spec, target, ledger=None, views=None, poses=None, height=720):
         if context != design.context():
             raise ValueError("recipe, engine or inputs changed while the pictures were made")
     seconds = dict(figure=made, all=round(time.perf_counter() - start, 2))
-    return dict(
+    out = dict(
         accepted=False, pictures=len(pictures), misfits=short(pictures), seconds=seconds, ledger=book.told()
     )
+    if agent_report is not None:
+        out["agent_sheet"] = agent_report
+    return out
 
 
 def short(pictures, most=5):

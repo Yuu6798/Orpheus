@@ -12,6 +12,7 @@ import sys
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 
+from orpheus_catalog.agent_mode import is_agent_mode, suggest_cli_tokens
 from orpheus_catalog.console import write_stdout
 
 from . import recovery
@@ -37,6 +38,7 @@ class ArgumentParser(argparse.ArgumentParser):
     def _parse_known_args(self, arg_strings, namespace, *args, **kwargs):
         self._recovery_seen = set()
         self._recovery_invalid = None
+        self._raw_argv = tuple(arg_strings)
         return super()._parse_known_args(arg_strings, namespace, *args, **kwargs)
 
     def _get_values(self, action, arg_strings):
@@ -71,8 +73,10 @@ class ArgumentParser(argparse.ArgumentParser):
                 "invalid" if invalid is not None else "missing", message,
                 field=field, evidence=evidence))
         if not items:
+            hint_details = suggest_cli_tokens(self, getattr(self, "_raw_argv", ()), message)
+            evidence = {"usage": self.format_usage(), **hint_details}
             items.append(recovery.requirement("arguments", "argument", "invalid", message,
-                evidence={"usage": self.format_usage()}))
+                evidence=evidence))
         raise ArgumentError(self.prog, message, self.format_usage(), items)
 
     def print_help(self, file=None):
@@ -83,7 +87,7 @@ def requested(argv):
     # A filename following -- is not an output-mode switch. Do not remove or move
     # arguments: a misplaced global switch must remain an argparse error.
     options = argv[:argv.index("--")] if "--" in argv else argv
-    return "--response-json" in options
+    return "--response-json" in options or is_agent_mode()
 
 
 def command_name(parser, args):

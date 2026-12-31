@@ -1,6 +1,10 @@
 """One machine-readable result. 0 success, 1 replay mismatch, 2 invalid input."""
 
 import argparse
+import difflib
+import json
+import os
+import re
 import sys
 from pathlib import Path
 from zipfile import BadZipFile
@@ -66,8 +70,64 @@ def dispatch(command, **options):
     return _dispatch(command, produce_fn=produce, **options)
 
 
+class _AgentArgError(Exception):
+    def __init__(self, message, details):
+        super().__init__(message)
+        self.message = message
+        self.details = details
+
+
+def _agent_arg_details(root_parser, message):
+    opts = [
+        o
+        for a in root_parser._actions
+        for o in a.option_strings
+        if o not in ("-h", "--help")
+    ]
+    for a in root_parser._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            for sub in a.choices.values():
+                opts.extend(o for sa in sub._actions for o in sa.option_strings if o not in ("-h", "--help"))
+    pool = list(dict.fromkeys(opts))
+    bad = [
+        t.split("=", 1)[0]
+        for m in [re.search(r"unrecognized arguments:\s*(.+)$", message)]
+        if m
+        for t in m.group(1).split()
+        if t.startswith("-")
+    ]
+    cands = list(dict.fromkeys(c for t in bad for c in difflib.get_close_matches(t, pool, n=3, cutoff=0.45)))
+    details = {}
+    if bad:
+        details["invalid_tokens"] = bad
+    if cands:
+        details["candidates"] = cands
+        details["fix_hint"] = f"有効な候補: {', '.join(cands)}"
+    return details
+
+
 def main(argv=None):
-    opts = vars(parser().parse_args(argv))
+    agent = os.environ.get("ORPHEUS_AGENT", "").strip().lower() in {"1", "true", "yes", "on"}
+    cli = parser()
+    if agent:
+        def _err(msg):
+            raise _AgentArgError(msg, _agent_arg_details(cli, msg))
+
+        cli.error = _err
+    try:
+        opts = vars(cli.parse_args(argv))
+    except _AgentArgError as err:
+        payload = {
+            "ok": False,
+            "error": {
+                "code": "ARGUMENT_ERROR",
+                "message": err.message,
+                "details": err.details,
+                "retryable": True,
+            },
+        }
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+        return 2
     return _execute(opts)
 
 
