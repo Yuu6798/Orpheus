@@ -989,6 +989,14 @@ def get_item(catalog: dict[str, Any], id: str) -> dict[str, Any]:
 
 def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=None, maturity=None,
                    available_only=False, parameter_status=None, machine_readable_only=False, limit=10) -> dict[str, Any]:
+    return _search_catalog(catalog, query, domain=domain, kind=kind, maturity=maturity, available_only=available_only,
+                           parameter_status=parameter_status, machine_readable_only=machine_readable_only, limit=limit)
+
+
+def _search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=None, maturity=None,
+                    available_only=False, parameter_status=None, machine_readable_only=False, limit=10,
+                    select_rows=None) -> dict[str, Any]:
+    """Apply a view's selection to the full ranking before truncating the result page."""
     if not query.strip():
         raise CatalogError("EMPTY_QUERY", "検索する目的を空にできません")
     if not 1 <= limit <= 100:
@@ -1006,7 +1014,8 @@ def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=Non
     return {"schema_version": SEARCH_SCHEMA, "query": query,
             "filters": {"domain": domain, "kind": kind, "maturity": maturity, "available_only": available_only,
                         "parameter_status": parameter_status, "machine_readable_only": machine_readable_only},
-            "results": ranked[:limit], "searched": len(candidates)}
+            "results": ranked[:limit] if select_rows is None else select_rows(ranked, query, limit),
+            "searched": len(candidates)}
 
 
 def _prefer_active_alternatives(ranked: list[dict[str, Any]], query: str) -> None:

@@ -352,9 +352,7 @@ class OrpheusMcpServer:
 
         catalog = self._catalog()
         query = str(args.get("query") or "").strip()
-        req_limit = int(args.get("limit", 5))
         is_brief = bool(args.get("brief", True))
-        fetch_limit = min(100, req_limit + 8) if is_brief else req_limit
         result = _search_with_runtime(
             catalog,
             query,
@@ -362,9 +360,10 @@ class OrpheusMcpServer:
             kind=args.get("kind"),
             maturity=args.get("maturity"),
             available_only=bool(args.get("available_only", False)),
-            limit=fetch_limit,
+            limit=int(args.get("limit", 5)),
+            brief=is_brief,
         )
-        return self._tool_payload(brief_result(result, limit=req_limit) if is_brief else result)
+        return self._tool_payload(brief_result(result) if is_brief else result)
 
     def _tool_show(self, args: Mapping[str, Any]) -> dict[str, Any]:
         catalog = self._catalog()
