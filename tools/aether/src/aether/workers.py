@@ -74,7 +74,9 @@ def worker_count(jobs, tasks, worker_bytes):
         return 1
     free = available_memory()
     fits = 1 if free is None else free * 3 // (5 * worker_bytes)
-    return max(1, min(jobs, tasks, fits, os.process_cpu_count() or 1, 61 if sys.platform == "win32" else jobs))
+    # The parent project's parity tests also run on Python 3.11 and 3.12.
+    cpu_count = getattr(os, "process_cpu_count", os.cpu_count)
+    return max(1, min(jobs, tasks, fits, cpu_count() or 1, 61 if sys.platform == "win32" else jobs))
 
 
 def mapped(directory, arrays):

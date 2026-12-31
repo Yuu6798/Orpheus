@@ -38,7 +38,9 @@ class LaplaceRequest:
     frames: list[int] | None = None
 
 
-def produce(command: str, design: Any, folder: Path, *, previous: Any = None, backend: str = "numpy", jobs: int = 1) -> dict[str, Any]:
+def produce(
+    command: str, design: Any, folder: Path, *, previous: Any = None, backend: str = "numpy", jobs: int = 1
+) -> dict[str, Any]:
     if command == "preview":
         from .preview import produce_preview
 
