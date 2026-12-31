@@ -2,11 +2,12 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
 from ..workers import pool, worker_count
-from .avoidance import chain, solve_window
+from .avoidance import WALL_LIMIT_MM, chain, solve_window
 from .shooting import DRAG, DT, LINKS, WINDOW, Motion
 
 
@@ -118,35 +119,45 @@ def controlled(drive, *, links, lower, margin, profile="whip", periodic=False, m
         raise ValueError("periodic wall must close")
     bounds = [(i, min(len(drive), i + WINDOW)) for i in range(0, len(drive), WINDOW)]
     starts = _prior(profile, drive, len(bounds))
-    actions = [None] * len(bounds)
-    for iteration in range(1, 13):
-        tasks = (
-            (profile, drive[a:b], z, links, lower[a : b + 1], margin, ctrl)
-            for (a, b), z, ctrl in zip(bounds, starts, actions, strict=True)
-        )
-        results = list(mapper(solve_window, tasks))
-        paths = [r[0] for r in results]
-        ends = np.array([p[-1] for p in paths])
-        residual = ends - np.roll(starts, -1, axis=0) if periodic else ends[:-1] - starts[1:]
-        if np.max(abs(residual), initial=0.0) <= 1e-10:
-            states = np.vstack([p[:-1] for p in paths])
-            pos = np.vstack([states, ends[-1]])[:, links]
-            depth = float(np.max(lower[:, None] - pos, initial=0.0))
-            if depth > 0.0005 and actions[0] is not None:
-                actions = [None] * len(bounds)
-                continue
-            return ContactMotion(
-                states,
-                ends[-1],
-                float(1000 * np.max(abs(residual[:, :LINKS]), initial=0.0)),
-                float(1000 * np.max(abs(residual[:, LINKS:]), initial=0.0)),
-                iteration,
-                np.vstack([r[1] for r in results]),
-                1000 * depth,
+    passes = 0
+    candidates = []
+    for retry in (False, True):
+        solve = partial(solve_window, retry=retry)
+        actions = [None] * len(bounds)
+        for iteration in range(1, 13):
+            passes += 1
+            tasks = (
+                (profile, drive[a:b], z, links, lower[a : b + 1], margin, ctrl)
+                for (a, b), z, ctrl in zip(bounds, starts, actions, strict=True)
             )
-        _correct(profile, starts, paths, residual, periodic)
-        # Three boundary updates with fresh actions, then freeze the fourth
-        # solution. Reopen only if checking the stitched trajectory warrants it.
-        if iteration >= 4 or not links:
-            actions = [r[1] for r in results]
-    raise ValueError("controlled segment boundaries did not converge")
+            results = list(mapper(solve, tasks))
+            paths = [r[0] for r in results]
+            ends = np.array([p[-1] for p in paths])
+            residual = ends - np.roll(starts, -1, axis=0) if periodic else ends[:-1] - starts[1:]
+            if np.max(abs(residual), initial=0.0) <= 1e-10:
+                break
+            _correct(profile, starts, paths, residual, periodic)
+            # Three boundary updates with fresh actions, then freeze the fourth.
+            if iteration >= 4 or not links:
+                actions = [r[1] for r in results]
+        else:
+            raise ValueError("controlled segment boundaries did not converge")
+
+        states = np.vstack([p[:-1] for p in paths])
+        pos = np.vstack([states, ends[-1]])[:, links]
+        depth = float(np.max(lower[:, None] - pos, initial=0.0))
+        motion = ContactMotion(
+            states,
+            ends[-1],
+            float(1000 * np.max(abs(residual[:, :LINKS]), initial=0.0)),
+            float(1000 * np.max(abs(residual[:, LINKS:]), initial=0.0)),
+            passes,
+            np.vstack([r[1] for r in results]),
+            1000 * depth,
+        )
+        # Coarse priors are not physical contact evidence. Only retry an
+        # actual breach on the stitched path. A fixed start cannot be moved.
+        candidates.append(motion)
+        if motion.penetration_mm <= WALL_LIMIT_MM or (not periodic and lower[0] >= depth):
+            break
+    return min(candidates, key=lambda m: m.penetration_mm)

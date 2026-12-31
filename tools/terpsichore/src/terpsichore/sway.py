@@ -228,7 +228,11 @@ def _plan(folder, track, anchors, fps, first, last):
 
 
 def sway(ledger, track, directory):
-    folder = new_output(directory)
+    with new_output(directory) as folder:
+        return _convert(ledger, track, folder)
+
+
+def _convert(ledger, track, folder):
     hashes = [sha256(ledger / "video_ledger.json"), sha256(track)]
     points = read(track)
     if points["schema_version"] != TRACK or points.keys() - FIELDS:
@@ -236,14 +240,14 @@ def sway(ledger, track, directory):
     data, fps, total, anchors = _sealed(ledger, points)
     first, last = _shot(data["shots"], total, anchors, points["shot_id"])
     plan = _plan(ledger, points, anchors, fps, first, last)
+    write(folder / "plan.json", plan)
+    checksum = sha256(folder / "plan.json")
     if (
         hashes != [sha256(ledger / "video_ledger.json"), sha256(track)]
         or sha256(ledger / "key_anchors.npz") != data["anchors_sha256"]
         or ("cameras_sha256" in data and sha256(ledger / "cameras.json") != data["cameras_sha256"])
     ):
         raise ValueError("ledger or tracking points changed during conversion")
-    folder.mkdir(parents=True, exist_ok=True)
-    write(folder / "plan.json", plan)
     return dict(
         accepted=False,
         shot_id=points["shot_id"],
@@ -252,7 +256,7 @@ def sway(ledger, track, directory):
         ledger_sha256=hashes[0],
         track_sha256=hashes[1],
         anchors_sha256=data["anchors_sha256"],
-        plan_sha256=sha256(folder / "plan.json"),
+        plan_sha256=checksum,
         frames=plan["frames"],
         fps=[fps.numerator, fps.denominator],
     )

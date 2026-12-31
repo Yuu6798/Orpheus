@@ -5,6 +5,7 @@ from functools import partial
 import numpy as np
 
 from ..contract import destination, digest, hashes, write
+from ..physics.avoidance import WALL_LIMIT_MM
 from ..physics.controlled import controlled, windows
 from ..physics.shooting import LINKS, RATE, WINDOW, sample
 from .inference import infer
@@ -201,7 +202,7 @@ def run(path, data, checksum, target, jobs):
     failures = []
     if pins and pin_stats["max_mm"] > pin_tol:
         failures.append("pin_residual")
-    if motion.penetration_mm > 0.5:
+    if motion.penetration_mm > WALL_LIMIT_MM:
         failures.append("wall_penetration")
     summary = dict(
         mode={"observations": "fit", "coefficients": "replay", "drive_m": "drive"}[mode],

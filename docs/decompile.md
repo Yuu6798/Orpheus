@@ -73,7 +73,8 @@ Windows では各 `.venv` の `Scripts` にある実行ファイルを使いま�
 
 1. Terpsichore が点を `input/plan.json` に変換し、Daedalus が [譜面](daedalus.md#接触を考慮して譜面を推定する)
    `fit/score.json` と軌道 `fit/preview.npz`、検査報告 `fit/report.json` を作ります。
-2. 保存した係数を使って 1 並列で再計算します。譜面・軌道の SHA-256、編集点の残差、壁の深さと判定を照合し、
+2. 変換した点列と保存軌道から編集点・保留点・未来の誤差と終端を含む壁の深さを検算します。
+   保存した係数を使って 1 並列で再計算し、譜面・軌道の SHA-256 と検査結果を照合します。
    一致した場合に限り新しい出力先へ `score_ledger.json` とともに残します。
 3. 編集点と壁の検査を通り、観測区間の保留点で線形補間と PCHIP の両方より RMSE が小さい場合だけ
    `recommendation` が `review_candidate` になります。保留点がない場合も含め、ほかは `keep_source` です。

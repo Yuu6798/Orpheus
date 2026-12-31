@@ -30,6 +30,24 @@ def serial(drive, start, control, profile):
     return np.array(rows)
 
 
+@pytest.mark.parametrize("periodic", [False, True])
+def test_sustained_pressure_on_a_moving_wall_does_not_exhaust_the_local_contacts(periodic):
+    # With a dense cluster of peaks the second window used to leave over
+    # 14 mm of penetration, and periodic stitching never converged.
+    n = 14 * 240
+    k = np.arange(n + 1)
+    drive = 0.061 * (np.cos(k[:-1] * np.pi * 4 / n) + 0.35 * np.sin(1.2 + k[:-1] * np.pi * 6 / n))
+    wall = -0.03 + 0.015 * np.sin(2 * np.pi * k / n)
+    wall[-1] = wall[0]
+    result = run.controlled(drive, lower=wall, margin=0.002, links=(4, 5, 6, 7), periodic=periodic)
+    replay = serial(drive, result.state[0] if periodic else np.zeros(16), result.acceleration, "whip")
+    assert result.penetration_mm <= 0.5
+    assert (wall[:, None] - replay[:, 4:8]).max() <= 0.0005
+    np.testing.assert_allclose(np.vstack([result.state, result.terminal]), replay, atol=1e-8, rtol=0)
+    if periodic:
+        np.testing.assert_allclose(replay[-1], replay[0], atol=1e-8, rtol=0)
+
+
 @pytest.mark.parametrize("profile", ["whip", "sway"])
 @pytest.mark.parametrize("periodic", [False, True])
 @pytest.mark.parametrize("n", [390, 961])

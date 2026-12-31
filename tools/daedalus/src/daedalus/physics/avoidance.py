@@ -12,6 +12,8 @@ from scipy.optimize import minimize
 
 from .shooting import DRAG, DT, LINKS, ROOT, STEP, WINDOW
 
+WALL_LIMIT_MM = 0.5
+
 
 @dataclass(frozen=True)
 class Chain:
@@ -105,21 +107,40 @@ def minimum_action(g, target, *, regularizer=1e-7):
     return g.T @ result.x
 
 
-def solve_window(task):
+def solve_window(task, *, retry=False):
     """Resolve local actions, or just re-integrate a previously fixed action."""
     profile, drive, start, links, lower, margin, fixed = task
     if fixed is not None:
         return advance(profile, drive, start, fixed), fixed
+    if not links:
+        control = np.zeros((len(drive), LINKS))
+        return advance(profile, drive, start, control), control
+
+    def depth(result):
+        # The incoming position cannot be changed by a force in this window.
+        # It is checked separately on the final stitched path.
+        return float(np.max(lower[1:, None] - result[0][1:, links], initial=0.0))
+
+    args = profile, drive, start, links, lower, margin
+    first = _active_set(*args, separation=1 if profile == "whip" else 4, rounds=16)
+    if not retry or 1000 * depth(first) <= WALL_LIMIT_MM:
+        return first
+    # During sustained contact all eight new pins can cluster around one
+    # peak. Retry with zero control, a 25 ms exclusion radius and a larger
+    # budget, then compare *all* nonlinear samples including the endpoint.
+    spread = _active_set(*args, separation=6, rounds=24)
+    return min(first, spread, key=depth)
+
+
+def _active_set(profile, drive, start, links, lower, margin, *, separation, rounds):
     control = np.zeros((len(drive), LINKS))
     path = advance(profile, drive, start, control)
-    if not links:
-        return path, control
     pins = []
     # The observations are pre-tick. First resolve the half-open interval
     # like the physical sampler. If its end would put tick 0 of the next
     # window inside the wall, correct it here while the action is causal.
     include_end = False
-    for _ in range(16):
+    for _ in range(rounds):
         gap = lower[:, None] + margin - path[:, links]
         gap[0] = 0
         tolerance = min(0.0002, margin / 4)
@@ -133,7 +154,6 @@ def solve_window(task):
         if gap.max() <= tolerance:
             break
         blocked = np.zeros_like(gap, dtype=bool)
-        separation = 1 if profile == "whip" else 4
         for tick, link in pins:
             blocked[max(0, tick - separation) : tick + separation + 1, link] = True
         # The last sampled constraint must not mask the terminal knot.

@@ -88,7 +88,7 @@ Make a preview
   archive             clean up, archive and restore working files
   story               manage a world and its assets, and plan a storyboard
   decompile           extract cues from original or licensed footage
-  decompile-score     fit and replay a sway score from a ledger and tracking points
+  decompile-score     fit and replay sway from a ledger and tracked points
   decompile-recast    restage a ledger with a different actor and costume
 
 Work on one page

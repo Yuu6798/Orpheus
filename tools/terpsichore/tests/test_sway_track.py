@@ -94,6 +94,22 @@ def test_only_sparse_original_pins_no_extra_observations(tmp_path):
     assert plan["observations"] == [] and plan["pins"] == [[40, -1, -0.002], [152, 1, 0.004]]
 
 
+def test_input_change_during_write_discards_the_staged_plan(tmp_path, monkeypatch):
+    ledger, track = inputs(tmp_path)
+    dest = tmp_path / "converted"
+    dest.mkdir()
+
+    def change_source(path, data):
+        write(path, data)
+        assert not list(dest.iterdir())
+        track.write_text("{}", encoding="utf8")
+
+    monkeypatch.setattr("terpsichore.sway.write", change_source)
+    with pytest.raises(ValueError, match="changed"):
+        sway(ledger, track, dest)
+    assert not list(dest.iterdir())
+
+
 @pytest.mark.parametrize(
     "overrides",
     [

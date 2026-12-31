@@ -1,8 +1,11 @@
 """One-shot motion ledger exchange. The two engines never import each other."""
 
 from fractions import Fraction
+from math import isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+import numpy as np
 
 from ..io import atomic_json, read_json, sha256
 from ..validate import require
@@ -74,10 +77,69 @@ def _solve(binary, plan, dest, jobs):
     return report, report_digest
 
 
-def _wins(check):
-    if check["count"] == 0:
-        return False
-    return 0 <= check["rmse_mm"] < min(check["linear_rmse_mm"], check["pchip_rmse_mm"])
+def _matches(value, expected):
+    if expected is None:
+        return value is None
+    return type(value) in (float, int) and value >= 0 and isclose(value, expected, abs_tol=1e-10)
+
+
+def _measure(stats, rows, drive, position):
+    # Verify the offered preview against the actual points. Replaying the same
+    # coefficients alone cannot detect an omitted holdout or a stale result.
+    errors = np.array([(drive[k] if i == -1 else position[k, i]) - v for k, i, v in rows])
+    peak = float(np.max(abs(errors)) * 1000) if rows else None
+    rmse = float(np.sqrt(np.mean(errors**2)) * 1000) if rows else None
+    require(
+        type(stats["count"]) is int and stats["count"] == len(rows)
+        and _matches(stats["max_mm"], peak) and _matches(stats["rmse_mm"], rmse),
+        "譜面の点数または再生時の誤差が一致しません",
+    )
+    return peak
+
+
+def _verify_fit(path, folder, fit, frames):
+    plan = read_json(path, finite_floats=True)
+    score = read_json(folder / "score.json", finite_floats=True)
+    wall, tolerance = plan.get("wall"), plan.get("pin_tolerance_mm", 8.0)
+    require(
+        plan["schema_version"] == score["schema_version"] == "daedalus-sway-score/1.0"
+        and fit["mode"] == "fit" and fit["frames"] == score["frames"] == plan["frames"] == frames
+        and score["pins"] == sorted(plan["pins"]) and score["pin_tolerance_mm"] == tolerance
+        and score["wall"] == wall and fit["wall_tested"] is (wall is not None)
+        and fit["terms"] == len(score["coefficients"]),
+        "譜面の長さまたは条件が変換記録と一致しません",
+    )
+    with np.load(folder / "preview.npz", allow_pickle=False) as archive:
+        drive, position, terminal = (archive[key] for key in ("drive_m", "position_m", "terminal"))
+    require(
+        drive.shape == (frames,) and position.shape == (frames, 8) and terminal.shape == (16,)
+        and all(a.dtype.kind == "f" and np.isfinite(a).all() for a in (drive, position, terminal)),
+        "再生した軌道の大きさまたは数値が不正です",
+    )
+    end = plan["observed_frames"]
+    interpolation = [p for p in plan["check"] if p[0] < end]
+    future = [p for p in plan["check"] if p[0] >= end]
+    check = fit["check"]
+    _measure(check, interpolation, drive, position)
+    _measure(fit["future_check"], future, drive, position)
+    peak = _measure(fit["pins"], plan["pins"], drive, position)
+    failures = ["pin_residual"] if peak is not None and peak > tolerance else []
+    depth = None
+    if wall is not None:
+        lower = wall["lower_m"]
+        if isinstance(lower, list):
+            lower = np.interp(np.arange(frames + 1), *np.asarray(lower).T)
+        path_m = np.vstack([position, terminal[:8]])[:, wall["links"]]
+        depth = max(0., float(np.max(np.asarray(lower) - path_m.T)) * 1000)
+        if depth > .5:
+            failures.append("wall_penetration")
+    baselines = [check["linear_rmse_mm"], check["pchip_rmse_mm"]]
+    require(
+        failures == fit["failures"] and _matches(fit["max_penetration_mm"], depth)
+        and (all(type(x) in (float, int) and x >= 0 for x in baselines) if interpolation else baselines == [None, None])
+        and check["beats_both"] is (bool(interpolation) and check["rmse_mm"] < min(baselines)),
+        "編集点、壁または補間の検算結果が一致しません",
+    )
 
 
 def compile_score(ledger, track, out, *, terpsichore, daedalus, jobs):
@@ -94,17 +156,13 @@ def compile_score(ledger, track, out, *, terpsichore, daedalus, jobs):
             "追跡点の変換記録が一致しません",
         )
         fit, report_digest = _solve(daedalus, plan, root / "fit", jobs)
-        require(
-            fit["mode"] == "fit" and fit["frames"] == interval["frames"]
-            and fit["check"]["beats_both"] is _wins(fit["check"]),
-            "観測点または補間の比較値が一致しません",
-        )
+        _verify_fit(plan, root / "fit", fit, interval["frames"])
         with TemporaryDirectory(dir=root) as temp:
             replay, _ = _solve(daedalus, root / "fit" / "score.json", Path(temp) / "copy", 1)
             require(
                 replay["mode"] == "replay" and replay["files"] == fit["files"]
                 and replay["technical_pass"] is fit["technical_pass"]
-                and all(replay[key] == fit[key] for key in ("frames", "pins", "max_penetration_mm", "failures")),
+                and all(replay[key] == fit[key] for key in ("frames", "pins", "wall_tested", "max_penetration_mm", "failures")),
                 "係数から再計算した譜面と軌道が一致しません",
             )
         sealed = {**fit["files"], "report.json": report_digest}

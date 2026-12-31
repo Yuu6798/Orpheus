@@ -3,6 +3,7 @@
 import json
 import sys
 
+import numpy as np
 import pytest
 
 pytest.importorskip("cv2")
@@ -30,6 +31,10 @@ def ledger(root):
 
 def fake_engines(folder, track, case):
     calls = []
+    wall = {"links": [4, 7], "lower_m": [[0, -.05], [100, -.04]]} if case in ("wall", "missed-wall") else None
+    residual = .010 if case in ("failed", "missed-pin") else 0.
+    common = dict(schema_version="daedalus-sway-score/1.0", frames=100, pins=[[90, 3, residual]],
+                  wall=wall, pin_tolerance_mm=8.)
 
     def tool(binary, command, *args, **flags):
         calls.append(command)
@@ -37,7 +42,9 @@ def fake_engines(folder, track, case):
             assert binary == "terpsichore" and args[:2] == (folder, track)
             dest = args[2]
             dest.mkdir()
-            atomic_json(dest / "plan.json", {"computed": True})
+            atomic_json(dest / "plan.json", dict(
+                **common, observed_frames=95, check=[] if case == "empty" else [[40, 1, .001], [97, -1, .002]],
+            ))
             return dict(
                 accepted=False, shot_id=1, frame_range=[0, 9], fps=[24, 1], frames=98 if case == "rate" else 100,
                 track_sha256=sha256(track), ledger_sha256=sha256(folder / "video_ledger.json"),
@@ -55,24 +62,39 @@ def fake_engines(folder, track, case):
             (path.parent / "preview.npz").write_bytes(b"changed")
         if replay and case == "changed-report":
             atomic_json(path.parent / "report.json", {"accepted": True})
-        atomic_json(dest / "score.json", {"coefficients": {}})
-        (dest / "preview.npz").write_bytes(b"different" if case=="replay" and replay else b"same")
-        passed = case != "failed"
+        atomic_json(dest / "score.json", dict(common, coefficients={}))
+        terminal = np.zeros(16)
+        if wall:
+            terminal[7] = -.042
+        if case == "replay" and replay:
+            terminal[0] = .01
+        np.savez(dest / "preview.npz", drive_m=np.zeros(100), position_m=np.zeros((100, 8)), terminal=terminal)
+        passed = case not in ("failed", "wall")
         files = {n: sha256(dest/n) for n in ("score.json", "preview.npz")}
-        check = dict(count=1, rmse_mm=1., linear_rmse_mm=2., pchip_rmse_mm=3., beats_both=True)
+        check = dict(count=1, rmse_mm=1., max_mm=1., linear_rmse_mm=2., pchip_rmse_mm=3., beats_both=True)
+        future = dict(count=1, rmse_mm=2., max_mm=2.)
         if case=="loss":
             check.update(pchip_rmse_mm=.9, beats_both=False)
-        if case=="empty":
-            check.update(count=0, beats_both=False)
+        if case == "bad-count":
+            check["count"] = True
+        if case == "bad-error":
+            future["rmse_mm"] = 1.
+        if case == "bad-baseline":
+            check["linear_rmse_mm"] = True
+            check["beats_both"] = False
         if case=="lying":
             check.update(pchip_rmse_mm=.9)
+        if case == "empty":
+            future = dict(count=0, rmse_mm=None, max_mm=None)
+            check = dict(future, linear_rmse_mm=None, pchip_rmse_mm=None, beats_both=False)
         if case=="extra":
             (dest / "untracked").write_bytes(b"unexpected")
         report = dict(
             schema_version="daedalus-sway-score-report/1.0", input_sha256=sha256(path), files=files,
             accepted=False, technical_pass=passed, frames=100, mode="replay" if replay else "fit",
-            terms=0, check=check, future_check={"count": 0}, pins={"count": 1},
-            failures=[] if passed else ["pin_residual"], wall_tested=False, max_penetration_mm=None, contacts_tested=False,
+            terms=0, check=check, future_check=future, pins=dict(count=1, max_mm=residual*1000, rmse_mm=residual*1000),
+            failures=[] if passed else ["wall_penetration" if wall else "pin_residual"],
+            wall_tested=bool(wall), max_penetration_mm=2. if wall else None, contacts_tested=False,
         )
         if case=="stale":
             report["input_sha256"]="e"*64
@@ -91,7 +113,7 @@ def invoke(ledger, track, out):
     return sway.compile_score(ledger, track, out, terpsichore="terpsichore", daedalus="daedalus", jobs=2)
 
 
-@pytest.mark.parametrize("case", ["match", "loss", "empty", "failed"])
+@pytest.mark.parametrize("case", ["match", "loss", "empty", "failed", "wall"])
 def test_preserve_source_and_replay_entire_clip_before_publishing(tmp_path, monkeypatch, case):
     folder, track = ledger(tmp_path)
     signature = sha256(folder / "video_ledger.json")
@@ -101,7 +123,7 @@ def test_preserve_source_and_replay_entire_clip_before_publishing(tmp_path, monk
     summary = invoke(folder, track, dest)
     assert sha256(folder / "video_ledger.json") == signature
     assert calls == ["sway", "score", "score"]
-    assert summary["technical_pass"] == (case != "failed")
+    assert summary["technical_pass"] == (case not in ("failed", "wall"))
     assert summary["accepted"] is False and summary["replay_verified"] and not summary["contacts_tested"]
     assert summary["recommendation"] == ("review_candidate" if case == "match" else "keep_source")
     record = read_json(dest / "score_ledger.json")
@@ -116,6 +138,7 @@ def test_preserve_source_and_replay_entire_clip_before_publishing(tmp_path, monk
 @pytest.mark.parametrize("case", [
     "wrong-source", "tampered-anchors", "rate", "plan", "track", "changed-preview", "changed-report",
     "replay", "extra", "stale", "stale-files", "accepted", "false-pass", "lying",
+    "missed-pin", "missed-wall", "bad-count", "bad-error", "bad-baseline",
 ])
 def test_mismatched_input_or_replay_leaves_no_partial_output(tmp_path, monkeypatch, case):
     folder, track = ledger(tmp_path)
