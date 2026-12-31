@@ -1,7 +1,11 @@
 """エコシステムのアーキテクチャ責務境界・Library First API・サブパッケージ後方互換の検証。"""
 import importlib
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from mv_pipeline import legacy
 from orpheus_catalog.architecture import ALL_ECOSYSTEM_PACKAGES, ECOSYSTEM_ROLES, check_package_boundaries
@@ -59,10 +63,26 @@ def test_engine_clis_remain_inspectable_standalone_and_expose_library_apis():
 
 
 def test_model3d_render_ops_split_preserves_all_registered_operations():
-    from model3d import ops
+    ops = pytest.importorskip("model3d.ops")
 
     registered = ops.load_all()
     assert {"render.stage", "render.prepare_push", "render.passes", "render.box_room", "render.part_colors"} <= set(registered)
     for mod_name in ("render_ops", "render_passes_ops", "render_diag_ops"):
         lines = (ROOT / f"tools/model3d/src/model3d/ops/{mod_name}.py").read_text(encoding="utf-8").splitlines()
         assert len(lines) < 600, f"{mod_name} is still monolithic ({len(lines)} lines)"
+
+
+@pytest.mark.parametrize("first", ["render_ops", "render_passes_ops", "render_diag_ops"])
+def test_render_modules_can_be_imported_first(first):
+    pytest.importorskip("model3d")
+    code = """
+import importlib
+import sys
+from model3d import ops
+importlib.import_module("model3d.ops." + sys.argv[1])
+from model3d.ops import render_ops, render_passes_ops, render_diag_ops
+assert render_ops.render_passes is render_passes_ops.render_passes
+assert render_ops.box_room is render_diag_ops.box_room
+assert ops.load_all()["render.passes"].function is render_passes_ops.render_passes
+"""
+    subprocess.run([sys.executable, "-c", code, first], check=True, cwd=ROOT, timeout=60)

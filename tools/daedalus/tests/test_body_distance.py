@@ -6,8 +6,8 @@ import os
 import numpy as np
 import pytest
 
-from daedalus import cli, workers
-from daedalus.contract import MANIFEST, hashes, read, write
+from daedalus import api, cli, workers
+from daedalus.contract import MANIFEST, digest, hashes, read, write
 from daedalus.physics.body_distance import Grid, smooth_min
 from daedalus.physics.contact import contact
 from daedalus.preflight import preflight
@@ -168,6 +168,52 @@ def test_contact_determinism_and_independent_surface_check(scene, tmp_path, monk
     assert min(pair["samples"] for pair in check["metrics"]["pairs"]) > 100
     assert preflight(root, tmp_path / "other", **options) == after
     assert not list(root.glob("*.png"))
+
+
+@pytest.mark.parametrize("project_keys", [False, True])
+def test_gate_pipeline_checks_the_corrected_motion(scene, tmp_path, project_keys):
+    take, plan = scene
+    output = tmp_path / "corrected"
+    gate = api.PreflightRequest(take, tmp_path / "report.json", surface_plan=plan)
+    key_request = None
+    if project_keys:
+        matrix = np.eye(4)
+        matrix[2, 3] = 2
+        camera = dict(matrix=matrix.tolist(), focal_px=200, principal_px=[100, 70], distance_m=2, dancer=[0, 0, 0])
+        frames = [dict(camera, T=i + 1) for i in range(6)]
+        write(
+            tmp_path / "camera.json",
+            dict(schema_version="model3d-cameras/0.1", fps=24, resolution=[200, 140], frames=frames),
+        )
+        project = tmp_path / "project.json"
+        write(project, dict(schema_version="daedalus-inbetween/0.3", camera="camera.json"))
+        key_request = api.InbetweenPlanRequest(take, project, tmp_path / "schedule")
+    result = api.run_motion_gate_pipeline(api.ContactRequest(take, plan, output), gate, inbetween_req=key_request)
+    checked = result["preflight"]
+    assert result["technical_pass"] is True and result["accepted"] is False
+    assert checked["checks"][0]["status"] == "pass"
+    assert checked["inputs"]["poses"]["sha256"] == digest(output / "poses.npz") != digest(take / "poses.npz")
+    assert checked["inputs"]["cloth"]["sha256"] == digest(output / "cloth.npz")
+    assert gate.poses is gate.cloth is gate.keys is None
+    if project_keys:
+        keys = tmp_path / "schedule/keys.json"
+        assert checked["inputs"]["keys"]["sha256"] == digest(keys)
+        assert read(keys)["sha256"]["poses"] == checked["inputs"]["poses"]["sha256"]
+        assert checked["inputs"]["camera"]["sha256"] == digest(tmp_path / "camera.json")
+    else:
+        assert result["inbetween"] is None
+
+
+def test_gate_pipeline_respects_explicit_poses_and_rejects_mixed_takes(scene, tmp_path):
+    take, plan = scene
+    request = api.ContactRequest(take, plan, tmp_path / "corrected")
+    with pytest.raises(ValueError, match="same take"):
+        api.run_motion_gate_pipeline(request, api.PreflightRequest(tmp_path / "other", tmp_path / "report"))
+    assert not request.target.exists()
+    original = api.PreflightRequest(take, tmp_path / "report", poses=take / "poses.npz", surface_plan=plan)
+    result = api.run_motion_gate_pipeline(request, original)
+    assert result["technical_pass"] is False
+    assert result["preflight"]["checks"][0]["metrics"]["max_mm"] == pytest.approx(9.0)
 
 
 def test_coupling_and_invalid_offsets_are_rejected(scene, tmp_path):

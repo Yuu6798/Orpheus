@@ -369,6 +369,7 @@
    "schemas": {},
    "writers": [],
    "readers": [
+    "tools/daedalus/src/daedalus/api.py",
     "tools/daedalus/src/daedalus/inbetween/__init__.py",
     "tools/daedalus/src/daedalus/inbetween/gaps.py"
    ]
@@ -4121,7 +4122,7 @@
    "readers": [
     "src/mv_pipeline/inspection/cues.py",
     "tools/model3d/src/model3d/ops/plan_ops.py",
-    "tools/model3d/src/model3d/ops/render_ops.py"
+    "tools/model3d/src/model3d/ops/render_common.py"
    ]
   },
   {

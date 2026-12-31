@@ -4,7 +4,7 @@ Separates deterministic in-process execution from CLI argument parsing and stdou
 and provides a single-process pipeline for contact -> key planning -> preflight inspection.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -137,64 +137,58 @@ def run_preflight(request: PreflightRequest) -> dict[str, Any]:
     )
 
 
+def _plan_for_gate(
+    request: InbetweenPlanRequest, gate: PreflightRequest
+) -> tuple[dict[str, Any], PreflightRequest]:
+    from .contract import read
+    from .inbetween import projection
+
+    plan = read(request.plan)
+    if plan["schema_version"] != projection.PLAN or request.drawings is not None:
+        return plan_inbetween(request), gate
+
+    # A projected plan seals its poses and camera. Preflight verifies both before
+    # interpreting the one-based camera times as zero-based audit frames.
+    result = projection.projected(request.take, request.plan, plan, request.target, default_poses=gate.poses)
+    if gate.keys is None:
+        camera = gate.camera or projection._file(Path(request.plan).resolve().parent, plan["camera"])
+        gate = replace(gate, camera=camera, keys=Path(request.target) / "keys.json")
+    return result, gate
+
+
 def run_motion_gate_pipeline(
     contact_req: ContactRequest,
     preflight_req: PreflightRequest,
     *,
     inbetween_req: InbetweenPlanRequest | None = None,
 ) -> dict[str, Any]:
-    """Run contact -> optional key planning -> preflight in one Python process without CLI restarts."""
+    """Check the corrected motion, using explicit preflight inputs when provided.
+
+    A projected inbetween plan supplies the camera and keys for the gate.
+    Drawing plans produce artwork only. They do not replace the gate's keys.
+    """
     from .workers import single_thread
 
-    with single_thread():
-        contact_res = dispatch(
-            "contact",
-            take=Path(contact_req.take),
-            plan=Path(contact_req.plan),
-            target=Path(contact_req.target),
-            backend=contact_req.backend,
-            poses=Path(contact_req.poses) if contact_req.poses is not None else None,
-            motion=Path(contact_req.motion) if contact_req.motion is not None else None,
-            motion_fps=contact_req.motion_fps,
-            reuse=Path(contact_req.reuse) if contact_req.reuse is not None else None,
-            cache=Path(contact_req.cache) if contact_req.cache is not None else None,
-            jobs=contact_req.jobs,
-        )
-        inbetween_res = None
-        if inbetween_req is not None:
-            inbetween_res = dispatch(
-                "inbetween",
-                take=Path(inbetween_req.take),
-                plan=Path(inbetween_req.plan),
-                target=Path(inbetween_req.target),
-                drawings=Path(inbetween_req.drawings) if inbetween_req.drawings is not None else None,
-            )
-        preflight_res = dispatch(
-            "preflight",
-            take=Path(preflight_req.take),
-            out=Path(preflight_req.out),
-            poses=Path(preflight_req.poses) if preflight_req.poses is not None else None,
-            surface_plan=Path(preflight_req.surface_plan) if preflight_req.surface_plan is not None else None,
-            surface_backend=preflight_req.surface_backend,
-            cloth=Path(preflight_req.cloth) if preflight_req.cloth is not None else None,
-            sample_mm=preflight_req.sample_mm,
-            max_deg_s=preflight_req.max_deg_s,
-            max_energy=preflight_req.max_energy,
-            camera=Path(preflight_req.camera) if preflight_req.camera is not None else None,
-            beats=Path(preflight_req.beats) if preflight_req.beats is not None else None,
-            keys=Path(preflight_req.keys) if preflight_req.keys is not None else None,
-            fps=preflight_req.fps,
-            bar_limit_mm=preflight_req.bar_limit_mm,
-            bar_fail_mm=preflight_req.bar_fail_mm,
-            ground_limit_mm=preflight_req.ground_limit_mm,
-            scrub_limit_mm=preflight_req.scrub_limit_mm,
-            strict_keys=preflight_req.strict_keys,
-        )
-        ok = bool(preflight_res.get("technical_pass", preflight_res.get("status") == "pass"))
-        return {
-            "technical_pass": ok,
-            "accepted": False,
-            "contact": contact_res,
-            "inbetween": inbetween_res,
-            "preflight": preflight_res,
-        }
+    take = Path(contact_req.take).resolve()
+    if Path(preflight_req.take).resolve() != take or (
+        inbetween_req is not None and Path(inbetween_req.take).resolve() != take
+    ):
+        raise ValueError("contact, inbetween and preflight must use the same take")
+    corrected = Path(contact_req.target)
+    gate = preflight_req
+    if gate.poses is None:
+        gate = replace(gate, poses=corrected / "poses.npz", cloth=gate.cloth or corrected / "cloth.npz")
+
+    contact_res = run_contact(contact_req)
+    inbetween_res = None
+    if inbetween_req is not None:
+        with single_thread():
+            inbetween_res, gate = _plan_for_gate(inbetween_req, gate)
+    preflight_res = run_preflight(gate)
+    return {
+        "technical_pass": preflight_res["technical_pass"],
+        "accepted": False,
+        "contact": contact_res,
+        "inbetween": inbetween_res,
+        "preflight": preflight_res,
+    }

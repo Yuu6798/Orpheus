@@ -7,7 +7,7 @@ from typing import Any
 from ..io import ToolError, atomic_json, sha256
 from . import StepResult, execution, number, register, render_parameters, require
 from .parameter_schema import parameters
-from .render_ops import _flag, _name, _names, _pair, _render_settings, _section
+from .render_common import _flag, _name, _names, _pair, _render_settings, _section
 from .render_passes_ops import ANTIALIASING
 
 BOX_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "box_room.py"

@@ -7,7 +7,7 @@ from typing import Any
 from ..io import ToolError, atomic_json, resolve_path, sha256
 from . import StepResult, execution, number, register, render_parameters, require
 from .parameter_schema import parameters
-from .render_ops import _flag, _name, _names, _pair, _render_settings, _section, _track
+from .render_common import _flag, _name, _names, _pair, _render_settings, _section, _track
 
 PASS_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "pass_render.py"
 PASS_PARAMETERS = {"blender", "addons", "blender_extensions", "resolution", "passes", "format", "quality", "antialiasing", "camera",
