@@ -206,6 +206,42 @@ def test_orpheus_exec_invokes_capability_and_parses_structured_output(capsys):
     assert err["details"]["candidates"]
 
 
+@pytest.mark.parametrize("wait_for_worker", [True, False])
+def test_exec_timeout_stops_the_worker_before_retry(tmp_path, wait_for_worker):
+    import time
+
+    from orpheus_catalog import agent_mode
+
+    worker = """
+import pathlib, sys, time
+root = pathlib.Path(sys.argv[1])
+(root / "ready").touch()
+for _ in range(120):
+    if (root / "release").exists():
+        break
+    time.sleep(0.05)
+(root / "late-write").touch()
+"""
+    launcher = """
+import subprocess, sys
+waiting = sys.argv[3] == "wait"
+redirect = {"stdout":subprocess.DEVNULL, "stderr":subprocess.DEVNULL} if waiting else {}
+child = subprocess.Popen([sys.executable, "-c", sys.argv[1], sys.argv[2]], **redirect)
+if waiting:
+    child.wait()
+"""
+    argv = ["python", "-c", launcher, worker, str(tmp_path), "wait" if wait_for_worker else "exit"]
+    item = {"id": "test.worker", "kind": "command", "entrypoint": {"argv": argv}}
+    with pytest.raises(agent_mode.CatalogError) as caught:
+        agent_mode.exec_capability({"capabilities": [item]}, "test.worker", timeout=2.0)
+    assert caught.value.code == "PROCESS_TIMEOUT"
+    assert caught.value.details["process_ended"] is True and caught.value.details["timeout_s"] == 2.0
+    assert (tmp_path / "ready").is_file()
+    (tmp_path / "release").touch()
+    time.sleep(0.4)
+    assert not (tmp_path / "late-write").exists()
+
+
 def test_mcp_stdio_lifecycle_and_tool_calls(tmp_path):
     glb = _make_minimal_glb(tmp_path / "avatar.glb")
     requests = [

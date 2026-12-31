@@ -286,24 +286,25 @@ def exec_capability(
         child_env["PYTHONPATH"] = str(repo_root) + (os.pathsep + inherited if inherited else "")
 
     try:
-        completed = subprocess.run(
-            resolved,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
-            env=child_env,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise CatalogError(
-            "PROCESS_TIMEOUT",
-            f"{target_id} が {timeout:g} 秒以内に完了しませんでした",
-            id=target_id,
-            timeout_s=timeout,
-        ) from exc
+        if timeout is None:
+            completed = subprocess.run(
+                resolved, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", check=False, env=child_env,
+            )
+        else:
+            # Load the runtime only on execution. Its capture helper owns a
+            # Windows job or POSIX process group, including inherited workers.
+            from mv_pipeline import process
+
+            completed, expired = process.capture(resolved, None, child_env, timeout, stdin=subprocess.DEVNULL)
+            if expired:
+                raise CatalogError(
+                    "PROCESS_TIMEOUT",
+                    f"{target_id} が {timeout:g} 秒以内に完了しませんでした",
+                    id=target_id,
+                    timeout_s=timeout,
+                    process_ended=completed.returncode is not None,
+                )
     except OSError as exc:
         raise CatalogError(
             "PROCESS_FAILED",

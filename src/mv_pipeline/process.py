@@ -208,14 +208,14 @@ class _LoggedOutput:
         return tuple(reader.data for reader in self._readers)
 
 
-def capture(argv, cwd, env, timeout, *, binary=False, log=None):
+def capture(argv, cwd, env, timeout, *, binary=False, log=None, stdin=None):
     """出力を集めて返す。log（live_log.LiveLog）を渡すと、集めながらファイルへも書く。閉じるのは呼ぶ側。"""
     def captured(status, stdout, stderr):
         if binary:
             return Captured(argv, status, stdout or b"", stderr or b"")
         return Captured(argv, status, _text(stdout), _text(stderr))
 
-    process, job = _launch(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    process, job = _launch(argv, cwd=cwd, env=env, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     unread = False
     try:
         output = process if log is None else _LoggedOutput(process, log)
