@@ -576,15 +576,19 @@
    "role": "input",
    "summary": "揺れの観測点と編集点、または再生する成分と振幅",
    "versions": [
-    "0.1"
+    "0.1",
+    "1.0"
    ],
-   "current": "0.1",
+   "current": "1.0",
    "key": "schema_version",
    "schemas": {
-    "0.1": "src/orpheus_catalog/schemas/daedalus-sway-score.schema.json"
+    "0.1": "src/orpheus_catalog/schemas/daedalus-sway-score.schema.json",
+    "1.0": "src/orpheus_catalog/schemas/daedalus-sway-score-v1.schema.json"
    },
    "writers": [
-    "tools/daedalus/src/daedalus/performance/score.py"
+    "tools/daedalus/src/daedalus/performance/score.py",
+    "tools/daedalus/src/daedalus/performance/score_v1.py",
+    "tools/terpsichore/src/terpsichore/sway.py"
    ],
    "readers": [
     "tools/daedalus/src/daedalus/performance/score.py"
@@ -593,17 +597,22 @@
   {
    "name": "daedalus-sway-score-report",
    "role": "report",
-   "summary": "揺れの区間境界のずれ、編集点の残差と保留点の補間誤差",
+   "summary": "揺れの区間境界のずれ、壁と編集点の残差、保留点の補間・外挿誤差",
    "versions": [
-    "0.1"
+    "0.1",
+    "1.0"
    ],
-   "current": "0.1",
+   "current": "1.0",
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "tools/daedalus/src/daedalus/performance/score.py"
+    "tools/daedalus/src/daedalus/performance/score.py",
+    "tools/daedalus/src/daedalus/performance/score_v1.py"
    ],
-   "readers": []
+   "readers": [
+    "src/mv_pipeline/decompile/sway.py"
+   ],
+   "reads_older": false
   },
   {
    "name": "dance-analysis",
@@ -1895,15 +1904,18 @@
    "role": "report",
    "summary": "髪と布の先読みで見つけた貫通位置、補正前後の深さと残った箇所",
    "versions": [
-    "0.1"
+    "0.1",
+    "1.0"
    ],
-   "current": "0.1",
+   "current": "1.0",
    "key": "schema_version",
    "schemas": {},
    "writers": [
+    "tools/daedalus/src/daedalus/physics/anticipation.py",
     "tools/daedalus/src/daedalus/physics/lookahead.py"
    ],
-   "readers": []
+   "readers": [],
+   "reads_older": false
   },
   {
    "name": "lyric-timing",
@@ -5026,6 +5038,21 @@
    ]
   },
   {
+   "name": "orpheus-sway-ledger",
+   "role": "report",
+   "summary": "映像と1カットの追跡点、推定譜面、再生照合と保留誤差を結ぶ台帳",
+   "versions": [
+    "1.0"
+   ],
+   "current": "1.0",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/decompile/sway.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "orpheus-template",
    "role": "response",
    "summary": "実ファイル語彙つきの最小レシピ・コマンド雛形",
@@ -5070,8 +5097,10 @@
    ],
    "readers": [
     "src/mv_pipeline/decompile/recast.py",
+    "src/mv_pipeline/decompile/sway.py",
     "tools/daedalus/src/daedalus/recast/direct.py",
-    "tools/terpsichore/src/terpsichore/recast.py"
+    "tools/terpsichore/src/terpsichore/recast.py",
+    "tools/terpsichore/src/terpsichore/sway.py"
    ]
   },
   {
@@ -5905,6 +5934,24 @@
    ],
    "readers": [
     "tools/terpsichore/src/terpsichore/garment.py"
+   ]
+  },
+  {
+   "name": "terpsichore-sway-track",
+   "role": "input",
+   "summary": "同じ動画の1カットの追跡・編集・比較用の点と投影の換算条件",
+   "versions": [
+    "1.0"
+   ],
+   "current": "1.0",
+   "key": "schema_version",
+   "schemas": {
+    "1.0": "src/orpheus_catalog/schemas/terpsichore-sway-track.schema.json"
+   },
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/decompile/sway.py",
+    "tools/terpsichore/src/terpsichore/sway.py"
    ]
   },
   {

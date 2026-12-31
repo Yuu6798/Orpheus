@@ -19,7 +19,7 @@ from .cli_commands.audio import _audio_parser, audio_command
 from .cli_commands.cue_editor import _cue_editor_parser, cue_editor_command
 from .cli_commands.cue_movie import _cue_movie_parser, cue_movie_command
 from .cli_commands.dance import _dance_parser, dance_command
-from .cli_commands.decompile import _decompile_parser, decompile_command, recast_command
+from .cli_commands.decompile import _decompile_parser, decompile_command, decompile_score_command, recast_command
 from .cli_commands.deliver import _deliver_parser, deliver_command
 from .cli_commands.export import _export_parser, export_command
 from .cli_commands.formats import _formats_parser, formats_command
@@ -199,6 +199,7 @@ def _run(function, args):
 
 GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command, "handoff": handoff_command,
                   "decompile": decompile_command,
+                  "decompile-score": decompile_score_command,
                   "decompile-recast": recast_command,
                   "lyric-motion": lyric_motion_command,
                   "lyrics": lyrics_command,

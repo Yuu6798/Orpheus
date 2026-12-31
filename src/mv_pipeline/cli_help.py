@@ -16,6 +16,7 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   archive             作業データの整理・Google Drive 退避・復元
   story               世界観と素材を管理し、曲から絵コンテを作る
   decompile           自作・許諾動画のカット、キメと背景を演出台帳にする
+  decompile-score     演出台帳と追跡点から揺れの譜面を推定し再生する
   decompile-recast    演出台帳を別体格・別衣装で再演する
 
 画面で作業する
@@ -87,6 +88,7 @@ Make a preview
   archive             clean up, archive and restore working files
   story               manage a world and its assets, and plan a storyboard
   decompile           extract cues from original or licensed footage
+  decompile-score     fit and replay a sway score from a ledger and tracking points
   decompile-recast    restage a ledger with a different actor and costume
 
 Work on one page

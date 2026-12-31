@@ -29,6 +29,7 @@
 /examples/*
 !/examples/spec.json
 !/examples/score.json
+!/examples/score_v1.json
 !/examples/build.py
 !/examples/block_spec.json
 !/examples/block_build.py

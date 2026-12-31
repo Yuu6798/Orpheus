@@ -240,6 +240,7 @@ class Sway:
                 a share of the speed by itself. With your own motion on the spot, give about a third of it here
         wind_field   optional wind-field/0.1 in world coordinates. Added to wind and air on each tick.
         lookahead   optional dict(limit_mm=0.5, lead_s=1.0, warmup_s=3.0) for one-pass, non-looping clips
+                    or dict(solver="shooting", jobs=2) for a continuous clip or several laps
         """
         self.wind_field = WindField.parse(wind_field) if wind_field is not None else None
         self.lookahead = None
@@ -537,6 +538,7 @@ class Solver:
         self.lim = sway.limits or Limits().scaled(sway.scale(skeleton))
         self.wind_field = sway.wind_field
         self.wind_phase = None
+        self.action = None
         self.ticks = max(1, round(sway.rate * fps[1] / fps[0]))
         self.dt = dt = fps[1] / fps[0] / self.ticks
         n, index = len(B), {name: i for i, name in enumerate(skeleton.names)}
@@ -822,6 +824,9 @@ class Solver:
             if blow:  # the speed dies down to that of the air, and not to rest
                 x[:, 0] += side / thick * (1 - self.carry) * (1 - damp)
                 x[:, 1] += wind / thick * (1 - self.carry) * (1 - damp)
+        if self.action is not None:
+            bones, acceleration = self.action
+            x[bones] += self.dt**2 * acceleration
         self.root = root
         for k, b in enumerate(self.levels):
             h = root[b] if k == 0 else x[self.above[b]]
@@ -1032,6 +1037,10 @@ class Solver:
     def look(self, turn, place):
         """Numbers to read before you look at pictures: how deep inside a bar, how low, how much further apart than
         neighbours may be, how far folded and how fast."""
+        return self.measure(turn, place)
+
+    def measure(self, turn, place, contacts=None):
+        """Optionally emit the signed-distance derivatives of active bar samples."""
         _, root = self.aims(turn, place)
         h = np.where((self.above < 0)[:, None], root, self.x[self.above])
         deep = 0.0
@@ -1042,7 +1051,17 @@ class Solver:
             q = h[m] + c["at"] * (self.x[m] - h[m]) - a
             t = np.clip((q @ d) / max(d @ d, 1e-12), 0, 1)
             r = c["ra"] + (c["rb"] - c["ra"]) * t + c["off"]
-            deep = max(deep, float((r - np.linalg.norm(q - t[:, None] * d, axis=1)).max()))
+            separation = q - t[:, None] * d
+            distance = np.linalg.norm(separation, axis=1)
+            deficit = r - distance
+            deep = max(deep, float(deficit.max()))
+            if contacts is not None:
+                for j in np.flatnonzero((deficit > 0) & (distance > 1e-12)):
+                    bone = int(m[j])
+                    normal = separation[j] / distance[j]
+                    if 0 < t[j] < 1:
+                        normal -= (c["rb"] - c["ra"]) * d / max(d @ d, 1e-12)
+                    contacts.append((bone, c["at"], float(deficit[j]), normal))
         apart = [float((np.linalg.norm(self.x[b] - self.x[a], axis=1) - far).max()) for a, b, far in self.links]
         v = (self.x - h) / self.long[:, None]
         low = self.above >= 0

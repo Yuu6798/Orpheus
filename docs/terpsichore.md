@@ -273,6 +273,50 @@ uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/b
 
 `verify` は記録された出力の整合性、`replay` は入力と再計算結果の同一性を調べる。検査に通っても `accepted` は `false` のまま。別環境で数値が変わる場合は記録した実行環境と配列ごとの相違を調べ、元の基準を上書きしない。
 
+## 揺れの譜面用に観測点を変換する
+
+`terpsichore sway LEDGER TRACK DIR` は [動画の演出台帳](decompile.md)と
+[追跡点の JSON](../src/orpheus_catalog/schemas/terpsichore-sway-track.schema.json) を読み、
+指定した 1 カットを `DIR/plan.json` に変換します。追跡点や編集点は自分で用意します。
+台帳の出所、原画 NPZ の照合値、カットの連続性と点の範囲を確かめます。変換だけなら次を使います。
+
+```sh
+uv run --no-sync --project tools/terpsichore terpsichore sway projects/ledger track.json projects/converted
+```
+
+例は最初のカットが 0〜29 コマを含む場合です。`source_sha256` を `video_ledger.json` の
+`source_provenance.source_sha256` に置き換えてください。
+
+```json
+{
+  "schema_version": "terpsichore-sway-track/1.0",
+  "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "shot_id": 1,
+  "limit_m": 0.1,
+  "observed_until": 20,
+  "observations": [[0, -1, 0.04], [10, -1, -0.02], [20, -1, -0.02]],
+  "pins": [[25, -1, 0.02]],
+  "check": [[5, -1, 0.02], [29, -1, 0.0391]],
+  "frequencies_hz": [1.00]
+}
+```
+
+- `shot_id` は 1 始まり。点は `[動画全体でのコマ番号, 節番号, 変位 m]`。コマは 0 始まりで、
+  節は根元の駆動が −1、根元側から毛先が 0〜7 です。カット先頭を時刻 0 とし、元の fps を分数にして
+  最も近い 240 Hz の時刻に換算します。1 カットの長さは換算後 2〜14,400 刻みです。
+- 画素で記録する場合は全点を `[コマ, 節, x, y, 基準点 x, 基準点 y]` にし、
+  `"projection": {"axis_xy": [1, 0], "metres_per_pixel": 0.001}` のように単位方向と縮尺を指定します。
+  同一コマ内の基準点からの差を換算します。奥行きやカメラ移動を推定する機能はありません。
+- `observed_until` は観測に使う最後のコマを含みます。以降の点は編集点 `pins` か比較用の `check`
+  に分けます。推定に 2 時刻以上必要です。比較するコマは全節を推定から外し、観測区間内なら
+  同じ節の前後の点も用意します。
+- 関節を確認した台帳なら `"joint": {"name": "Head", "axis_xyz": [1, 0, 0]}` で、選んだカットの
+  キメの関節位置と静止位置の差を根元の編集点に加えられます。未観測の関節や同じ時刻・節の重複は拒否します。
+- `wall` の移動を指定する場合、折れ点の時刻だけは [譜面の入力形式](daedalus.md#接触を考慮して譜面を推定する)
+  と同じカット内の 240 Hz 単位で、終端まで指定します。
+
+変換から再生照合まで行う場合は [mv decompile-score](decompile.md#追跡点から揺れの譜面を作る) を使います。
+
 ## 演出台帳を新しい体格に合わせる
 
 ```sh

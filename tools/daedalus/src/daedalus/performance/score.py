@@ -33,9 +33,7 @@ def _rows(data, name):
     return sorted(rows)
 
 
-def _parse(data):
-    if not isinstance(data, dict) or data.get("schema_version") != VERSION:
-        raise ValueError(f"expected {VERSION}")
+def _settings(data):
     if data.get("units") != "m" or type(data.get("rate")) is not int or data["rate"] != RATE:
         raise ValueError("score requires metres and 240 Hz")
     limit = data.get("limit_m")
@@ -49,6 +47,13 @@ def _parse(data):
         or len(set(freqs)) != len(freqs)
     ):
         raise ValueError("expected distinct positive frequencies below 120 Hz to 0.01 Hz")
+    return sorted(freqs), limit
+
+
+def _parse(data):
+    if not isinstance(data, dict) or data.get("schema_version") != VERSION:
+        raise ValueError(f"expected {VERSION}")
+    freqs, limit = _settings(data)
     fields = {"schema_version", "rate", "units", "limit_m", "frequencies_hz", "pins"}
     fitting = "observations" in data
     fields.update(("observations", "check") if fitting else ("frames", "coefficients"))
@@ -72,7 +77,7 @@ def _parse(data):
         frames = data.get("frames")
         if type(frames) is not int or not 2 <= frames <= MAX_TICKS or any(k >= frames for k, _, _ in pins):
             raise ValueError("invalid score length or pin outside score")
-    return frames, sorted(freqs), limit, sorted(train), pins, check
+    return frames, freqs, limit, sorted(train), pins, check
 
 
 def _columns(rows):
@@ -105,10 +110,16 @@ def _baselines(train, check):
     return linear, pchip
 
 
-def score(plan, target):
+def score(plan, target, *, jobs=1):
     path = Path(plan)
     checksum = digest(path)
     data = read(path)
+    if isinstance(data, dict) and data.get("schema_version") == "daedalus-sway-score/1.0":
+        from .score_v1 import run
+
+        return run(path, data, checksum, target, jobs)
+    if type(jobs) is not int or jobs != 1:
+        raise ValueError("parallel score requires daedalus-sway-score/1.0")
     frames, freqs, limit, train, pins, check = _parse(data)
     linear, pchip = _baselines(train, check)
     names, basis = dictionary(frames, freqs)
