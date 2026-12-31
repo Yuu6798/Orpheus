@@ -55,6 +55,19 @@ def test_seal_relocate_and_freeze(spec, tmp_path):
         contract.verify(moved)
 
 
+def test_agent_cli_handles_parse_and_runtime_errors(spec, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ORPHEUS_AGENT", "1")
+    assert cli.main(["render"]) == 2
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "ARGUMENT_ERROR"
+    assert cli.main(["render", "spec.json", "out", "--backnd", "numpy"]) == 2
+    assert "--backend" in json.loads(capsys.readouterr().err)["error"]["details"]["candidates"]
+    assert cli.main(["verify", str(tmp_path / "missing")]) == 2
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "TOOL_ERROR"
+    monkeypatch.setattr(cli, "produce", produce)
+    assert cli.main(["stage", str(spec), str(tmp_path / "output")]) == 0
+    assert json.loads(capsys.readouterr().out)["result"]["accepted"] is False
+
+
 def test_cli_exit_codes_and_mismatch(spec, tmp_path, monkeypatch, capsys):
     def changed(command, design, folder):
         (folder / "test.bin").write_bytes(b"other")

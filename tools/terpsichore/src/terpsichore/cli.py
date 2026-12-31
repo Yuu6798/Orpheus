@@ -1,7 +1,10 @@
 """CLI for both human use and model3d external.run."""
 
 import argparse
+import difflib
 import json
+import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -24,8 +27,8 @@ from .pipeline import freeze, replay, run, verify
 from .sam3d import ingest as ingest_sam3d
 
 
-def parser():
-    p = argparse.ArgumentParser(prog="terpsichore", description="ローカルの振付生成、動作復元、移植と再現照合")
+def parser(parser_class=argparse.ArgumentParser):
+    p = parser_class(prog="terpsichore", description="ローカルの振付生成、動作復元、移植と再現照合")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
     recast = sub.add_parser("recast", help="演出台帳のキメを別の体格と衣装に合わせて動かす")
@@ -303,8 +306,59 @@ def execute(a):
     }
 
 
+class _AgentParser(argparse.ArgumentParser):
+    """Subparsers inherit the class, including argument conversion and required-field errors."""
+
+    def error(self, message):
+        raise _AgentArgError(message)
+
+    def _print_message(self, message, file=None):
+        # argparse's explicit --help and --version requests bypass the command handler.
+        if message:
+            print(json.dumps({"ok": True, "command": self.prog, "result": {"text": message.strip()}}))
+
+
+class _AgentArgError(Exception):
+    pass
+
+
+def _agent_arg_details(root, argv, message):
+    active = root
+    for token in argv:
+        for action in active._actions:
+            if isinstance(action, argparse._SubParsersAction) and token in action.choices:
+                active = action.choices[token]
+                break
+    options = [opt for a in active._actions for opt in a.option_strings if opt not in ("--help", "-h")]
+    bad = []
+    if match := re.search(r"unrecognized arguments:\s*(.+)$", message):
+        bad = [t.split("=", 1)[0] for t in match.group(1).split() if t.startswith("-")]
+    candidates = list(dict.fromkeys(c for t in bad for c in difflib.get_close_matches(t, options, n=3, cutoff=0.45)))
+    details: dict[str, object] = {"invalid_tokens": bad} if bad else {}
+    if candidates:
+        details["candidates"] = candidates
+        details["fix_hint"] = f"有効な候補: {', '.join(candidates)}"
+    return details
+
+
 def main(argv=None):
-    args = parser().parse_args(argv)
+    agent = os.environ.get("ORPHEUS_AGENT", "").strip().lower() in {"1", "true", "yes", "on"}
+    raw = list(sys.argv[1:] if argv is None else argv)
+    cli = parser(_AgentParser) if agent else parser()
+    try:
+        args = cli.parse_args(raw)
+    except _AgentArgError as err:
+        payload = {
+            "ok": False,
+            "error": {
+                "code": "ARGUMENT_ERROR",
+                "message": str(err),
+                "details": _agent_arg_details(cli, raw, str(err)),
+                "retryable": True,
+            },
+        }
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+        return 2
     try:
         result = execute(args)
     except (
@@ -324,7 +378,15 @@ def main(argv=None):
             error.update(accepted=False, garment_status="not_checked")
             if isinstance(exc, GarmentContact):
                 error.update(exc.summary)
+        if agent:
+            details = {k: v for k, v in error.items() if k not in ("ok", "error")}
+            details["command"] = f"terpsichore {args.cmd}"
+            error = {"ok": False, "error": {"code": "TOOL_ERROR", "message": str(exc), "details": details, "retryable": False}}
         print(json.dumps(error, ensure_ascii=False), file=sys.stderr)
         return 1
-    print(json.dumps({"ok": True, "command": args.cmd, **result}, ensure_ascii=False))
+    if agent:
+        command = " ".join(filter(None, ("terpsichore", args.cmd, getattr(args, "step", None))))
+        print(json.dumps({"ok": True, "command": command, "result": result}, ensure_ascii=False))
+    else:
+        print(json.dumps({"ok": True, "command": args.cmd, **result}, ensure_ascii=False))
     return 0

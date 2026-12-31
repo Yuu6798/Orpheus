@@ -1,6 +1,7 @@
 """Run an existing model3d recipe. CLI and artifacts are the only shared interface."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,9 +18,13 @@ from ..rig.skinning import LEVELS, blend
 
 
 def execute(command, work, timeout=900):
+    # The parent CLI owns the agent envelope. The private handoff reads the
+    # ordinary model3d run record (status, steps, artifacts).
+    env = os.environ.copy()
+    env.pop("ORPHEUS_AGENT", None)
     try:
         process = subprocess.run(
-            command, cwd=work, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout
+            command, cwd=work, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout
         )
     except subprocess.TimeoutExpired as exc:
         raise ValueError(f"{command[0]} exceeded {timeout} seconds") from exc

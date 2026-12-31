@@ -12,6 +12,7 @@ import sys
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 
+from orpheus_catalog.agent_mode import is_agent_mode, suggest_cli_tokens
 from orpheus_catalog.console import write_stdout
 
 from . import recovery
@@ -21,9 +22,10 @@ SCHEMA = "mv-cli-response/0.1"
 
 
 class ArgumentError(Exception):
-    def __init__(self, command, message, usage, required_inputs=()):
+    def __init__(self, command, message, usage, required_inputs=(), *, hints=None):
         self.command, self.message, self.usage = command, message, usage
         self.required_inputs = list(required_inputs)
+        self.hints = hints or {}
 
 
 class HelpRequested(Exception):
@@ -37,6 +39,7 @@ class ArgumentParser(argparse.ArgumentParser):
     def _parse_known_args(self, arg_strings, namespace, *args, **kwargs):
         self._recovery_seen = set()
         self._recovery_invalid = None
+        self._raw_argv = tuple(arg_strings)
         return super()._parse_known_args(arg_strings, namespace, *args, **kwargs)
 
     def _get_values(self, action, arg_strings):
@@ -70,10 +73,12 @@ class ArgumentParser(argparse.ArgumentParser):
             items.append(recovery.requirement(f"argument:{item.dest}", "argument",
                 "invalid" if invalid is not None else "missing", message,
                 field=field, evidence=evidence))
+        hint_details = suggest_cli_tokens(self, getattr(self, "_raw_argv", ()), message)
         if not items:
+            evidence = {"usage": self.format_usage(), **hint_details}
             items.append(recovery.requirement("arguments", "argument", "invalid", message,
-                evidence={"usage": self.format_usage()}))
-        raise ArgumentError(self.prog, message, self.format_usage(), items)
+                evidence=evidence))
+        raise ArgumentError(self.prog, message, self.format_usage(), items, hints=hint_details)
 
     def print_help(self, file=None):
         raise HelpRequested(self.prog, self.format_help())
@@ -83,7 +88,7 @@ def requested(argv):
     # A filename following -- is not an output-mode switch. Do not remove or move
     # arguments: a misplaced global switch must remain an argparse error.
     options = argv[:argv.index("--")] if "--" in argv else argv
-    return "--response-json" in options
+    return "--response-json" in options or is_agent_mode()
 
 
 def command_name(parser, args):
@@ -178,7 +183,7 @@ def _error_summary(error):
     details = {"type": type(error).__name__}
     message = str(error)
     if isinstance(error, ArgumentError):
-        return error.message, {"usage": error.usage}
+        return error.message, {"usage": error.usage, **error.hints}
     if isinstance(error, RecoveryError):
         details.update(error.recovery_details)
         return message, details

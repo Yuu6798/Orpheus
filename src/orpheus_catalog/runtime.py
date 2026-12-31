@@ -299,6 +299,63 @@ class RuntimeProbe:
         return self._executable("ffprobe", configured, "ORPHEUS_FFPROBE", version_args=("-version",),
                                 pattern=r"ffprobe version", relative_to=Path.cwd())
 
+    def _separate_project(self, project_rel: str, entry_cli: str | None = None) -> dict[str, Any]:
+        project_dir = self.root / project_rel
+        if not (project_dir / "pyproject.toml").is_file():
+            return check_result(
+                "separate-python",
+                "fail",
+                f"{project_rel}/pyproject.toml がありません",
+                project=project_rel,
+            )
+        venv_dir = project_dir / ".venv"
+        if sys.platform == "win32":
+            venv_python = venv_dir / "Scripts" / "python.exe"
+            cli_bin = venv_dir / "Scripts" / f"{entry_cli}.exe" if entry_cli else None
+        else:
+            venv_python = venv_dir / "bin" / "python"
+            cli_bin = venv_dir / "bin" / entry_cli if entry_cli else None
+        if not venv_python.is_file():
+            return check_result(
+                "separate-python",
+                "fail",
+                f"{project_rel} の仮想環境が未作成です（uv sync --locked --project {project_rel} で準備できます）",
+                project=project_rel,
+            )
+        if cli_bin is not None and not cli_bin.is_file():
+            return check_result(
+                "separate-python",
+                "fail",
+                f"{project_rel} のコマンド入口 {entry_cli} が見つかりません（uv sync --locked --project {project_rel}）",
+                project=project_rel,
+                path=str(venv_python),
+            )
+        details: dict[str, Any] = {"project": project_rel, "path": str(venv_python.absolute())}
+        if not self.active:
+            return check_result(
+                "separate-python",
+                "pass",
+                f"{project_rel} の仮想環境と入口を確認しました（起動は doctor で確認できます）",
+                **details,
+            )
+        target_bin = str(cli_bin if cli_bin is not None else venv_python)
+        passed, output = self._run([target_bin, "--version"], extra_env={"ORPHEUS_AGENT": ""})
+        if not passed:
+            return check_result(
+                "separate-python",
+                "fail",
+                f"{project_rel} の起動に失敗しました: {output}",
+                **details,
+            )
+        version = (output.splitlines()[0] if output else "")[:240]
+        return check_result(
+            "separate-python",
+            "pass",
+            f"{project_rel} の仮想環境の起動を確認しました",
+            version=version,
+            **details,
+        )
+
     def tool(self, requirement: dict[str, Any]) -> dict[str, Any]:
         name = requirement["name"]
         def inspect():
@@ -321,6 +378,8 @@ class RuntimeProbe:
                     return check_result(name, "unknown", "recipe の Blender 指定が未入力です。doctor --tool blender=PATH で検査できます")
                 return self._executable(name, self.tools["blender"], "--tool blender", pattern=r"Blender \d+\.",
                                         exact_path=True, absolute_required=True)
+            if name == "separate-python" and requirement.get("project"):
+                return self._separate_project(str(requirement["project"]), requirement.get("entry_cli"))
             return check_result(name, "unknown", "設定値または検査方法が未確定です")
         key = ("tool", tuple(sorted(requirement.items())))
         return self._cached(key, inspect)
@@ -350,7 +409,19 @@ def capability_checks(item, probe):
     checks.extend(probe.extra(extra) for extra in requires["extras"])
     for requirement in requires["tool_requirements"]:
         if requirement.get("required", True):
-            check = probe.tool(requirement)
+            req = requirement
+            if req.get("name") == "separate-python":
+                raw_argv = (item.get("entrypoint") or {}).get("argv") or []
+                argv: list[str] = [str(tok) for tok in raw_argv]
+                if "--project" in argv:
+                    idx = argv.index("--project")
+                    if idx + 1 < len(argv):
+                        req = {
+                            **req,
+                            "project": argv[idx + 1],
+                            **({"entry_cli": argv[idx + 2]} if idx + 2 < len(argv) else {}),
+                        }
+            check = probe.tool(req)
             if (item["id"] == "mv.song" and requirement.get("name") == "ffmpeg" and probe.active
                     and check.get("status") == "pass" and check.get("path")):
                 from mv_pipeline.song.runtime import check_ffmpeg

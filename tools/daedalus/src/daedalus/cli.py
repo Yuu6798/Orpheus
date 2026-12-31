@@ -1,6 +1,10 @@
 """CLI with a single machine-readable result and nonzero status on failure."""
 
 import argparse
+import difflib
+import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -21,8 +25,8 @@ HOME = dict(
 )
 
 
-def parser():
-    cli = argparse.ArgumentParser(prog="daedalus", description="設定画の画素から決定論的にキャラクターを構築する")
+def parser(parser_class=argparse.ArgumentParser):
+    cli = parser_class(prog="daedalus", description="設定画の画素から決定論的にキャラクターを構築する")
     if __package__:  # The Orpheus catalog also inspects this file in isolation.
         from . import __version__
 
@@ -47,6 +51,11 @@ def parser():
     seen.add_argument("--views", nargs="+", metavar="VIEW", help="front oblique など。省略時は設計書の全部")
     seen.add_argument("--poses", nargs="+", metavar="POSE", help="rest（標準）、tour、squat など、main:40 など")
     seen.add_argument("--height", type=int, default=720, help="姿勢の絵の高さ（画素）")
+    seen.add_argument(
+        "--agent-sheet",
+        action="store_true",
+        help="VLM 向けに頭頂上面図・斜め俯瞰・身長比目盛り・XOR 差分を統合した agent_sheet.png を併せて書き出す",
+    )
     contact = command("contact", "take plan target", "ボーンに追従する距離場で揺れ鎖と衣装の接触を補正する")
     contact.add_argument(
         "--backend", choices=("numpy", "numba"), default="numpy", help="面補正の計算方法（numba は fast が必要）"
@@ -115,12 +124,65 @@ def parser():
     return cli
 
 
+class _AgentParser(argparse.ArgumentParser):
+    """Subparsers inherit the class, including argument conversion and required-field errors."""
+
+    def error(self, message):
+        raise _AgentArgError(message)
+
+    def _print_message(self, message, file=None):
+        # argparse's explicit --help and --version requests bypass the command handler.
+        if message:
+            print(json.dumps({"ok": True, "command": self.prog, "result": {"text": message.strip()}}))
+
+
+class _AgentArgError(Exception):
+    pass
+
+
+def _agent_arg_details(root, argv, message):
+    active = root
+    for token in argv:
+        for action in active._actions:
+            if isinstance(action, argparse._SubParsersAction) and token in action.choices:
+                active = action.choices[token]
+                break
+    options = [opt for a in active._actions for opt in a.option_strings if opt not in ("--help", "-h")]
+    bad = []
+    if match := re.search(r"unrecognized arguments:\s*(.+)$", message):
+        bad = [t.split("=", 1)[0] for t in match.group(1).split() if t.startswith("-")]
+    candidates = list(
+        dict.fromkeys(c for t in bad for c in difflib.get_close_matches(t, options, n=3, cutoff=0.45))
+    )
+    details: dict[str, object] = {"invalid_tokens": bad} if bad else {}
+    if candidates:
+        details["candidates"] = candidates
+        details["fix_hint"] = f"有効な候補: {', '.join(candidates)}"
+    return details
+
+
 def main(argv=None):
-    opts = vars(parser().parse_args(argv))
-    return _invoke(opts)
+    agent = os.environ.get("ORPHEUS_AGENT", "").strip().lower() in {"1", "true", "yes", "on"}
+    raw = list(sys.argv[1:] if argv is None else argv)
+    cli = parser(_AgentParser) if agent else parser()
+    try:
+        opts = vars(cli.parse_args(raw))
+    except _AgentArgError as err:
+        payload = {
+            "ok": False,
+            "error": {
+                "code": "ARGUMENT_ERROR",
+                "message": str(err),
+                "details": _agent_arg_details(cli, raw, str(err)),
+                "retryable": True,
+            },
+        }
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+        return 2
+    return _invoke(opts, agent=agent)
 
 
-def _invoke(opts):
+def _invoke(opts, *, agent=False):
     from .api import execute
     from .contract import canonical
 
@@ -128,8 +190,19 @@ def _invoke(opts):
     try:
         result = execute(command, **opts)
         ok = result.get("technical_pass", True)
-        print(canonical(dict(ok=ok, command=command, **result)))
+        payload = (
+            dict(ok=ok, command=f"daedalus {command}", result=result)
+            if agent
+            else dict(ok=ok, command=command, **result)
+        )
+        print(canonical(payload))
         return 0 if ok else 1
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, IndexError, OverflowError) as exc:
-        print(canonical(dict(ok=False, command=command, error=str(exc), accepted=False)), file=sys.stderr)
+        if agent:
+            error = dict(
+                code="TOOL_ERROR", message=str(exc), details={"command": f"daedalus {command}"}, retryable=False
+            )
+            print(canonical(dict(ok=False, error=error)), file=sys.stderr)
+        else:
+            print(canonical(dict(ok=False, command=command, error=str(exc), accepted=False)), file=sys.stderr)
         return 2

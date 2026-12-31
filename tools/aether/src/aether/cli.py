@@ -1,13 +1,17 @@
 """One machine-readable result. 0 success, 1 replay mismatch, 2 invalid input."""
 
 import argparse
+import difflib
+import json
+import os
+import re
 import sys
 from pathlib import Path
 from zipfile import BadZipFile
 
 
-def parser():
-    cli = argparse.ArgumentParser(prog="aether", description="CPU でガウシアンの背景と動く人物を描く")
+def parser(parser_class=argparse.ArgumentParser):
+    cli = parser_class(prog="aether", description="CPU でガウシアンの背景と動く人物を描く")
     if __package__:
         from . import __version__
 
@@ -66,12 +70,65 @@ def dispatch(command, **options):
     return _dispatch(command, produce_fn=produce, **options)
 
 
+class _AgentParser(argparse.ArgumentParser):
+    """Subparsers inherit the class, including argument conversion and required-field errors."""
+
+    def error(self, message):
+        raise _AgentArgError(message)
+
+    def _print_message(self, message, file=None):
+        # argparse's explicit --help and --version requests bypass the command handler.
+        if message:
+            print(json.dumps({"ok": True, "command": self.prog, "result": {"text": message.strip()}}))
+
+
+class _AgentArgError(Exception):
+    pass
+
+
+def _agent_arg_details(root, argv, message):
+    active = root
+    for token in argv:
+        for action in active._actions:
+            if isinstance(action, argparse._SubParsersAction) and token in action.choices:
+                active = action.choices[token]
+                break
+    options = [opt for a in active._actions for opt in a.option_strings if opt not in ("--help", "-h")]
+    bad = []
+    if match := re.search(r"unrecognized arguments:\s*(.+)$", message):
+        bad = [t.split("=", 1)[0] for t in match.group(1).split() if t.startswith("-")]
+    candidates = list(
+        dict.fromkeys(c for t in bad for c in difflib.get_close_matches(t, options, n=3, cutoff=0.45))
+    )
+    details: dict[str, object] = {"invalid_tokens": bad} if bad else {}
+    if candidates:
+        details["candidates"] = candidates
+        details["fix_hint"] = f"有効な候補: {', '.join(candidates)}"
+    return details
+
+
 def main(argv=None):
-    opts = vars(parser().parse_args(argv))
-    return _execute(opts)
+    agent = os.environ.get("ORPHEUS_AGENT", "").strip().lower() in {"1", "true", "yes", "on"}
+    raw = list(sys.argv[1:] if argv is None else argv)
+    cli = parser(_AgentParser) if agent else parser()
+    try:
+        opts = vars(cli.parse_args(raw))
+    except _AgentArgError as err:
+        payload = {
+            "ok": False,
+            "error": {
+                "code": "ARGUMENT_ERROR",
+                "message": str(err),
+                "details": _agent_arg_details(cli, raw, str(err)),
+                "retryable": True,
+            },
+        }
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+        return 2
+    return _execute(opts, agent=agent)
 
 
-def _execute(opts):
+def _execute(opts, *, agent=False):
     from .api import execute
     from .contract import canonical
 
@@ -79,7 +136,12 @@ def _execute(opts):
     try:
         result = execute(command, produce_fn=produce, **opts)
         ok = result.get("technical_pass", True)
-        print(canonical(dict(command=command, ok=ok, **result)))
+        payload = (
+            dict(ok=ok, command=f"aether {command}", result=result)
+            if agent
+            else dict(ok=ok, command=command, **result)
+        )
+        print(canonical(payload))
         return 0 if ok else 1
     except (
         OSError,
@@ -92,5 +154,11 @@ def _execute(opts):
         BadZipFile,
         EOFError,
     ) as exc:
-        print(canonical(dict(command=command, ok=False, accepted=False, error=str(exc))), file=sys.stderr)
+        if agent:
+            error = dict(
+                code="TOOL_ERROR", message=str(exc), details={"command": f"aether {command}"}, retryable=False
+            )
+            print(canonical(dict(ok=False, error=error)), file=sys.stderr)
+        else:
+            print(canonical(dict(ok=False, command=command, error=str(exc), accepted=False)), file=sys.stderr)
         return 2

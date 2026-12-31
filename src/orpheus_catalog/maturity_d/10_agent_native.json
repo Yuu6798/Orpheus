@@ -1,0 +1,31 @@
+{
+  "ids": [
+    "orpheus.template",
+    "orpheus.exec",
+    "orpheus.mcp"
+  ],
+  "maturity": "experimental",
+  "reviewed_on": "2026-12-31",
+  "review_basis": "合成素材（GLB・OBJ・WAV・JSON）とインメモリおよび子プロセス呼び出しの自動試験で動作を検証した。実制作の通し計測はこれから行う。",
+  "next_review": "次の paired_agent_run 計測時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+  "reason": "AIエージェントの探索ターン削減と別仮想環境・MCP 接続の統一入口。合成入力での語彙抽出・JSON-RPC 応答・エラー候補提示を自動試験で確認済み。",
+  "scope": "手元ファイルからの語彙抽出つき最小レシピ雛形生成、登録能力の ORPHEUS_AGENT=1 統一実行、stdio ローカル MCP サーバー提供。作品の採否は判定しない。",
+  "evidence": [
+    {
+      "path": "docs/capabilities.md",
+      "section": "## レシピ雛形・統一実行・ローカル MCP（`orpheus template`・`orpheus exec`・`orpheus mcp`）",
+      "summary": "雛形生成・統一実行・MCP サーバーの使い方と範囲。"
+    },
+    {
+      "path": "tests/test_agent_p0_p1.py",
+      "section": "def test_mcp_stdio_lifecycle_and_tool_calls",
+      "summary": "雛形生成・別環境実行・MCP サーバーの JSON-RPC 往復を検証。"
+    }
+  ],
+  "limitations": [
+    "template が自動生成する JSON はスキーマ上の最小骨格であり、作品固有の演出値や美的調整は含まない。exec は対象能力の仮想環境が未同期だと失敗を返す。"
+  ],
+  "promotion_criteria": [
+    "paired_agent_run で template と MCP 有無による探索コマンド数・総トークンの削減効果を 2 組以上記録する。"
+  ]
+}

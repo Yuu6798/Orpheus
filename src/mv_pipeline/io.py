@@ -268,10 +268,10 @@ def _render_error_summary(stderr):
     return ""
 
 
-def run_captured(args, *, binary=False, default_timeout=process.DEFAULT_TIMEOUT):
+def run_captured(args, *, binary=False, default_timeout=process.DEFAULT_TIMEOUT, env=None):
     """FFmpeg の情報照会は終了コードが 0 以外でも stderr に情報を返す。"""
     limit = process.seconds(default=default_timeout)
-    result, expired = process.capture([str(a) for a in args], None, None, limit, binary=binary)
+    result, expired = process.capture([str(a) for a in args], None, env, limit, binary=binary)
     if expired:
         raise process_timeout(args, limit, result.returncode)
     return result

@@ -328,6 +328,23 @@ uv run orpheus evaluations --coverage          # 記録の無い所を数える
 - `uv run orpheus formats [NAME]`: JSON の形式の版・名乗る欄・書く所・読む所・JSON Schema。古い設定の写しを作るのは `mv formats migrate`（[形式の一覧と移し方](formats.md)）。
 - `uv run orpheus readiness [ID]`: 実制作検証済みの操作を安定契約へ上げる条件のうち、何が残っているか。成熟度は書き換えない（[昇格の準備状況](maturity.md#昇格の準備状況を確かめる)）。
 
+## レシピ雛形・統一実行・ローカル MCP（`orpheus template`・`orpheus exec`・`orpheus mcp`）
+
+能力や workflow の入口を探すには `uv run orpheus template ID` を使う。コマンドの引数は `argv_template`、workflow の各工程は `steps` に入る。登録済みの JSON Schema がある形式や model3d 操作では、設定またはレシピの雛形（`json_template`）と制約（`parameter_guide`）も確認できる。`--out FILE` は雛形があればその JSON を、なければコマンドの案内を保存する。山括弧の項目やゼロ埋めのダイジェストは仮の値なので、実行前に確認する。
+
+`--for PATH` は複数指定できる。GLB・glTF・OBJ・NPZ・JSON・WAV・画像・フォルダーを読み、骨名・材質名・部位名・モーフ名・寸法などを `vocabulary` にまとめる。入力の種類と制約が合う項目だけを雛形に使う。たとえば FX の素材は設定 JSON と同じフォルダーか、その下に置く。フォルダーの外の素材はコピーしない。
+
+```sh
+uv run --no-sync orpheus template fx-shot --for work/base.png --for work/audio.wav --out work/shot.json
+uv run --no-sync orpheus template check.sheet_match --for front.png --for render.png --out compare.json
+uv run --no-sync model3d plan compare.json
+uv run --no-sync orpheus exec model3d.check.sheet_match -- compare.json
+```
+
+`uv run orpheus exec ID [--timeout SECONDS] [-- ARGS …]` は相対パスを呼び出し元で解釈し、対象の仮想環境からコマンドを起動する。操作 ID ではその操作だけのレシピを指定し、複数工程には `model3d.run` を使う。`tools/*` の環境がない場合は `orpheus doctor ID` が示す `uv sync --locked --project …` で用意する。各 CLI 単体でも `ORPHEUS_AGENT=1` で構造化 JSON 応答と未知フラグの候補（`error.details.candidates`）を有効にできる。
+
+`uv run orpheus mcp --print-config` でクライアントに貼り付ける `mcpServers` 設定を出力する。`uv run orpheus mcp` は標準入出力で JSON-RPC 2.0（JSONL または `Content-Length`）を受け、検索・詳細表示・資料抜粋・雛形・形式・効果記録・環境検査・工程計画を提供する。`orpheus_template` に `out_path` を渡すとファイルを書き込む。`orpheus_workflow` の計画作成や検査結果の保存も出力先を確認して使う。
+
 ## 追加・更新
 
 - 目的別workflowは `src/orpheus_catalog/capability_workflows.py` に追加する。
