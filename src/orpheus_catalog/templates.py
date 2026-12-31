@@ -7,6 +7,7 @@ Eliminates multi-turn source/schema exploration by combining:
 2. Schema-driven synthesis of minimal valid JSON templates and ready-to-run CLI commands
    for capabilities, workflows, `model3d` operations, and registered JSON formats.
 """
+
 from __future__ import annotations
 
 import json
@@ -21,6 +22,7 @@ from . import formats
 from .agent_mode import suggest_ids
 from .capability_catalog import CatalogError
 from .foundation import atomic_write_json
+from .template_schema import synthesize_from_schema
 
 TEMPLATE_SCHEMA = "orpheus-template/0.1"
 _GLB_MAGIC = 0x46546C67  # b"glTF"
@@ -40,6 +42,8 @@ def _dedup(items: Sequence[str], *, limit: int = 120) -> list[str]:
 
 
 def _inspect_gltf_dict(gltf: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(gltf, Mapping):
+        raise ValueError("glTF のルートは JSON オブジェクトです")
     nodes = gltf.get("nodes") or []
     skins = gltf.get("skins") or []
     joint_indices = [idx for skin in skins if isinstance(skin, Mapping) for idx in (skin.get("joints") or [])]
@@ -52,12 +56,8 @@ def _inspect_gltf_dict(gltf: Mapping[str, Any]) -> dict[str, Any]:
     else:
         bones = [n["name"] for n in nodes if isinstance(n, Mapping) and n.get("name")]
 
-    materials = [
-        m["name"] for m in (gltf.get("materials") or []) if isinstance(m, Mapping) and m.get("name")
-    ]
-    meshes = [
-        m["name"] for m in (gltf.get("meshes") or []) if isinstance(m, Mapping) and m.get("name")
-    ]
+    materials = [m["name"] for m in (gltf.get("materials") or []) if isinstance(m, Mapping) and m.get("name")]
+    meshes = [m["name"] for m in (gltf.get("meshes") or []) if isinstance(m, Mapping) and m.get("name")]
     morphs: list[str] = []
     for mesh in gltf.get("meshes") or ():
         if not isinstance(mesh, Mapping):
@@ -108,8 +108,14 @@ def _inspect_glb(path: Path) -> dict[str, Any]:
         header = handle.read(20)
         if len(header) < 20:
             raise CatalogError("INVALID_INPUT", f"GLB ヘッダーが短すぎます: {path}")
-        magic, _version, _length, chunk_len, chunk_type = struct.unpack("<IIIII", header)
-        if magic != _GLB_MAGIC or chunk_type != _GLB_JSON_CHUNK:
+        magic, version, length, chunk_len, chunk_type = struct.unpack("<IIIII", header)
+        if (
+            magic != _GLB_MAGIC
+            or version != 2
+            or chunk_type != _GLB_JSON_CHUNK
+            or length != path.stat().st_size
+            or chunk_len > length - 20
+        ):
             raise CatalogError("INVALID_INPUT", f"有効な GLB JSON チャンクが見つかりません: {path}")
         raw_json = handle.read(chunk_len)
     gltf = json.loads(raw_json.decode("utf-8"))
@@ -128,7 +134,8 @@ def _inspect_obj(path: Path) -> dict[str, Any]:
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):
                 continue
-            head, _, tail = stripped.partition(" ")
+            fields = stripped.split(maxsplit=1)
+            head, tail = fields[0], fields[1] if len(fields) == 2 else ""
             if head == "v":
                 coords = tail.split()
                 if len(coords) >= 3:
@@ -164,21 +171,27 @@ def _inspect_npz(path: Path) -> dict[str, Any]:
     bones: list[str] = []
     materials: list[str] = []
     parts: list[str] = []
+    expressions: list[str] = []
     try:
         import numpy as np
 
         with np.load(path, allow_pickle=False) as archive:
             for key in archive.files:
+                if not any(
+                    term in key.lower()
+                    for term in ("bone", "joint", "name", "part", "mesh", "mat", "expression", "morph")
+                ):
+                    arrays[key] = {}
+                    continue
                 arr = archive[key]
                 arrays[key] = {"shape": list(arr.shape), "dtype": str(arr.dtype)}
                 if arr.ndim == 1 and arr.size <= 512 and arr.dtype.kind in ("U", "S"):
-                    items = [
-                        v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v)
-                        for v in arr.tolist()
-                    ]
+                    items = [v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v) for v in arr.tolist()]
                     low = key.lower()
                     if "bone" in low or "joint" in low or low == "names":
                         bones.extend(items)
+                    elif "expression" in low or "morph" in low:
+                        expressions.extend(items)
                     elif "mat" in low:
                         materials.extend(items)
                     elif "part" in low or "mesh" in low:
@@ -191,6 +204,7 @@ def _inspect_npz(path: Path) -> dict[str, Any]:
     return {
         "kind": "npz",
         "arrays": arrays,
+        "expressions": _dedup(expressions),
         "bones": _dedup(bones),
         "materials": _dedup(materials),
         "parts": _dedup(parts),
@@ -217,7 +231,11 @@ def _extract_names(val: Any) -> list[str]:
 def _inspect_json(path: Path) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data, Mapping):
-        return {"kind": "json", "top_type": type(data).__name__, "length": len(data) if isinstance(data, list) else 0}
+        return {
+            "kind": "json",
+            "top_type": type(data).__name__,
+            "length": len(data) if isinstance(data, list) else 0,
+        }
     detected_format = next(
         (str(data[k]) for k in ("schema_version", "schema", "format") if isinstance(data.get(k), str)),
         None,
@@ -242,6 +260,7 @@ def _inspect_json(path: Path) -> dict[str, Any]:
         *_extract_names(data.get("motions")),
         *_extract_names(data.get("events")),
     ]
+    expressions = _extract_names(data.get("expressions") or data.get("morphs"))
     lines = _extract_names(data.get("lines") or data.get("cues"))
     cuts = _extract_names(data.get("cuts") or data.get("shots"))
     return {
@@ -252,6 +271,7 @@ def _inspect_json(path: Path) -> dict[str, Any]:
         "materials": _dedup(materials),
         "parts": _dedup(parts),
         "regions": _dedup(regions),
+        "expressions": _dedup(expressions),
         "views": _dedup(views),
         "poses": _dedup(poses),
         "lines": _dedup(lines),
@@ -318,15 +338,26 @@ def inspect_single_path(path: Path) -> dict[str, Any]:
         for child in sorted(path.iterdir()):
             if len(candidates) >= 14:
                 break
-            if child.is_file() and child not in candidates and child.suffix.lower() in (
-                ".glb", ".gltf", ".obj", ".json", ".npz", ".wav", ".png", ".jpg",
+            if (
+                child.is_file()
+                and child not in candidates
+                and child.suffix.lower()
+                in (
+                    ".glb",
+                    ".gltf",
+                    ".obj",
+                    ".json",
+                    ".npz",
+                    ".wav",
+                    *_IMAGE_SUFFIXES,
+                )
             ):
                 candidates.append(child)
         sub_reports = []
         for child in candidates:
             try:
                 sub_reports.append({"file": child.relative_to(path).as_posix(), **inspect_single_path(child)})
-            except (CatalogError, OSError, ValueError, struct.error, wave.Error, zipfile.BadZipFile):
+            except (CatalogError, OSError, ValueError, EOFError, struct.error, wave.Error, zipfile.BadZipFile):
                 continue
         return {"kind": "directory", "path": str(path), "inspected_files": sub_reports}
 
@@ -378,7 +409,14 @@ def inspect_inputs(paths: Sequence[str | Path]) -> dict[str, Any]:
                 absorb(child)
 
     for raw in paths:
-        report = inspect_single_path(Path(raw))
+        try:
+            report = inspect_single_path(Path(raw))
+        except CatalogError:
+            raise
+        except (OSError, ValueError, EOFError, struct.error, wave.Error, zipfile.BadZipFile) as error:
+            raise CatalogError(
+                "INVALID_INPUT", f"--for の入力を読めません: {raw} ({error})", path=str(raw)
+            ) from error
         sources.append(report)
         absorb(report)
 
@@ -388,302 +426,198 @@ def inspect_inputs(paths: Sequence[str | Path]) -> dict[str, Any]:
     return {"sources": sources, "vocabulary": vocabulary}
 
 
-def _resolve_ref(node: Mapping[str, Any], root_schema: Mapping[str, Any]) -> Mapping[str, Any]:
-    ref = node.get("$ref")
-    if not isinstance(ref, str) or not ref.startswith("#/"):
-        return node
-    current: Any = root_schema
-    for part in ref[2:].split("/"):
-        part = part.replace("~1", "/").replace("~0", "~")
-        if isinstance(current, Mapping) and part in current:
-            current = current[part]
-        else:
-            return node
-    if isinstance(current, Mapping):
-        merged = dict(current)
-        for k, v in node.items():
-            if k != "$ref":
-                merged[k] = v
-        return merged
-    return node
-
-
-_VOCAB_FIELD_MAP: dict[str, tuple[str, bool]] = {
-    "bone": ("bones", True),
-    "joint": ("bones", True),
-    "root_bone": ("bones", True),
-    "bones": ("bones", False),
-    "joints": ("bones", False),
-    "material": ("materials", True),
-    "mat": ("materials", True),
-    "materials": ("materials", False),
-    "part": ("parts", True),
-    "mesh_part": ("parts", True),
-    "view": ("views", True),
-    "views": ("views", False),
+# Bind only declared input roles. A GLB used as a vocabulary source must never
+# become the output directory or a Daedalus JSON spec.
+_INPUT_FORMATS = {
+    "mv.fx.clips": "fx-clips",
+    "mv.fx.masks": "fx-masks",
+    "mv.fx.mix": "fx-mix",
+    "mv.fx.points": "fx-points",
+    "mv.fx.render": "fx-shot",
+    "mv.fx.stills": "fx-shot",
+    "mv.fx.timeline.camera3d": "fx-timeline",
+    "mv.fx.timeline.plan": "fx-timeline",
+    "mv.fx.timeline.render": "fx-timeline",
+    "mv.overlay": "fx-overlay",
+    "mv.dance.plan": "dance-shot",
+    "mv.dance.render": "dance-shot",
+    "mv.dance.stills": "dance-shot",
+    "mv.dance.passes": "dance-passes",
+    "mv.dance.finish": "dance-finish",
+    "mv.workflow.check": "orpheus-workflow",
+    "mv.workflow.omit": "orpheus-workflow",
+    "mv.workflow.restore": "orpheus-workflow",
+    "model3d.plan": "model3d-recipe",
+    "model3d.run": "model3d-recipe",
+}
+_FORMAT_COMMANDS = {
+    "fx-shot": ["mv", "fx", "render", "<SPEC>"],
+    "fx-timeline": ["mv", "fx", "timeline", "render", "<TIMELINE>"],
+    "dance-shot": ["mv", "dance", "render", "<SPEC>"],
+    "model3d-recipe": ["model3d", "run", "<RECIPE.json>"],
+}
+_IMAGE_INPUTS = {"image", "sheet", "render", "texture", "front", "side", "back", "mask", "illustration"}
+_INPUT_EXTENSIONS = {
+    "spec": {".json"},
+    "recipe": {".json"},
+    "plan": {".json"},
+    "timeline": {".json"},
+    "mesh": {".json", ".obj", ".npz"},
+    "rig": {".json"},
+    "profile": {".json"},
+    "audio": {".wav"},
+    "glb": {".glb"},
+    "blend": {".blend"},
+    "vrm": {".vrm"},
+    "model": {".glb", ".gltf", ".obj", ".npz", ".blend", ".vrm"},
 }
 
 
-def _contextual_vocab_value(field_name: str, vocab: Mapping[str, Any]) -> Any | None:
-    if not field_name:
-        return None
-    low = field_name.lower()
-    if low in _VOCAB_FIELD_MAP:
-        key, single = _VOCAB_FIELD_MAP[low]
-        items = vocab.get(key)
-        if items:
-            return items[0] if single else items[:4]
-    media_list = vocab.get("media") or ()
-    for item in media_list:
-        if low in ("width", "height") and low in item:
-            return item[low]
-        if low in ("duration", "duration_s") and "duration_s" in item:
-            return item["duration_s"]
+def _take_input(name: str, remaining: list[Path]) -> str | None:
+    allowed = _IMAGE_SUFFIXES if name in _IMAGE_INPUTS else _INPUT_EXTENSIONS.get(name, ())
+    for i, path in enumerate(remaining):
+        if name == "spec" and path.is_dir() and (path / "spec.json").is_file():
+            return str(remaining.pop(i) / "spec.json")
+        if path.is_file() and (name == "file" or path.suffix.lower() in allowed):
+            return str(remaining.pop(i))
     return None
-
-
-def _merge_all_of(node: Mapping[str, Any], root_schema: Mapping[str, Any]) -> Mapping[str, Any]:
-    if not isinstance(node.get("allOf"), list):
-        return node
-    merged_props: dict[str, Any] = dict(node.get("properties") or {})
-    merged_req: list[str] = list(node.get("required") or [])
-    for sub in node["allOf"]:
-        if not isinstance(sub, Mapping):
-            continue
-        resolved = _resolve_ref(sub, root_schema)
-        if isinstance(resolved.get("properties"), Mapping):
-            merged_props.update(resolved["properties"])
-        for req in resolved.get("required") or ():
-            if req not in merged_req:
-                merged_req.append(req)
-    out = {k: v for k, v in node.items() if k != "allOf"}
-    if merged_props:
-        out["type"] = "object"
-        out["properties"] = merged_props
-    if merged_req:
-        out["required"] = merged_req
-    return out
-
-
-def _normalize_schema_node(node: Mapping[str, Any], root_schema: Mapping[str, Any]) -> Mapping[str, Any]:
-    node = _merge_all_of(node, root_schema)
-    for combo_key in ("oneOf", "anyOf"):
-        choices = node.get(combo_key)
-        if isinstance(choices, list) and choices:
-            non_null = [
-                _resolve_ref(b, root_schema)
-                for b in choices
-                if isinstance(b, Mapping) and b.get("type") != "null"
-            ]
-            chosen = non_null[0] if non_null else _resolve_ref(choices[0], root_schema)
-            out = {k: v for k, v in node.items() if k != combo_key}
-            if isinstance(chosen, Mapping):
-                out.update(chosen)
-            return out
-    return node
-
-
-def _effective_schema_type(node: Mapping[str, Any]) -> str | None:
-    raw = node.get("type")
-    if isinstance(raw, list) and raw:
-        return next((str(t) for t in raw if t != "null"), str(raw[0]))
-    if isinstance(raw, str):
-        return raw
-    if "properties" in node:
-        return "object"
-    if "items" in node:
-        return "array"
-    return None
-
-
-def _record_guide_entry(
-    guide: list[dict[str, Any]],
-    node: Mapping[str, Any],
-    pointer: str,
-    required_flag: bool,
-    eff_type: str | None,
-) -> None:
-    if not pointer or len(guide) >= 80:
-        return
-    entry: dict[str, Any] = {"pointer": pointer, "required": required_flag}
-    if eff_type:
-        entry["type"] = eff_type
-    if "const" in node:
-        entry["const"] = node["const"]
-    if "enum" in node:
-        entry["enum"] = list(node["enum"])[:20]
-    for bound in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "default"):
-        if bound in node:
-            entry[bound] = node[bound]
-    desc = node.get("description") or node.get("title")
-    if isinstance(desc, str) and desc.strip():
-        entry["description"] = desc.strip()[:160]
-    guide.append(entry)
-
-
-def _synthesize_scalar(node: Mapping[str, Any], eff_type: str | None, field_leaf: str) -> Any:
-    if eff_type == "integer":
-        low = node.get("minimum", 1 if node.get("exclusiveMinimum") == 0 else 0)
-        return int(low) if isinstance(low, (int, float)) else 0
-    if eff_type == "number":
-        if isinstance(node.get("minimum"), (int, float)):
-            return float(node["minimum"])
-        if isinstance(node.get("exclusiveMinimum"), (int, float)):
-            return round(float(node["exclusiveMinimum"]) + 1.0, 3)
-        return 1.0
-    if eff_type == "boolean":
-        return False
-    if eff_type == "string":
-        return f"<{field_leaf.upper() or 'VALUE'}>"
-    return {}
-
-
-def _select_object_keys(props: Any, req_list: list[str], depth: int) -> list[str]:
-    keys = list(req_list)
-    if not isinstance(props, Mapping):
-        return keys
-    if not keys:
-        return list(props.keys())[:6]
-    if depth == 0:
-        for k in ("schema_version", "schema", "format"):
-            if k in props and k not in keys:
-                keys.insert(0, k)
-    return keys
-
-
-def synthesize_from_schema(
-    schema: Mapping[str, Any],
-    vocabulary: Mapping[str, Any] | None = None,
-) -> tuple[Any, list[dict[str, Any]]]:
-    """Synthesize a minimal valid JSON skeleton and flat parameter constraint guide from JSON Schema."""
-    vocab = vocabulary or {}
-    guide: list[dict[str, Any]] = []
-
-    def build(node: Mapping[str, Any], pointer: str, required_flag: bool, depth: int, seen_refs: frozenset[str]) -> Any:
-        if depth > 7:
-            return {}
-        ref = node.get("$ref")
-        if isinstance(ref, str):
-            if ref in seen_refs:
-                return {}
-            seen_refs = seen_refs | {ref}
-            node = _resolve_ref(node, schema)
-
-        node = _normalize_schema_node(node, schema)
-        eff_type = _effective_schema_type(node)
-        _record_guide_entry(guide, node, pointer, required_flag, eff_type)
-
-        if "const" in node:
-            return node["const"]
-        field_leaf = pointer.rsplit("/", 1)[-1] if pointer else ""
-        ctx_val = _contextual_vocab_value(field_leaf, vocab)
-        if "default" in node and ctx_val is None:
-            return node["default"]
-        enums = node.get("enum")
-        if isinstance(enums, list) and enums:
-            return ctx_val if ctx_val in enums else enums[0]
-        if ctx_val is not None:
-            return ctx_val
-
-        if eff_type == "object":
-            props = node.get("properties") or {}
-            req_list = list(node.get("required") or [])
-            out_obj: dict[str, Any] = {}
-            for k in _select_object_keys(props, req_list, depth):
-                sub = props.get(k, {}) if isinstance(props, Mapping) else {}
-                out_obj[k] = build(sub if isinstance(sub, Mapping) else {}, f"{pointer}/{k}", k in req_list, depth + 1, seen_refs)
-            return out_obj
-
-        if eff_type == "array":
-            items_schema = node.get("items")
-            count = max(1 if depth <= 1 else 0, min(int(node.get("minItems", 0)), 2))
-            if isinstance(items_schema, Mapping) and count > 0:
-                return [build(items_schema, f"{pointer}/0", False, depth + 1, seen_refs) for _ in range(count)]
-            return []
-
-        return _synthesize_scalar(node, eff_type, field_leaf)
-
-    return build(schema, "", True, 0, frozenset()), guide
 
 
 def _fill_cli_argv(item: Mapping[str, Any], for_paths: Sequence[str | Path]) -> list[str]:
-    raw_argv = (item.get("entrypoint") or {}).get("argv") or []
-    argv: list[str] = [str(tok) for tok in raw_argv]
-    args_meta = (item.get("parameters") or {}).get("arguments") or []
-    remaining_inputs = [str(Path(p)) for p in for_paths]
-
-    for arg in args_meta:
+    argv = list((item.get("entrypoint") or {}).get("argv") or [])
+    remaining = [Path(p) for p in for_paths]
+    if argv and argv[-1] == "RECIPE":
+        argv[-1] = _take_input("recipe", remaining) or "<RECIPE.json>"
+    for arg in (item.get("parameters") or {}).get("arguments") or []:
         options = arg.get("options") or []
         name = str(arg.get("name") or "VALUE")
-        required = bool(arg.get("required"))
-        if not options:
-            if remaining_inputs:
-                argv.append(remaining_inputs.pop(0))
-            elif required:
-                argv.append(f"<{name.upper()}>")
-        elif required:
-            flag = options[0]
+        if arg.get("required"):
             choices = arg.get("choices")
-            val = str(choices[0]) if isinstance(choices, list) and choices else f"<{name.upper()}>"
-            argv.extend([flag, val])
+            value = _take_input(name, remaining) if arg.get("type") == "Path" else None
+            if options:
+                argv.append(options[0])
+            argv.append(value or (str(choices[0]) if choices else f"<{name.upper()}>"))
     return argv
 
 
-def _related_input_formats(item: Mapping[str, Any]) -> list[dict[str, Any]]:
-    doc = formats.load()
-    source_hint = item["id"].split(".", 1)[0]
-    related: list[dict[str, Any]] = []
-    for row in doc.get("formats", ()):
-        if row.get("role") not in ("input", "data") or not row.get("schemas"):
-            continue
-        readers = " ".join(row.get("readers") or ())
-        if (
-            (source_hint == "mv" and "src/mv_pipeline/" in readers and item["id"].split(".")[1] in readers)
-            or (source_hint in ("model3d", "daedalus", "aether", "terpsichore") and f"tools/{source_hint}/" in readers)
-        ):
-            related.append(row)
-    return related[:3]
+def _output_name(operation: str, name: str) -> str:
+    if name == "mesh" and operation.startswith("mesh."):
+        return "mesh.json"
+    if name in {
+        "image",
+        "overlay",
+        "mask",
+        "texture",
+        "sheet",
+        "prepared",
+        "heads",
+        "zoom",
+        "bust",
+        "compare",
+        "preview",
+        "atlas",
+        "front",
+        "view",
+        "views",
+        "top",
+        "section",
+    }:
+        return f"{name}.png"
+    if name in {"mesh", "geometry", "weights", "points", "normals", "keypoints", "shape", "deltas"}:
+        return f"{name}.npz"
+    if name in {"obj", "glb", "vrm", "blend"}:
+        return f"model.{name}"
+    if name == "video":
+        return "video.mp4"
+    return f"{name}.json"
 
 
-def _try_model3d_op_template(op_name: str, vocab: Mapping[str, Any]) -> dict[str, Any] | None:
+def _try_model3d_op_template(
+    op_name: str,
+    vocab: Mapping[str, Any],
+    for_paths: Sequence[str | Path],
+) -> dict[str, Any] | None:
     clean = op_name.removeprefix("model3d.op.").removeprefix("model3d.")
     try:
         from model3d.ops import load_all
     except ImportError:
         return None
-    ops_map = load_all()
-    if clean not in ops_map:
+    spec = load_all().get(clean)
+    if spec is None:
         return None
-    spec = ops_map[clean]
-    cap_meta = getattr(spec, "capability", None) or {}
-    op_schema = (cap_meta.get("parameters") or {}).get("schema") if isinstance(cap_meta, Mapping) else None
-    params_skeleton, param_guide = (
-        synthesize_from_schema(op_schema, vocab) if isinstance(op_schema, Mapping) and op_schema else ({}, [])
-    )
-    in_names = list(getattr(spec, "inputs", ()) or ("source",))
-    recipe_skeleton = {
-        "schema_version": "model3d-recipe/0.1",
-        "name": f"template-{clean.replace('.', '-')}",
-        "inputs": {name: {"path": f"<{name.upper()}_PATH>", "kind": "mesh"} for name in in_names},
-        "steps": [
-            {
-                "id": "step_1",
-                "op": clean,
-                "inputs": in_names,
-                "params": params_skeleton,
-            }
-        ],
+    op_schema = spec.capability.get("parameters", {}).get("schema")
+    params, guide = synthesize_from_schema(op_schema, vocab) if op_schema else ({}, [])
+    remaining = [Path(p).resolve() for p in for_paths]
+    inputs = {name: {"path": _take_input(name, remaining) or f"<{name.upper()}_PATH>"} for name in spec.inputs}
+    step = {
+        "id": "step_1",
+        "operation": clean,
+        "inputs": {name: f"$inputs.{name}" for name in inputs},
+        "parameters": params,
+        "outputs": {name: _output_name(clean, name) for name in spec.outputs},
     }
     return {
         "schema_version": TEMPLATE_SCHEMA,
-        "target": clean,
+        "target": op_name,
         "target_kind": "model3d-operation",
-        "summary": getattr(spec, "summary", clean),
-        "declared_inputs": list(getattr(spec, "inputs", ())),
-        "declared_outputs": list(getattr(spec, "outputs", ())),
+        "summary": spec.summary,
+        "declared_inputs": list(spec.inputs),
+        "declared_outputs": list(spec.outputs),
         "argv_template": ["model3d", "run", "<RECIPE.json>"],
-        "json_template": recipe_skeleton,
-        "parameter_guide": param_guide,
+        "json_template": {
+            "schema_version": "model3d-recipe/0.1",
+            "name": f"template-{clean.replace('.', '-')}",
+            "inputs": inputs,
+            "steps": [step],
+        },
+        "parameter_guide": guide,
+    }
+
+
+def _format_example(info: Mapping[str, Any], vocab: Mapping[str, Any], paths: Sequence[str | Path], base: Path):
+    sample, guide = synthesize_from_schema(info["schema"], vocab)
+    if info["name"] == "model3d-recipe":
+        meshes = [p for p in paths if Path(p).suffix.lower() in (".json", ".obj")]
+        operation = _try_model3d_op_template("mesh.import", vocab, meshes)
+        if operation:
+            sample = operation["json_template"]
+    elif info["name"] == "fx-shot":
+        from jsonschema.validators import validator_for
+
+        schema = info["schema"]
+        validator = validator_for(schema)(schema)
+        for media in vocab.get("media", ()):
+            source = Path(media["path"]).resolve()
+            if not source.is_relative_to(base):
+                continue
+            path = source.relative_to(base).as_posix()
+            if "width" in media and sample.get("assets", {}).get("base") == "<BASE>":
+                bound = {**sample, "assets": {**sample["assets"], "base": path}}
+            elif "sample_rate" in media and "audio" not in sample:
+                bound = {**sample, "audio": {"path": path}}
+            else:
+                continue
+            if validator.is_valid(bound):
+                sample = bound
+    return sample, guide
+
+
+def _input_example(
+    item: Mapping[str, Any], vocab: Mapping[str, Any], paths: Sequence[str | Path], base: Path
+) -> dict[str, Any]:
+    if not (name := _INPUT_FORMATS.get(item["id"])):
+        return {}
+    try:
+        info = formats.schema(name)
+    except CatalogError as exc:
+        if exc.code == "NO_FORMAT_SCHEMA":  # Optional packages in a minimal installation
+            return {}
+        raise
+    sample, guide = _format_example(info, vocab, paths, base)
+    return {
+        "input_json_templates": {f"{name}/{info['version']}": sample},
+        "json_template": sample,
+        "parameter_guide": guide,
     }
 
 
@@ -697,18 +631,15 @@ def generate_template(
     """Generate a minimal recipe/command template enriched with dynamic vocabulary from ``for_paths``."""
     inspected = inspect_inputs(for_paths) if for_paths else {"sources": [], "vocabulary": {}}
     vocab = inspected["vocabulary"]
+    base = Path(out_path).resolve().parent if out_path is not None else Path.cwd()
 
-    by_id = {
-        item["id"]: item
-        for key in ("capabilities", "workflows")
-        for item in catalog.get(key, ())
-    }
+    by_id = {item["id"]: item for key in ("capabilities", "workflows") for item in catalog.get(key, ())}
     fmt_doc = formats.load()
-    known_formats = {row["name"]: row for row in fmt_doc.get("formats", ())}
+    known_formats = {row["name"]: row for row in [*fmt_doc["formats"], *fmt_doc["unversioned"]]}
 
     result: dict[str, Any] | None = None
 
-    if target_id in by_id:
+    if target_id in by_id and by_id[target_id]["kind"] != "operation":
         item = by_id[target_id]
         if item["kind"] == "workflow":
             steps_out = []
@@ -746,14 +677,6 @@ def generate_template(
                 }
                 for a in args_meta
             ]
-            input_templates: dict[str, Any] = {}
-            for fmt_row in _related_input_formats(item):
-                try:
-                    fmt_schema = formats.schema(fmt_row["name"])
-                    skel, _ = synthesize_from_schema(fmt_schema, vocab)
-                    input_templates[f"{fmt_row['name']}/{fmt_row['current']}"] = skel
-                except CatalogError:
-                    continue
             result = {
                 "schema_version": TEMPLATE_SCHEMA,
                 "target": target_id,
@@ -763,28 +686,28 @@ def generate_template(
                 "docs": (item.get("entrypoint") or {}).get("docs"),
                 "argv_template": _fill_cli_argv(item, for_paths),
                 "cli_arguments": cli_guide,
-                **({"input_json_templates": input_templates} if input_templates else {}),
+                "parameter_guide": cli_guide,
+                **_input_example(item, vocab, for_paths, base),
             }
-            if input_templates:
-                result["json_template"] = next(iter(input_templates.values()))
-
     elif target_id.partition("/")[0] in known_formats:
         fmt_info = formats.show(target_id)
         fmt_schema = formats.schema(target_id)
-        skeleton, guide = synthesize_from_schema(fmt_schema, vocab)
+        skeleton, guide = _format_example(fmt_schema, vocab, for_paths, base)
         result = {
             "schema_version": TEMPLATE_SCHEMA,
             "target": target_id,
             "target_kind": "format",
-            "format_version": f"{fmt_info['name']}/{target_id.partition('/')[2] or fmt_info['current']}",
+            "format_version": f"{fmt_info['name']}/{fmt_schema['version']}".rstrip("/"),
             "role": fmt_info["role"],
             "summary": fmt_info["summary"],
             "json_template": skeleton,
             "parameter_guide": guide,
         }
+        if fmt_info["name"] in _FORMAT_COMMANDS:
+            result["argv_template"] = list(_FORMAT_COMMANDS[fmt_info["name"]])
 
     else:
-        op_result = _try_model3d_op_template(target_id, vocab)
+        op_result = _try_model3d_op_template(target_id, vocab, for_paths)
         if op_result is not None:
             result = op_result
 
@@ -809,15 +732,26 @@ def generate_template(
 
     if vocab:
         result["vocabulary"] = vocab
+    if (target_id.partition("/")[0] == "fx-shot" or _INPUT_FORMATS.get(target_id) == "fx-shot") and any(
+        not Path(m["path"]).resolve().is_relative_to(base) for m in vocab.get("media", ())
+    ):
+        result["path_hint"] = (
+            "素材は設定 JSON のフォルダー以下に置いてください。外部の素材からは寸法や秒数だけを反映します。"
+        )
     if inspected["sources"]:
-        result["inspected_inputs"] = [
-            {"path": s.get("path"), "kind": s.get("kind")} for s in inspected["sources"]
-        ]
+        result["inspected_inputs"] = [{"path": s.get("path"), "kind": s.get("kind")} for s in inspected["sources"]]
 
     if out_path is not None:
         payload_to_write = result.get("json_template", result)
         dest = Path(out_path)
+        if any(dest.resolve() == Path(src).resolve() for src in for_paths):
+            raise CatalogError("ARGUMENT_ERROR", "--out と --for に同じファイルは指定できません", path=str(dest))
         atomic_write_json(dest, payload_to_write)
+        if "json_template" in result and "argv_template" in result:
+            result["argv_template"] = [
+                str(dest.resolve()) if arg in ("<RECIPE.json>", "<SPEC>", "<PLAN>", "<TIMELINE>") else arg
+                for arg in result["argv_template"]
+            ]
         result["written_to"] = str(dest.resolve())
 
     return result
