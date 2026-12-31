@@ -196,3 +196,73 @@ def safe_worker_count(jobs: int, tasks: int, worker_bytes: int, *, free_bytes: i
     cpu_cap = cpu_fn() or 1
     win_cap = 61 if sys.platform == "win32" else jobs
     return max(1, min(jobs, tasks, fits, cpu_cap, win_cap))
+
+
+_HEX64 = frozenset("0123456789abcdef")
+
+
+class ContentAddressedStore:
+    """入力 SHA-256 指紋をキーとする標準ライブラリのみの透過バイナリ CAS（容量上限つき LRU）。"""
+
+    def __init__(self, root_dir: str | Path, *, max_entries: int = 512, namespace: str = "v1") -> None:
+        if max_entries < 1:
+            raise ValueError("max_entries must be positive")
+        self.base = Path(root_dir) / safe_relative_path(namespace)
+        self.max_entries = max_entries
+        self.hits = 0
+        self.misses = 0
+
+    def _entry_path(self, key_sha256: str, suffix: str = ".bin") -> Path:
+        key = key_sha256.strip().lower()
+        if len(key) != 64 or any(c not in _HEX64 for c in key):
+            raise ValueError(f"invalid sha256 key: {key_sha256!r}")
+        return self.base / key[:2] / f"{key}{suffix}"
+
+    def get_bytes(self, key_sha256: str, *, expected_size: int | None = None, suffix: str = ".bin") -> bytes | None:
+        path = self._entry_path(key_sha256, suffix)
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            self.misses += 1
+            return None
+        if expected_size is not None and len(data) != expected_size:
+            self.misses += 1
+            return None
+        try:
+            os.utime(path, None)
+        except OSError:
+            pass
+        self.hits += 1
+        return data
+
+    def put_bytes(self, key_sha256: str, payload: bytes | memoryview, *, suffix: str = ".bin") -> Path:
+        path = self._entry_path(key_sha256, suffix)
+        written = atomic_write_bytes(path, bytes(payload))
+        self.prune_lru()
+        return written
+
+    def prune_lru(self) -> int:
+        if not self.base.is_dir():
+            return 0
+        entries: list[tuple[float, Path]] = []
+        for dirpath, _dirs, filenames in os.walk(self.base):
+            for fname in filenames:
+                if fname.endswith(".tmp"):
+                    continue
+                fpath = Path(dirpath) / fname
+                try:
+                    entries.append((fpath.stat().st_mtime, fpath))
+                except OSError:
+                    continue
+        excess = len(entries) - self.max_entries
+        if excess <= 0:
+            return 0
+        entries.sort(key=lambda item: item[0])
+        removed = 0
+        for _mtime, old_path in entries[:excess]:
+            try:
+                old_path.unlink()
+                removed += 1
+            except OSError:
+                continue
+        return removed
