@@ -11,6 +11,19 @@ from orpheus_catalog import foundation
 
 ROOT = Path(__file__).resolve().parents[1]
 SYNCED_PAIRS = (
+    ("tools/terpsichore/src/terpsichore/_staging.py", "tools/aether/src/aether/_staging.py"),
+    ("tools/terpsichore/src/terpsichore/_staging.py", "tools/daedalus/src/daedalus/_staging.py"),
+    ("src/orpheus_catalog/waiting.py", "tools/terpsichore/src/terpsichore/waiting.py"),
+    ("src/orpheus_catalog/waiting.py", "tools/daedalus/src/daedalus/waiting.py"),
+    ("src/orpheus_catalog/_file_ops.py", "tools/aether/src/aether/_file_ops.py"),
+    ("src/orpheus_catalog/_file_ops.py", "tools/terpsichore/src/terpsichore/_file_ops.py"),
+    ("src/orpheus_catalog/_file_ops.py", "tools/daedalus/src/daedalus/_file_ops.py"),
+    ("src/orpheus_catalog/_process_tree.py", "tools/model3d/src/model3d/_process_tree.py"),
+    ("src/orpheus_catalog/_process_tree.py", "tools/terpsichore/src/terpsichore/_process_tree.py"),
+    ("src/orpheus_catalog/_process_tree.py", "tools/daedalus/src/daedalus/_process_tree.py"),
+    ("src/orpheus_catalog/_windows_job.py", "tools/model3d/src/model3d/_windows_job.py"),
+    ("src/orpheus_catalog/_windows_job.py", "tools/terpsichore/src/terpsichore/_windows_job.py"),
+    ("src/orpheus_catalog/_windows_job.py", "tools/daedalus/src/daedalus/_windows_job.py"),
     ("src/orpheus_catalog/_storage.py", "tools/aether/src/aether/_storage.py"),
     ("tools/aether/src/aether/workers.py", "tools/daedalus/src/daedalus/workers.py"),
     ("tools/model3d/src/model3d/ffmpeg_tool.py", "tools/terpsichore/src/terpsichore/ffmpeg_tool.py"),
@@ -114,4 +127,4 @@ def test_safe_worker_count_matches_engine_workers(monkeypatch):
 
 @pytest.mark.parametrize(("left", "right"), SYNCED_PAIRS)
 def test_cross_package_shared_modules_stay_byte_identical(left, right):
-    assert (ROOT / left).read_text(encoding="utf-8") == (ROOT / right).read_text(encoding="utf-8")
+    assert (ROOT / left).read_bytes() == (ROOT / right).read_bytes()

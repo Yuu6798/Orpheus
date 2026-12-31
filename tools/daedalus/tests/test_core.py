@@ -141,14 +141,19 @@ def test_demo_verify_replay_freeze(tmp_path):
     root = tmp_path / "合成 1"
     assert demo(root)["accepted"] is False
     spec, ref = root / "spec.json", root / "take"
+    sealed = hashes(ref)
     second = tmp_path / "again"
     assert replay(spec, ref, second)["identical"]
-    assert hashes(ref) == hashes(second)
+    assert sealed == hashes(ref) == hashes(second)
     frozen = tmp_path / "frozen"
     assert freeze(spec, ref, frozen)["identical"]
+    snapshot = hashes(frozen)
+    assert sealed == hashes(ref)
     shutil.move(frozen, tmp_path / "moved")
     ref = tmp_path / "moved/take"
     assert verify(ref)["accepted"] is False
+    assert sealed == hashes(ref)
+    assert snapshot == hashes(ref.parent)
     moved = ref.parent
     for relative in (".venv/pyvenv.cfg", "src/daedalus/geometry/__pycache__/hot.pyc"):
         runtime = moved / relative

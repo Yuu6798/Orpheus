@@ -53,7 +53,7 @@ def test_blender_is_explicit_and_a_failed_process_cannot_leave_a_success_record(
         assert not kwargs.get("shell")
         return SimpleNamespace(returncode=17)
 
-    monkeypatch.setattr("terpsichore.blender.subprocess.run", failed)
+    monkeypatch.setattr("terpsichore.blender._process_tree.run", failed)
     with pytest.raises(ValueError, match="Blender exited"):
         bake(demo / "take", dest, exe)
     assert not (dest / "blender.json").exists()

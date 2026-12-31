@@ -1,0 +1,48 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.terpsichore.cli_startup.2027-01-01",
+      "date": "2027-01-01",
+      "recorded_on": "2027-01-01",
+      "kind": "static_proxy",
+      "question": "数値計算用モジュールの読み込みを使う時点まで遅らせると、環境診断でも使う版表示とヘルプの待ち時間はどう変わるか。",
+      "targets": [
+        "orpheus.doctor",
+        "terpsichore.dance.words"
+      ],
+      "design": "Windowsの同一端末でPython 3.13.17の仮想環境にあるterpsichore.exeを起動し、標準出力と標準エラーの取得を含む終了までの時間を計測。d13331b0と遅延読み込み導入直後で、--versionと--helpを各6回、新しいプロセスで順に実行した。初回は別に記録し、続く5回の中央値を比較した。",
+      "results": [
+        {
+          "metric": "version_seconds",
+          "label": "版表示",
+          "unit": "s",
+          "stat": "median",
+          "with": 0.209369,
+          "without": 2.472356,
+          "ratio": 0.0847,
+          "n": 5
+        },
+        {
+          "metric": "help_seconds",
+          "label": "ヘルプ",
+          "unit": "s",
+          "stat": "median",
+          "with": 0.208076,
+          "without": 1.974558,
+          "ratio": 0.1054,
+          "n": 5
+        }
+      ],
+      "headline": "Windowsで初回を除く5回の中央値は、版表示が2.472秒から0.209秒、ヘルプが1.975秒から0.208秒になった。",
+      "limitations": [
+        "Windows 1台で変更前、変更後の順に測定した。OSのファイルキャッシュやほかの処理の負荷は固定していない。"
+      ],
+      "not_measured": [
+        "再起動直後の所要時間",
+        "環境診断全体のタイムアウト率",
+        "計算処理を含む実行時間"
+      ],
+      "source": "docs/evaluations.md の「Terpsichoreの版表示とヘルプの起動時間」"
+    }
+  ]
+}

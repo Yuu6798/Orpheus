@@ -437,7 +437,13 @@ def ingest(
     mass_kg=60.0,
 ):
     """Convert SAM 3D Body keypoints.npz into Terpsichore solve inputs (marks, priors, job)."""
-    out = new_output(folder)
+    with new_output(folder) as work:
+        return _ingest(
+            keypoints_path, work, folder.resolve(), source_path, pixels, fps, pitch_deg, bind_path, profile_path, mass_kg
+        )
+
+
+def _ingest(keypoints_path, out, dest, source_path, pixels, fps, pitch_deg, bind_path, profile_path, mass_kg):
     environment = version()
     kp_file = keypoints_path.resolve(strict=True)
     if not kp_file.is_file():
@@ -476,7 +482,6 @@ def ingest(
     if sha256(kp_file) != kp_hash:
         raise ValueError("keypoints.npz changed during ingestion")
 
-    out.mkdir(parents=True, exist_ok=True)
     marks_path, priors_path = out / "marks.npz", out / "priors.npz"
     obs_path, job_path = out / "observations.json", out / "job.json"
     np.savez_compressed(marks_path, **marks)
@@ -516,14 +521,14 @@ def ingest(
         },
     )
     _write_job_spec(
-        job_path, out, marks_path, obs_path, priors_path, parsed_fps, size,
+        job_path, dest, marks_path, obs_path, priors_path, parsed_fps, size,
         camera, body_dict, bind_path, profile_path, mass_kg, source_video,
     )
     return {
-        "marks": str(marks_path),
-        "priors": str(priors_path),
-        "report": str(obs_path),
-        "job": str(job_path),
+        "marks": str(dest / marks_path.name),
+        "priors": str(dest / priors_path.name),
+        "report": str(dest / obs_path.name),
+        "job": str(dest / job_path.name),
         "frames": n,
         "fps": [parsed_fps.numerator, parsed_fps.denominator],
         "pixels": [size[0], size[1]],

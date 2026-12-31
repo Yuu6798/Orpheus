@@ -10,6 +10,7 @@ import time
 import tomllib
 from pathlib import Path
 
+from .. import _process_tree
 from ..adapters.process import write_log
 from ..io import ToolError
 
@@ -124,8 +125,7 @@ def blender_version(blender, timeout=60):
     if key in _VERSIONS:
         return _VERSIONS[key]
     try:
-        completed = subprocess.run([str(blender), "--version"], capture_output=True, text=True, encoding="utf-8",
-                                   errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+        completed = _process_tree.run([str(blender), "--version"], timeout=timeout, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
     match = re.search(r"Blender\s+([0-9][0-9A-Za-z.\-]*)", completed.stdout + completed.stderr)
@@ -160,8 +160,7 @@ def run_blender(blender, script, blend=None, args=(), log=None, timeout=None, cw
     if extensions is not None:
         environment["BLENDER_USER_EXTENSIONS"] = str(extensions)
     try:
-        completed = subprocess.run(argv, cwd=cwd, env=environment, capture_output=True, text=True, encoding="utf-8",
-                                   errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+        completed = _process_tree.run(argv, cwd=cwd, env=environment, timeout=timeout, stdin=subprocess.DEVNULL)
     except OSError as error:
         raise ToolError(f"Blender を起動できません（{blender}）: {error}") from error
     except subprocess.TimeoutExpired as error:

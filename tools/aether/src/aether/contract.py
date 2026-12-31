@@ -8,7 +8,6 @@ import platform
 import shutil
 import sys
 import tomllib
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
@@ -17,6 +16,8 @@ import PIL
 import scipy
 
 from . import __version__
+from ._file_ops import write_parts
+from ._staging import output_folder
 from .waiting import publish
 
 SPEC = "aether-spec/0.1"
@@ -33,7 +34,7 @@ def canonical(data):
 
 
 def write(path, data):
-    Path(path).write_bytes((canonical(data) + "\n").encode("utf-8"))
+    write_parts(Path(path), ((canonical(data) + "\n").encode("utf-8"),))
 
 
 def read(path):
@@ -445,26 +446,9 @@ def hashes(folder, *, installed=False):
     return result
 
 
-@contextmanager
 def destination(target):
-    """Publish only complete results. An existing non-empty directory is never replaced."""
-    target = Path(target).absolute()
-    if (
-        target.is_symlink()
-        or target.is_junction()
-        or (target.exists() and (not target.is_dir() or any(target.iterdir())))
-    ):
-        raise ValueError(f"output must be new or empty: {target}")
-    work = target.with_name(f".{target.name}.aether-tmp")
-    work.mkdir(parents=True)
-    try:
-        yield work
-        if target.is_dir():
-            target.rmdir()
-        publish(work, target)
-    finally:
-        if work.is_dir():
-            shutil.rmtree(work)
+    """Publish a complete result only after all calculations succeed."""
+    return output_folder(Path(target), ".aether-", publish)
 
 
 def build(command, spec, target, produce, *, backend="numpy", preview=None, overlays=None):

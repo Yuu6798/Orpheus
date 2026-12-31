@@ -116,7 +116,11 @@ def generate(shots, poses, actor):
 
 
 def recast(ledger, take, profile, directory):
-    out = new_output(directory)
+    with new_output(directory) as out:
+        return _recast(ledger, take, profile, out)
+
+
+def _recast(ledger, take, profile, out):
     plan = read(profile)
     if plan["schema_version"] != "orpheus-recast/0.1":
         raise ValueError("unknown recast profile")
@@ -135,7 +139,6 @@ def recast(ledger, take, profile, directory):
     motion = Motion(data)
     if before != [sha256(f) for f in sources]:
         raise ValueError("recast inputs changed")
-    out.mkdir(parents=True, exist_ok=True)
     np.savez(out / "motion.npz", **data)
     report = dict(
         accepted=False,

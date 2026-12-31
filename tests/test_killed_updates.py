@@ -156,7 +156,15 @@ def test_resume_after_a_killed_adapter_does_not_take_the_old_result(original, tm
     script = tmp_path / "aligner.py"
     script.write_text(SLOW_ALIGNER, encoding="utf-8")
     atomic_json(root / "aligner.json", {"tool": "fixture", "version": "1", "argv": ["{python}", str(script), "{analysis}", "{output}"]})
-    code = "import os, sys\nprint(os.getpid(), flush=True)\nfrom mv_pipeline import cli\ncli.main(sys.argv[1:])"
+    code = """import os, sys
+print(os.getpid(), flush=True)
+from mv_pipeline import cli
+if sys.platform == "win32":
+    # Job の割り当てが拒否され、親の強制終了後も古い同期器が残る環境を再現する。
+    from unittest.mock import patch
+    patch("orpheus_catalog._windows_job._kernel.AssignProcessToJobObject", return_value=False).start()
+cli.main(sys.argv[1:])
+"""
     child = subprocess.Popen([sys.executable, "-c", code, "run-adapter", str(root), str(root / "aligner.json"), "--kind", "alignment"],
                              stdout=subprocess.PIPE, text=True)
     pid = int(child.stdout.readline())               # Windows の venv では、起動した python.exe の子が本体

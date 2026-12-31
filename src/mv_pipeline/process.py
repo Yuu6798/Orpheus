@@ -2,17 +2,20 @@
 
 import math
 import os
-import signal
 import subprocess
 import time
 from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import ContextVar
-from pathlib import Path
 from queue import SimpleQueue
 from threading import Event, Thread
 from typing import Generic, NamedTuple, TypeVar
 from weakref import WeakKeyDictionary, finalize
+
+from orpheus_catalog._process_tree import communicate as _communicate
+from orpheus_catalog._process_tree import launch as _start_tree
+from orpheus_catalog._process_tree import stop as _stop
+from orpheus_catalog._process_tree import text as _text
 
 TIMEOUT_ENV = "ORPHEUS_PROCESS_TIMEOUT_S"
 DEFAULT_TIMEOUT = 7200
@@ -35,40 +38,6 @@ def seconds(timeout=None, default=DEFAULT_TIMEOUT):
     if isinstance(timeout, bool) or not math.isfinite(value) or value <= 0:
         raise input_error(f"{name} は 0 より大きい秒数で指定してください。", field=name)
     return value
-
-
-def _stop(process, job):
-    """Target only the process tree launched for this invocation."""
-    signalled = False
-    try:
-        if os.name != "nt":
-            os.killpg(process.pid, signal.SIGKILL)
-            signalled = True
-        elif job and job.terminate():
-            signalled = True
-        elif process.poll() is None:
-            taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
-            result = subprocess.run(
-                [taskkill, "/T", "/F", "/PID", str(process.pid)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-            )
-            signalled = result.returncode == 0
-    except (KeyError, OSError, subprocess.SubprocessError):
-        pass
-    if not signalled and process.poll() is None:
-        try:
-            process.kill()
-        except OSError:
-            pass
-    # On Windows a second kill during job termination can cache an exit code
-    # before the process handle signals. Wait for output handles to be released.
-    try:
-        process.wait(timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
 
 
 @contextmanager
@@ -104,51 +73,23 @@ def cancel(event):
             _stop(process, job)
 
 
-def _communicate(process, timeout):
-    # Like subprocess.run(capture_output=True), wait for BOTH inherited output
-    # streams as well as the launcher. Bound each Windows wait (DWORD ms).
-    end = time.monotonic() + timeout
-    while True:
-        try:
-            return process.communicate(timeout=max(0, min(end - time.monotonic(), 3600)))
-        except subprocess.TimeoutExpired:
-            if time.monotonic() >= end:
-                raise
-
-
-def _text(data):
-    return (data or b"").decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-
-
 def _launch(argv, **options):
     mark = _mark()
     if mark is not None and mark.is_set():
         from .io import RecoveryError
 
         raise RecoveryError("処理を中止しました。", code="INTERRUPTED")
-    flags, job = 0, None
-    if os.name == "nt":
-        from .windows_job import CREATE_SUSPENDED, Job
-
-        flags, job = CREATE_SUSPENDED, Job()
-    process = None
+    process, job = _start_tree(argv, **options)
     try:
-        process = subprocess.Popen(
-            argv, shell=False, **options,
-            start_new_session=os.name != "nt", creationflags=flags,
-        )
-        if job:
-            job.start(process)
         _running[process] = job, mark
         if mark is not None and mark.is_set():
             _stop(process, job)          # 起動した瞬間に中止された。待つ側が失敗として受け取る
         return process, job
     except BaseException:
-        if process is not None:
-            _stop(process, job)
-            for pipe in (process.stdin, process.stdout, process.stderr):
-                if pipe is not None:
-                    _close_pipe(pipe)
+        _stop(process, job)
+        for pipe in (process.stdin, process.stdout, process.stderr):
+            if pipe is not None:
+                _close_pipe(pipe)
         if job:
             job.close()
         raise

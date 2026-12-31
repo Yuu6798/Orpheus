@@ -55,7 +55,18 @@ def verify_observations(folder):
 
 
 def observe(path: Path, folder: Path, *, keep_cache=False):
-    out = new_output(folder)
+    with new_output(folder) as out:
+        record = _observe(path, out, keep_cache)
+    dest = folder.resolve()
+    return {
+        "marks": str(dest / "marks.npz"),
+        "report": str(dest / "observations.json"),
+        "frames": record["frames"],
+        "state_sha256": record["state_sha256"],
+    }
+
+
+def _observe(path, out, keep_cache):
     environment = version()
     path = path.resolve(strict=True)
     spec = read(path)
@@ -90,7 +101,6 @@ def observe(path: Path, folder: Path, *, keep_cache=False):
     if "expected_marks" in spec:
         check_digest(spec["expected_marks"])
     guides = arrays(files["guides"]) if "guides" in files else {}
-    out.mkdir(parents=True, exist_ok=True)
     if cached:
         flow = files["flow"]
         detections = arrays(files["detections"])
@@ -136,4 +146,4 @@ def observe(path: Path, folder: Path, *, keep_cache=False):
         "reference_checked": "expected_marks" in spec,
     }
     write(out / "observations.json", record)
-    return {"marks": str(target), "report": str(out / "observations.json"), "frames": n, "state_sha256": digest}
+    return record

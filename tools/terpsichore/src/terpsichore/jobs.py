@@ -6,6 +6,7 @@ import platform
 import re
 import sys
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -13,9 +14,12 @@ import scipy
 from PIL import __version__ as pillow_version
 
 from . import __version__
+from ._file_ops import write_parts
+from ._staging import output_folder
 from .camera import Camera
 from .motion import arrays, number, rate, require, sha256
 from .skeleton import FITTED_ANKLE, Body
+from .waiting import atomic_replace
 
 LEGACY_JOB = "terpsichore-job/0.1"
 PHRASE_JOB = "terpsichore-job/0.2"
@@ -79,16 +83,16 @@ def read(path):
 
 
 def write(path, data):
-    with path.open("x", encoding="utf8", newline="\n") as stream:
-        json.dump(data, stream, indent=2, ensure_ascii=False, allow_nan=False)
-        stream.write("\n")
+    # Keep the old open("x") contract, including a concurrent creator winning the race.
+    payload = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    write_parts(path, (payload.encode("utf-8"),), publish=partial(atomic_replace, exclusive=True))
 
 
-def new_output(out):
-    out = out.resolve()
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        raise ValueError(f"choose a new or empty output folder: {out}")
-    return out
+def new_output(out, *, direct=False, allow_empty=True, invalid="choose a new or empty output folder"):
+    """Keep the reservation until every writer has finished, including workers with path-sensitive logs."""
+    return output_folder(
+        out.resolve(), ".terpsichore-", None if direct else atomic_replace, invalid=invalid, allow_empty=allow_empty
+    )
 
 
 def version():
@@ -299,9 +303,11 @@ class Job:
         return out
 
 
-def recipe(job: Job, path: Path, audio=None):
+def recipe(job: Job, path: Path, audio=None, *, published_job=None):
     """Use an existing model3d worker boundary. Never read the executable from a job."""
     inputs = {k: {"path": str(p), "sha256": job.hashes[k]} for k, p in job.files.items()}
+    if published_job is not None:
+        inputs["job"]["path"] = str(published_job)
     params = {
         "config": {
             "tool": "terpsichore",

@@ -31,6 +31,10 @@ exclude-newer = "7 days"
 only-include = [
     "src/daedalus/__init__.py",
     "src/daedalus/__main__.py",
+    "src/daedalus/_file_ops.py",
+    "src/daedalus/_process_tree.py",
+    "src/daedalus/_staging.py",
+    "src/daedalus/_windows_job.py",
     "src/daedalus/agent_sheet.py",
     "src/daedalus/api.py",
     "src/daedalus/blocks.py",
@@ -231,6 +235,7 @@ only-include = [
     "src/daedalus/viewer/sway.js",
     "src/daedalus/viewer/swing.js",
     "src/daedalus/viewer/viewer.html",
+    "src/daedalus/waiting.py",
     "src/daedalus/workers.py",
 ]
 

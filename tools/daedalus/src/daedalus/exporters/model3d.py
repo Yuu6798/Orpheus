@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import __version__
+from .. import __version__, _process_tree
 from ..contract import Design, canonical, destination, environment, read, write
 from ..look.paint import picture_names, texture_names
 from ..rig.skinning import LEVELS, blend
@@ -23,9 +23,7 @@ def execute(command, work, timeout=900):
     env = os.environ.copy()
     env.pop("ORPHEUS_AGENT", None)
     try:
-        process = subprocess.run(
-            command, cwd=work, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout
-        )
+        process = _process_tree.run(command, cwd=work, env=env, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise ValueError(f"{command[0]} exceeded {timeout} seconds") from exc
     if process.returncode:

@@ -22,6 +22,7 @@ from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
 
+from . import _process_tree
 from .resources import ROOT
 
 DOCTOR_SCHEMA = "orpheus-doctor/0.1"
@@ -77,9 +78,8 @@ class RuntimeProbe:
 
     def _run(self, argv: list[str], *, extra_env=None) -> tuple[bool, str]:
         try:
-            result = subprocess.run(argv, cwd=self.root, stdin=subprocess.DEVNULL,
-                                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                    timeout=self.timeout, check=False, env={**os.environ, **extra_env} if extra_env else None)
+            result = _process_tree.run(argv, cwd=self.root, stdin=subprocess.DEVNULL, timeout=self.timeout,
+                                       env={**os.environ, **extra_env} if extra_env else None)
         except subprocess.TimeoutExpired:
             hint = "。初回の読み込みが遅い場合は doctor --timeout 30 で再確認してください" if self.timeout < 30 else ""
             return False, f"timeout ({self.timeout:g} 秒){hint}"
