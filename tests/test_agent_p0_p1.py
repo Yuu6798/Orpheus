@@ -354,6 +354,32 @@ def test_template_binds_matching_inputs_without_treating_outputs_as_inputs(tmp_p
     assert glb.read_bytes() == original
 
 
+def test_written_template_replaces_the_input_bound_by_for(tmp_path):
+    catalog = capabilities_cli._build_static_catalog()
+    old = tmp_path / "old" / "spec.json"
+    old.parent.mkdir()
+    old.write_text('{"name":"original"}', encoding="utf-8")
+    cases = {
+        "mv.fx.render": (old, ["mv", "fx", "render", None]),
+        "mv.fx.stills": (old.parent, ["mv", "fx", "stills", None, "--times", "<TIMES>"]),
+        "mv.fx.clips": (old, ["mv", "fx", "clips", None]),
+        "mv.fx.timeline.camera3d": (old, ["mv", "fx", "timeline", "camera3d", None, "--out", "<OUT>"]),
+        "model3d.plan": (old, ["model3d", "plan", None]),
+        "mv.overlay": (old, ["mv", "overlay", "--base", "<BASE>", "--layers", None]),
+    }
+    for target, (source, command) in cases.items():
+        dest = tmp_path / "new" / f"{target}.json"
+        report = templates.generate_template(catalog, target, for_paths=[source], out_path=dest)
+        assert report["argv_template"] == [str(dest.resolve()) if arg is None else arg for arg in command]
+        assert json.loads(dest.read_text(encoding="utf-8")) == report["json_template"]
+        if target == "mv.overlay":
+            assert report["json_template"]["schema_version"] == "fx-overlay-layers/0.1"
+    assert templates.generate_template(catalog, "mv.fx.render", for_paths=[old])["argv_template"][-1] == str(old)
+    with pytest.raises(templates.CatalogError, match="--out"):
+        templates.generate_template(catalog, "mv.fx.render", for_paths=[old.parent], out_path=old)
+    assert old.read_text(encoding="utf-8") == '{"name":"original"}'
+
+
 def test_sheet_match_uses_supplied_images_in_order(tmp_path):
     from PIL import Image
 
@@ -393,6 +419,20 @@ def test_exec_resolves_entrypoint_without_changing_the_callers_directory(tmp_pat
     for value in ("0", "nan", "inf"):
         assert capabilities_cli.main(["exec", "orpheus.formats", "--timeout", value]) == 2
         assert json.loads(capsys.readouterr().err)["error"]["code"] == "ARGUMENT_ERROR"
+
+
+def test_exec_preview_verifies_a_zip_relative_to_the_callers_directory(tmp_path, monkeypatch, capsys):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from tools.preview import archive, browser
+
+    monkeypatch.chdir(tmp_path)
+    path = Path("sample files") / "trial.zip"
+    written = archive.publish(path, {name: b"sample" for name in browser.ALLOWED}, browser.ALLOWED)
+    code = capabilities_cli.main(["exec", "tool.preview", "--", "--verify", str(path)])
+    assert code == 0, capsys.readouterr().err
+    result = json.loads(capsys.readouterr().out)["result"]
+    assert result["output"]["sha256"] == written["sha256"]
+    assert Path.cwd() == tmp_path
 
 
 def test_mcp_print_config_and_invalid_requests_are_machine_readable(capsys):

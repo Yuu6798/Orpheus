@@ -438,7 +438,7 @@ _INPUT_FORMATS = {
     "mv.fx.timeline.camera3d": "fx-timeline",
     "mv.fx.timeline.plan": "fx-timeline",
     "mv.fx.timeline.render": "fx-timeline",
-    "mv.overlay": "fx-overlay",
+    "mv.overlay": "fx-overlay-layers",
     "mv.dance.plan": "dance-shot",
     "mv.dance.render": "dance-shot",
     "mv.dance.stills": "dance-shot",
@@ -452,6 +452,7 @@ _INPUT_FORMATS = {
 }
 _FORMAT_COMMANDS = {
     "fx-shot": ["mv", "fx", "render", "<SPEC>"],
+    "fx-overlay-layers": ["mv", "overlay", "--base", "<BASE>", "--layers", "<LAYERS>"],
     "fx-timeline": ["mv", "fx", "timeline", "render", "<TIMELINE>"],
     "dance-shot": ["mv", "dance", "render", "<SPEC>"],
     "model3d-recipe": ["model3d", "run", "<RECIPE.json>"],
@@ -462,6 +463,7 @@ _INPUT_EXTENSIONS = {
     "recipe": {".json"},
     "plan": {".json"},
     "timeline": {".json"},
+    "layers": {".json"},
     "mesh": {".json", ".obj", ".npz"},
     "rig": {".json"},
     "profile": {".json"},
@@ -483,17 +485,28 @@ def _take_input(name: str, remaining: list[Path]) -> str | None:
     return None
 
 
-def _fill_cli_argv(item: Mapping[str, Any], for_paths: Sequence[str | Path]) -> list[str]:
+def _fill_cli_argv(
+    item: Mapping[str, Any], for_paths: Sequence[str | Path], *, writing_json: bool = False
+) -> list[str]:
     argv = list((item.get("entrypoint") or {}).get("argv") or [])
     remaining = [Path(p) for p in for_paths]
+
+    def bind(name: str) -> str | None:
+        # Keep the generated JSON slot free for --out, even if --for supplied an existing spec.
+        if writing_json and name in {"spec", "recipe", "plan", "timeline", "layers"}:
+            return None
+        return _take_input(name, remaining)
+
     if argv and argv[-1] == "RECIPE":
-        argv[-1] = _take_input("recipe", remaining) or "<RECIPE.json>"
+        argv[-1] = bind("recipe") or "<RECIPE.json>"
+    if item.get("id") == "mv.overlay":
+        argv.extend(["--base", "<BASE>", "--layers", bind("layers") or "<LAYERS>"])
     for arg in (item.get("parameters") or {}).get("arguments") or []:
         options = arg.get("options") or []
         name = str(arg.get("name") or "VALUE")
         if arg.get("required"):
             choices = arg.get("choices")
-            value = _take_input(name, remaining) if arg.get("type") == "Path" else None
+            value = bind(name) if arg.get("type") == "Path" else None
             if options:
                 argv.append(options[0])
             argv.append(value or (str(choices[0]) if choices else f"<{name.upper()}>"))
@@ -631,7 +644,7 @@ def generate_template(
     """Generate a minimal recipe/command template enriched with dynamic vocabulary from ``for_paths``."""
     inspected = inspect_inputs(for_paths) if for_paths else {"sources": [], "vocabulary": {}}
     vocab = inspected["vocabulary"]
-    base = Path(out_path).resolve().parent if out_path is not None else Path.cwd()
+    base = Path(out_path).parent.resolve() if out_path is not None else Path.cwd()
 
     by_id = {item["id"]: item for key in ("capabilities", "workflows") for item in catalog.get(key, ())}
     fmt_doc = formats.load()
@@ -677,6 +690,7 @@ def generate_template(
                 }
                 for a in args_meta
             ]
+            example = _input_example(item, vocab, for_paths, base)
             result = {
                 "schema_version": TEMPLATE_SCHEMA,
                 "target": target_id,
@@ -684,10 +698,10 @@ def generate_template(
                 "maturity": item["maturity"],
                 "summary": item["summary"],
                 "docs": (item.get("entrypoint") or {}).get("docs"),
-                "argv_template": _fill_cli_argv(item, for_paths),
+                "argv_template": _fill_cli_argv(item, for_paths, writing_json=out_path is not None and bool(example)),
                 "cli_arguments": cli_guide,
                 "parameter_guide": cli_guide,
-                **_input_example(item, vocab, for_paths, base),
+                **example,
             }
     elif target_id.partition("/")[0] in known_formats:
         fmt_info = formats.show(target_id)
@@ -744,14 +758,18 @@ def generate_template(
     if out_path is not None:
         payload_to_write = result.get("json_template", result)
         dest = Path(out_path)
-        if any(dest.resolve() == Path(src).resolve() for src in for_paths):
+        previous = dest.resolve()
+        sources = [Path(src) for src in for_paths]
+        for report in inspected["sources"]:
+            sources.extend(Path(report["path"]) / child["file"] for child in report.get("inspected_files", ()))
+        if any(previous == src.resolve() for src in sources):
             raise CatalogError("ARGUMENT_ERROR", "--out と --for に同じファイルは指定できません", path=str(dest))
-        atomic_write_json(dest, payload_to_write)
+        destination = atomic_write_json(dest, payload_to_write).resolve()
         if "json_template" in result and "argv_template" in result:
             result["argv_template"] = [
-                str(dest.resolve()) if arg in ("<RECIPE.json>", "<SPEC>", "<PLAN>", "<TIMELINE>") else arg
+                str(destination) if arg in ("<RECIPE.json>", "<SPEC>", "<PLAN>", "<TIMELINE>", "<LAYERS>") else arg
                 for arg in result["argv_template"]
             ]
-        result["written_to"] = str(dest.resolve())
+        result["written_to"] = str(destination)
 
     return result

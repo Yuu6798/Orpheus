@@ -278,11 +278,16 @@ def exec_capability(
         _check_operation(target_id, clean_extra)
     resolved = [*resolve_capability_argv(base_argv, root=repo_root), *clean_extra]
     child_env = {**os.environ, AGENT_ENV: "1", "PYTHONIOENCODING": "utf-8"}
+    if base_argv[:2] == ["python", "-m"]:
+        # Resolve the registered module from this checkout, without changing
+        # where the caller's relative inputs and outputs are interpreted.
+        child_env["PYTHONSAFEPATH"] = "1"
+        inherited = child_env.get("PYTHONPATH")
+        child_env["PYTHONPATH"] = str(repo_root) + (os.pathsep + inherited if inherited else "")
 
     try:
         completed = subprocess.run(
             resolved,
-            cwd=repo_root if base_argv[:2] == ["python", "-m"] else None,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
