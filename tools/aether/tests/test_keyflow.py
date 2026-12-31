@@ -118,7 +118,7 @@ def test_invalid_input_never_publishes(tmp_path, fault):
     contract.write(spec, data)
     assert run(spec, tmp_path / "out", 1) == 2
     assert not (tmp_path / "out").exists()
-    assert not list(tmp_path.glob("*.aether-tmp"))
+    assert not list(tmp_path.glob(".aether-*"))
 
 
 def _environment(_):

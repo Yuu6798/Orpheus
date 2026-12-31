@@ -14,8 +14,11 @@ from terpsichore.skeleton import Body
 
 
 def example(folder):
-    folder = new_output(folder)
-    folder.mkdir(exist_ok=True, parents=True)
+    with new_output(folder) as work:
+        _write_example(work)
+
+
+def _write_example(folder):
     fps = Fraction(30000, 1001)
     motion = generate(Body(), fps, bpm=120, beats=4)
     camera = Camera(430, 0.85, 319.5, 179.5, 2.3, (360, 640))
