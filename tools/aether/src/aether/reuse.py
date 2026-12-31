@@ -1,12 +1,15 @@
 """Exact frame reuse. Fingerprint the renderer inputs, never the location of a take."""
 
 import hashlib
+import io
 import shutil
 import weakref
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
+from ._storage import ContentAddressedStore
 from .contract import backend_info, canonical, digest, engine, environment, number, read, verify
 from .fields import trail_history
 from .keypasses import saved_paths
@@ -109,12 +112,41 @@ class FrameInputs:
         return _key(frame)
 
 
+class FrameCache:
+    """Independent RGB and optional Z16 stores. Never serve a partial, mismatched or damaged frame."""
+
+    def __init__(self, folder, max_entries):
+        self.rgb = ContentAddressedStore(folder, namespace="aether_rgb_v2", max_entries=max_entries)
+        self.depth = ContentAddressedStore(folder, namespace="aether_z16_v1", max_entries=max_entries)
+
+    def get(self, key, size, include_depth):
+        width, height = size
+        rgb = np.empty((height, width, 3), np.uint8)
+        if not self.rgb.get_into(key, memoryview(rgb), suffix=".rgb"):
+            return None
+        z = None
+        if include_depth:
+            z = np.empty((height, width), np.uint16)
+            if not self.depth.get_into(key, memoryview(z), suffix=".z16"):
+                return None
+        return rgb, z
+
+    def put(self, key, rgb, depth):
+        try:
+            self.rgb.put_bytes(key, memoryview(rgb), suffix=".rgb")
+            if depth is not None:
+                self.depth.put_bytes(key, memoryview(depth), suffix=".z16")
+        except OSError:
+            # An optional, unwritable or full cache must not lose a rendered frame.
+            pass
+
+
 class Previous:
     """Read only verified render output. Never use a cached path as a copy destination."""
 
     def __init__(self, folder, target):
         folder = Path(folder).resolve(strict=True)
-        if Path(target).resolve().is_relative_to(folder):
+        if target is not None and Path(target).resolve().is_relative_to(folder):
             raise ValueError("reuse output must be outside reference")
         result = verify(folder)
         if result["operation"] != "render":
@@ -127,7 +159,7 @@ class Previous:
         self.rows = {row["T"]: row for row in report["samples"]}
         self.copied = 0
 
-    def copy(self, t, key, folder):
+    def _match(self, t, key):
         row = self.rows.get(t)
         if row is None or row.get("input_sha256") != key:
             return None
@@ -135,6 +167,31 @@ class Previous:
             name = f"{layer}/{t:04d}.png"
             if row[field] != name:
                 raise ValueError("invalid previous frame path")
+        return row
+
+    def pixels(self, t, key, size, include_depth):
+        row = self._match(t, key)
+        if row is None:
+            return None
+
+        def read_image(name, dtype, mode):
+            raw = (self.folder / name).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != self.files[name]:
+                raise ValueError(f"previous frame changed during reuse: {name}")
+            with Image.open(io.BytesIO(raw)) as image:
+                if image.size != size or image.mode != mode:
+                    raise ValueError(f"invalid previous frame format: {name}")
+                return np.array(image, dtype=dtype)
+
+        rgb = read_image(row["file"], np.uint8, "RGB")
+        depth = read_image(row["depth"], np.uint16, "I;16") if include_depth else None
+        return rgb, depth
+
+    def copy(self, t, key, folder):
+        row = self._match(t, key)
+        if row is None:
+            return None
+        for name in (row["file"], row["depth"]):
             path = folder / name
             path.parent.mkdir(exist_ok=True)
             shutil.copyfile(self.folder / name, path)

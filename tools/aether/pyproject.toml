@@ -31,6 +31,7 @@ exclude-newer = "7 days"
 only-include = [
     "src/aether/__init__.py",
     "src/aether/__main__.py",
+    "src/aether/_storage.py",
     "src/aether/api.py",
     "src/aether/bake.py",
     "src/aether/cli.py",

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -20,16 +22,59 @@ def test_content_addressed_store_roundtrip_size_guard_and_lru_eviction(tmp_path)
     k3 = hashlib.sha256(b"frame-3").hexdigest()
 
     assert store.get_bytes(k1) is None
-    store.put_bytes(k1, b"RGB111")
+    first = store.put_bytes(k1, b"RGB111")
     assert store.get_bytes(k1, expected_size=6) == b"RGB111"
     # Wrong expected_size fails closed as a cache miss
     assert store.get_bytes(k1, expected_size=99) is None
 
-    store.put_bytes(k2, b"RGB222")
-    # Touch k1 so k2 is older, or add k3 to enforce max_entries=2 cap
+    second = store.put_bytes(k2, b"RGB222")
+    os.utime(first, (10, 10))
+    os.utime(second, (20, 20))
+    assert store.get_bytes(k1) == b"RGB111"
     store.put_bytes(k3, b"RGB333")
-    present = sum(store.get_bytes(k) is not None for k in (k1, k2, k3))
-    assert present == 2
+    assert store.get_bytes(k2) is None
+    assert store.get_bytes(k1) == b"RGB111" and store.get_bytes(k3) == b"RGB333"
+    assert (store.hits, store.misses) == (4, 3)
+
+
+def test_store_rejects_invalid_names_and_never_prunes_unrelated_files(tmp_path):
+    key = hashlib.sha256(b"abc").hexdigest()
+    store = ContentAddressedStore(tmp_path, max_entries=1)
+    for name in ("../escape", "/abs", "drive:c", "CON", "v1/./a"):
+        with pytest.raises(ValueError):
+            ContentAddressedStore(tmp_path, namespace=name)
+    for suffix in (".tmp", ".bin/other", r".bin\other", ".bin:other", ""):
+        with pytest.raises(ValueError):
+            store.put_bytes(key, b"hello", suffix=suffix)
+    with pytest.raises(ValueError):
+        store.put_bytes("no-key", b"hello")
+    bucket = store.base / key[:2]
+    bucket.mkdir(parents=True)
+    other = [bucket / "notes.txt", bucket / "writing.tmp", store.base / "private.bin"]
+    for path in other:
+        path.write_bytes(b"unrelated")
+    assert store.put_bytes(key, b"keep").exists()
+    assert store.prune_lru() == 0
+    assert all(path.read_bytes() == b"unrelated" for path in other)
+
+
+def test_store_checks_contents_and_input_key_and_publishes_whole_values(tmp_path):
+    a, b = (hashlib.sha256(k).hexdigest() for k in (b"one", b"two"))
+    store = ContentAddressedStore(tmp_path)
+    file_a = store.put_bytes(a, memoryview(b"abcd"))
+    output = bytearray(4)
+    assert store.get_into(a, memoryview(output)) and output == b"abcd"
+    assert not store.get_into(a, memoryview(bytearray(2)))
+    file_b = store.put_bytes(b, b"efgh")
+    file_a.write_bytes(file_b.read_bytes())
+    assert store.get_bytes(a, expected_size=4) is None
+    file_b.write_bytes(file_b.read_bytes()[:-1] + b"X")
+    assert store.get_bytes(b, expected_size=4) is None
+    values = [bytes([i]) * 4096 for i in range(8)]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert all(p == file_a for p in pool.map(lambda value: store.put_bytes(a, value), values))
+    assert store.get_bytes(a) in values
+    assert not list(tmp_path.rglob("*.tmp"))
 
 
 def test_brief_search_folds_superseded_frozen_routes_and_standins_unless_requested(capsys):
@@ -110,7 +155,9 @@ def test_mcp_and_workflow_views_agree_and_allow_explicit_routes(monkeypatch, cap
     def search(query, **options):
         request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                    "params": {"name": "orpheus_search", "arguments": {"query": query, **options}}}
-        result = server.handle_message(request)["result"]
+        response = server.handle_message(request)
+        assert response is not None
+        result = response["result"]
         assert not result["isError"]
         return result["structuredContent"]["results"]
 
