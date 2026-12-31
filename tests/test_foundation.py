@@ -11,6 +11,7 @@ from orpheus_catalog import foundation
 
 ROOT = Path(__file__).resolve().parents[1]
 SYNCED_PAIRS = (
+    ("src/orpheus_catalog/_storage.py", "tools/aether/src/aether/_storage.py"),
     ("tools/aether/src/aether/workers.py", "tools/daedalus/src/daedalus/workers.py"),
     ("tools/model3d/src/model3d/ffmpeg_tool.py", "tools/terpsichore/src/terpsichore/ffmpeg_tool.py"),
     ("tools/terpsichore/src/terpsichore/contract.py", "src/mv_pipeline/story/terpsichore_contract.py"),

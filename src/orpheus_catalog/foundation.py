@@ -13,22 +13,15 @@ import os
 import stat
 import sys
 import tempfile
-import time
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any
 
-_WINDOWS_RESERVED = frozenset({
-    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
-    "COM\xb9", "COM\xb2", "COM\xb3", "LPT\xb9", "LPT\xb2", "LPT\xb3",
-})
+from ._storage import ContentAddressedStore as ContentAddressedStore
+from ._storage import atomic_write_bytes as atomic_write_bytes
+from ._storage import safe_relative_path as safe_relative_path
+from .waiting import atomic_replace as atomic_replace
+
 _UNSET = object()
-
-
-def _is_windows_reserved(segment: str) -> bool:
-    stem = segment.partition(".")[0].partition(":")[0].rstrip(" ").upper()
-    return stem in _WINDOWS_RESERVED
 
 
 def sha256_digest(path: str | os.PathLike[str]) -> str:
@@ -63,19 +56,6 @@ def parse_strict_json(text: str, *, source_name: str = "<json>") -> Any:
     return parsed
 
 
-def safe_relative_path(name: str) -> Path:
-    """OS 非依存で安全なプロジェクト内相対パス（/ 区切り・予約名・親参照なし）を検証して Path を返す。"""
-    if (
-        not isinstance(name, str)
-        or not name
-        or any(ord(c) < 32 or c in '<>:"\\|?*' for c in name)
-        or PureWindowsPath(name).anchor
-        or any(p in ("", ".", "..") or p[-1] in " ." or _is_windows_reserved(p) for p in name.split("/"))
-    ):
-        raise ValueError(f"unsafe relative path {name!r}")
-    return Path(name)
-
-
 def tree_hashes(folder: str | os.PathLike[str], *, ignore_dirs: frozenset[str] = frozenset()) -> dict[str, str]:
     """フォルダー配下の全ファイルの SHA-256 台帳を返す。シンボリックリンク・ジャンクションは拒否する。"""
     base = Path(folder)
@@ -102,42 +82,6 @@ def tree_hashes(folder: str | os.PathLike[str], *, ignore_dirs: frozenset[str] =
             target = root / filename
             out[target.relative_to(base).as_posix()] = sha256_digest(target)
     return dict(sorted(out.items()))
-
-
-def atomic_replace(
-    source: str | os.PathLike[str],
-    target: str | os.PathLike[str],
-    *,
-    attempts: int | None = None,
-    step_s: float = 0.05,
-) -> None:
-    """os.replace の Windows ファイルロック（ウイルス検査や状態照会の一瞬の競合）耐性ラッパー。"""
-    tries = (40 if os.name == "nt" else 1) if attempts is None else max(1, attempts)
-    for attempt in range(tries):
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            if attempt == tries - 1:
-                raise
-            time.sleep(step_s)
-
-
-def atomic_write_bytes(path: str | os.PathLike[str], payload: bytes) -> Path:
-    """同一ディレクトリの仮ファイルへ fsync してからアトミックに置換する。"""
-    dest = Path(path)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        atomic_replace(tmp, dest)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-    return dest
 
 
 def atomic_write_json(path: str | os.PathLike[str], data: Any, *, indent: int | None = 2, sort_keys: bool = False) -> Path:

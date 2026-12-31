@@ -100,6 +100,7 @@ _MESSAGES = {
     "wrist_alignment": "wrist_alignment は none / world / camera です",
     "clavicle_limit_deg": "clavicle_limit_deg は手首補正を有効にして0.01〜15度で指定してください（0は無効）",
     "clearance_limit": "arm_clearance には clavicle_limit_deg が必要です",
+    "motion_limits": "motion_limits の max_deg_s・max_energy は正の有限値、safety は0.1〜1で指定してください",
     "arm_clearance": "arm_clearance は胸の球を最大16個、または手の半径を最大0.2mで指定してください",
     "upper_start": "upper_start は胸の球と一緒に0〜1で指定してください",
     "chest_spheres": "chest_spheres は胸基準の [x,y,z,半径]（m）の配列です",

@@ -382,6 +382,7 @@ def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
 filter_items = _impl.filter_items
 get_item = _impl.get_item
 search_catalog = _impl.search_catalog
+_search_catalog = _impl._search_catalog
 
 __all__ = [
     "CatalogError", "CATALOG_SCHEMA", "SEARCH_SCHEMA", "VALID_MATURITY",

@@ -352,6 +352,7 @@ class OrpheusMcpServer:
 
         catalog = self._catalog()
         query = str(args.get("query") or "").strip()
+        is_brief = bool(args.get("brief", True))
         result = _search_with_runtime(
             catalog,
             query,
@@ -360,8 +361,9 @@ class OrpheusMcpServer:
             maturity=args.get("maturity"),
             available_only=bool(args.get("available_only", False)),
             limit=int(args.get("limit", 5)),
+            brief=is_brief,
         )
-        return self._tool_payload(brief_result(result) if args.get("brief", True) else result)
+        return self._tool_payload(brief_result(result) if is_brief else result)
 
     def _tool_show(self, args: Mapping[str, Any]) -> dict[str, Any]:
         catalog = self._catalog()
