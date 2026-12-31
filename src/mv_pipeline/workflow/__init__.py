@@ -427,6 +427,7 @@ def _inspect_dance_gated(gate_config, run, sp, data, plan, sung, video, record, 
         rows[stage]["gate_status"] = item["status"]
     _set(rows, "verification", "fail" if report["overall"] == "fail" else "pass",
          f"現在のrunでgateを再実行: {report['overall']}。必須項目は各工程で別途照合", [config_path])
+    rows["verification"]["gate_status"] = report["overall"]       # 見ていない検査があれば pass_with_skips のまま残す
     return report
 
 

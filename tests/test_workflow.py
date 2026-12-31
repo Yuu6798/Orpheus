@@ -258,6 +258,7 @@ def test_real_full_dance_requires_run_and_current_gate(dance):
     report = dance_check(dance)
     assert report["overall"] == "complete" and report["accepted"] is False
     assert rows(report)["beats"]["gate_status"] == "pass"
+    assert rows(report)["verification"]["gate_status"] == report["gate"]["overall"] == "pass_with_skips"
     assert rows(report)["lyrics"]["status"] == "not_applicable"
 
 

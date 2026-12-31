@@ -145,7 +145,7 @@ def preflight(
     )
     states = {check["status"] for check in checks}
     status = "pass_with_warnings" if "warn" in states else "pass"
-    if states & {"not_run", "partial", "not_recorded"}:
+    if states & {"not_run", "partial", "not_recorded", "skip"}:
         status = "incomplete"
     if "fail" in states:
         status = "fail"

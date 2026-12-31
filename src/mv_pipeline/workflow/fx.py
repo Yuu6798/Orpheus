@@ -446,6 +446,7 @@ def _inspect_fx_verified(gate_config, config_value, base, master, background_rec
     rows["beats"]["gate_status"] = beat["status"]
     _set(rows, "verification", "fail" if report["overall"] == "fail" else "pass",
          f"同じ元データでgateとtailを再実行: {report['overall']}。要確認・未検査はgate報告に保持", [config_path, master])
+    rows["verification"]["gate_status"] = report["overall"]
     return report
 
 

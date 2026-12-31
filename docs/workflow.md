@@ -294,6 +294,7 @@ uv run mv workflow check projects/song-a/workflow.json --out projects/song-a/wor
 
 - `--brief` と報告の要約は、`complete` のときも「見ていない検査 N 件」と名前を出す。
 - 結果の JSON では `unperformed`（`none`・`some`・`unknown`）と `unperformed_checks` を読む。`overall` の値は前と同じ。
+- 工程 `verification` の `status` は、gate に不合格が無ければ `pass`。gate の結果は、同じ行の `gate_status` に `pass_with_skips` のまま残す。
 - 残っていたら失敗にしたいときは `workflow check … --strict`。工程がそろっていても終了コードは 1 になる。既定は 0 のまま。
 
 例えば拍に合わせない演出を意図して選んだ場合は、工程 ID と理由を明示する。
