@@ -138,6 +138,8 @@ def test_complete_production_is_never_artwork_acceptance(production):
     report = check(production)
     assert report["overall"] == "complete", report
     assert report["accepted"] is False
+    verification = next(row for row in report["stages"] if row["id"] == "verification")
+    assert verification["gate_status"] == report["gate"]["overall"] == "pass_with_skips"
     if read_json(production / "workflow.json")["lyrics"]:
         assert next(row for row in report["gate"]["checks"] if row["check"] == "歌詞の時刻")["status"] == "skip"
 

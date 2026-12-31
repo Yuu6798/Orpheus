@@ -248,6 +248,18 @@ def test_missing_inputs_never_pass_as_measured(take, capsys):
     assert [c["status"] for c in checks[:2]] == ["not_run", "not_run"]
 
 
+def test_a_check_that_skips_itself_does_not_count_as_a_pass(take, monkeypatch):
+    from daedalus import preflight as module
+    from daedalus.preflight_data import row
+
+    monkeypatch.setattr(module, "collision_bars", lambda *_: row("collision_bars", "skip", "no bars"))
+    monkeypatch.setattr(module, "iris_occlusion", lambda *_: row("iris_occlusion", "pass", ""))
+    monkeypatch.setattr(module, "grounding_and_motion", lambda *_, **__: row("grounding_and_motion", "pass", ""))
+    monkeypatch.setattr(module, "interpolation_risk", lambda *_: (row("interpolation_risk", "pass", ""), {}))
+    report = run(take)
+    assert report["status"] == "incomplete" and not report["technical_pass"]
+
+
 def test_ground_support_dead_intervals_and_scrub(take):
     m = poses(7)
     m[1:4, 4:6, 2, 3] = 0.006

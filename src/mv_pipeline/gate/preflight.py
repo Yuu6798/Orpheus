@@ -112,6 +112,20 @@ def _status(rows, fail_on_warn=False):
     return "pass_with_warnings" if "warn" in states else "pass"
 
 
+def _take_root(take):
+    """Accept Daedalus demo folders too. Never use a path recorded in the report."""
+    if take is None:
+        return None
+    root = Path(take).resolve()
+    manifest = root / MEMBERS["take"]
+    if manifest.exists() or manifest.is_symlink():
+        return root
+    nested = root / "take"
+    if nested.resolve() != nested:
+        raise PipelineError("照合する take 内のリンクは使えません（take）")
+    return nested if (nested / MEMBERS["take"]).is_file() else root
+
+
 def _targets(data, paths, take):
     """Match the inputs that were actually used, including optional corrections and plans."""
     required = {"poses", "keys"}
@@ -123,7 +137,7 @@ def _targets(data, paths, take):
     for key, path in paths.items():
         if path is not None or key in required or inputs.get(key) is not None:
             yield key, Path(path) if path is not None else None, key
-    root = Path(take).resolve() if take is not None else None
+    root = _take_root(take)
     for key, filename in MEMBERS.items():
         if inputs.get(key) is None and not (key == "take" and root is not None):
             continue
@@ -178,10 +192,11 @@ def run(report, out=None, poses=None, keys=None, *, cloth=None, surface_plan=Non
     target = out / REPORT_NAME
     paths = dict(poses=poses, keys=keys, cloth=cloth, surface_plan=surface_plan,
                  camera=camera, beats=beats, anchors=anchors, drawing_poses=drawing_poses)
+    root = _take_root(take)
     if (any(target.resolve() == Path(p).resolve() for p in (source, *paths.values()) if p is not None)
-            or (take is not None and target.resolve().is_relative_to(Path(take).resolve()))):
+            or (root is not None and target.resolve().is_relative_to(root))):
         raise PipelineError("preflight_report.json を入力と別の場所に書いてください")
-    result = measure(source, **paths, take=take, strict=strict, fail_on_warn=fail_on_warn)
+    result = measure(source, **paths, take=root, strict=strict, fail_on_warn=fail_on_warn)
     out.mkdir(parents=True, exist_ok=True)
     atomic_json(target, result)
     return result, out

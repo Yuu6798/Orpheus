@@ -73,6 +73,7 @@ def test_segments_overlay_and_join_are_complete_and_say_what_was_not_checked(bui
     report = workflow.check(tmp_path / "plan/workflow.json")
     assert report["overall"] == "complete" and "20 コマ" in stage(report, "coverage")["summary"]
     assert report["unperformed"] == "some" and [row["key"] for row in report["unperformed_checks"]] == ["audio", "gate"]
+    assert "gate_status" not in stage(report, "verification")
     assert cli.main(["workflow", "check", str(tmp_path / "plan/workflow.json"), "--brief"]) == 0
     assert "見ていない検査 2 件" in capsys.readouterr().out
     assert cli.main(["workflow", "check", str(tmp_path / "plan/workflow.json"), "--brief", "--strict"]) == 1
@@ -87,6 +88,7 @@ def test_gate_runs_on_the_joined_master(built, tmp_path):
     report = workflow.check(result["plan"], out=tmp_path / "report")
     assert "gate を再実行" in stage(report, "verification")["summary"] and (tmp_path / "report/gate_report").is_dir()
     assert {"beats", "jitter"} <= {row["key"] for row in report["unperformed_checks"]}
+    assert stage(report, "verification")["gate_status"] == "pass_with_skips"
     assert "見ていない検査" in (tmp_path / "report/workflow_report.md").read_text(encoding="utf-8")
     atomic_json(tmp_path / "other.json", {"timeline": whole["timeline"], "video": whole["video"], "tail": {}})
     wrong = workflow.check(result["plan"], gate_config=tmp_path / "other.json")
