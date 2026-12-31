@@ -216,31 +216,15 @@ def _bounded_pose(previous, target, start, parent, order, max_rad, max_step):
     return best
 
 
-def project_motion_limits(
-    matrices: ArrayLike,
-    rest: ArrayLike,
-    parent: ArrayLike,
-    fps: float,
-    *,
-    max_deg_s: float = MOTION_LIMITS["max_deg_s"],
-    max_energy: float = MOTION_LIMITS["max_energy"],
-    safety: float = MOTION_LIMITS["safety"],
-) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Clamp local SO(3) speeds (deg/s) and mean specific joint energy (J/kg) without changing frame times."""
-    for value in (fps, max_deg_s, max_energy, safety):
-        if not isinstance(value, Real) or isinstance(value, bool) or not 0 < value <= np.finfo(float).max:
-            raise ValueError("fps and motion limits must be finite positive numbers")
-    if not 0.1 <= safety <= 1.0:
-        raise ValueError("safety must be in [0.1, 1]")
-    fps = float(fps)
-    mat, rest, parent, order = _motion_inputs(matrices, rest, parent)
-    max_rad = np.deg2rad(safety * max_deg_s / fps)
-    # E = fps² * ||P(t+1) - P(t)||² / (2 * number of joints).
-    max_step = np.sqrt(2 * len(parent) * safety * max_energy) / fps
+def _joint_positions(mat, rest):
+    return np.einsum("tnij,nj->tni", mat[..., :3, :3], rest) + mat[..., :3, 3]
+
+
+def _project_intervals(mat, rest, parent, order, max_rad, max_step):
     child = parent >= 0
     ancestors = parent[child]
     out = mat.copy()
-    points = np.einsum("tnij,nj->tni", mat[..., :3, :3], rest) + mat[..., :3, 3]
+    points = _joint_positions(mat, rest)
     clamped = 0
     previous = None
     for t, sample in enumerate(mat):
@@ -267,8 +251,41 @@ def project_motion_limits(
         previous, projected, points[t] = pose
         out[t, :, :3, :3] = projected
         out[t, :, :3, 3] = points[t] - np.einsum("nij,nj->ni", projected, rest)
+    return out, clamped
 
-    peak, energy = motion_peaks(out, points, parent, fps)
+
+def project_motion_limits(
+    matrices: ArrayLike,
+    rest: ArrayLike,
+    parent: ArrayLike,
+    fps: float,
+    *,
+    max_deg_s: float = MOTION_LIMITS["max_deg_s"],
+    max_energy: float = MOTION_LIMITS["max_energy"],
+    safety: float = MOTION_LIMITS["safety"],
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Clamp local SO(3) speeds (deg/s) and mean specific joint energy (J/kg) without changing frame times."""
+    for value in (fps, max_deg_s, max_energy, safety):
+        if not isinstance(value, Real) or isinstance(value, bool) or not 0 < value <= np.finfo(float).max:
+            raise ValueError("fps and motion limits must be finite positive numbers")
+    if not 0.1 <= safety <= 1.0:
+        raise ValueError("safety must be in [0.1, 1]")
+    fps = float(fps)
+    mat, rest, parent, order = _motion_inputs(matrices, rest, parent)
+    # Daedalus compares unrounded values. At safety=1, reconstruction or
+    # arccos can land just over a limit. Retry from the original poses only.
+    margins = (safety, 0.999999) if safety > 0.999999 else (safety,)
+    for margin in margins:
+        max_rad = np.deg2rad(margin * max_deg_s / fps)
+        # E = fps² * ||P(t+1) - P(t)||² / (2 * number of joints).
+        max_step = np.sqrt(2 * len(parent) * margin * max_energy) / fps
+        out, clamped = _project_intervals(mat, rest, parent, order, max_rad, max_step)
+        points = _joint_positions(out, rest)
+        peak, energy = motion_peaks(out, points, parent, fps)
+        if peak <= max_deg_s and energy <= max_energy:
+            break
+    else:
+        raise ValueError("motion_limits exceeded at float64 precision, lower safety or relax the limits")
     return out, points, {
         "clamped_intervals": clamped,
         "peak_deg_s": round(peak, 4),

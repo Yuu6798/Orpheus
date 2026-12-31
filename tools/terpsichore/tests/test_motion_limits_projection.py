@@ -71,6 +71,24 @@ def test_project_motion_limits_eliminates_12_angular_and_energy_spikes_on_so3():
     assert np.allclose(clean_mat, np.eye(4))
 
 
+@pytest.mark.parametrize("mode", ["rotation", "translation"])
+def test_full_safety_uses_unrounded_limits_on_the_returned_matrices(mode):
+    mat = np.tile(np.eye(4), (13, 1, 1, 1))
+    if mode == "rotation":
+        angles = np.arange(len(mat))[:, None] * 90.0
+        mat[:, 0, :3, :3] = Rotation.from_euler("z", angles, degrees=True).as_matrix()
+    else:
+        mat[:, 0, 0, 3] = np.arange(len(mat)) * 0.35
+    actual, _, _ = project_motion_limits(mat, np.zeros((1, 3)), [-1], 60, max_energy=0.35, safety=1)
+    rotations = actual[:, 0, :3, :3]
+    cosine = (np.einsum("tij,tij->t", rotations[:-1], rotations[1:]) - 1) * 0.5
+    speed = np.rad2deg(np.arccos(np.clip(cosine, -1, 1))) * 60
+    velocity = np.diff(actual[:, 0, :3, 3], axis=0) * 60
+    energy = 0.5 * np.sum(velocity * velocity, axis=1)
+    assert speed.max() <= 2160 and energy.max() <= 0.35
+    assert speed.max() > 2100 if mode == "rotation" else energy.max() > 0.34
+
+
 def test_curved_step_keeps_a_feasible_energy_bound_even_when_the_first_estimate_overshoots():
     # The first joint rotates the second one's offset. A linear displacement
     # estimate alone (even with eight damped retries) can exceed this limit.
