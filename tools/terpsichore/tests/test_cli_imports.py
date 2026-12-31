@@ -13,7 +13,9 @@ def test_arrangement_choices_follow_the_generator():
     assert ARRANGEMENTS == generation.ARRANGEMENTS == ("study", "phrase", *PATTERNS)
 
 
-@pytest.mark.parametrize("args", [("--version",), ("--help",), ("demo", "--help"), ("rig", "--help")])
+@pytest.mark.parametrize(
+    "args", [("--version",), ("--help",), ("demo", "--help"), ("rig", "--help"), ("sway", "--help")]
+)
 def test_cli_information_needs_no_numerical_backend(args):
     probe = """
 import sys

@@ -93,6 +93,25 @@ def test_grazing_projection_and_unselected_locks():
         HairWave.parse({"chains": ["missing"]}).bind(sway, 15)
 
 
+def test_continuous_spin_replays_the_wind_and_checks_each_lap():
+    from daedalus.physics.lookahead import Options
+
+    sway, sk, base = spin(9)
+    sway.laps = 2
+    wave = dict(chains=list(sway.chains), spin_ranges=[[0, 8]])
+    sway.lookahead = Options.parse(dict(solver="shooting", hair_wave=wave), sway.laps)
+    out, report = sway.run(sk, base, (30, 1))
+    audit = report["lookahead"]
+    (turn,) = audit["hair_wave"]["turns"]
+    assert turn["area_after_m2"] >= turn["area_before_m2"] > 0 and turn["candidates"] == 9
+    assert audit["after_mm"] <= audit["before_mm"] and audit["warmup_s"] == 0
+    sway.lookahead = Options.parse(dict(solver="shooting", hair_wave={**wave, "w_spread": 0}), sway.laps)
+    quiet, report = sway.run(sk, base, (30, 1))
+    assert report["lookahead"]["hair_wave"]["turns"] == []
+    if turn["correction"] is None:
+        np.testing.assert_array_equal(out, quiet)
+
+
 def test_turn_gain_is_local_to_the_selected_chains():
     from dataclasses import replace
 

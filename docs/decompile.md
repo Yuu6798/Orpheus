@@ -55,6 +55,38 @@ uv run --no-sync mv decompile own.mp4 --category self_rendered --creator-signatu
 - `yaw_deg` は舞台に対するカメラの角度、`body_yaw_deg` は身体の回転です。台帳の `joints_m` は身体の回転を掛ける前の座標です。再演時に回転を一度だけ掛けます。
 - 出力は台帳のほかに `model3d-cameras/0.1` 形式の `cameras.json`（T は 1 始まり、`x_shot_id`、カット内のみ球面補間）と `key_anchors.npz` の `joint_names rest_m joints_m confidence` です。座標は m、+Z が上で −Y が正面です。関節表のハッシュも台帳に残します。
 
+## 追跡点から揺れの譜面を作る
+
+`mv decompile-score` は演出台帳と [1 カットの追跡点または編集点](terpsichore.md#揺れの譜面用に観測点を変換する)
+から、髪や袖の 1 軸の動きを編集用に推定します。入力の台帳、元の演技、原画の指定は変更しません。
+
+```sh
+uv sync --locked --project tools/terpsichore
+uv sync --locked --project tools/daedalus
+uv run --no-sync mv decompile-score projects/ledger track.json --out projects/sway-fit --jobs 2 \
+  --terpsichore "$PWD/tools/terpsichore/.venv/bin/terpsichore" \
+  --daedalus "$PWD/tools/daedalus/.venv/bin/daedalus"
+```
+
+両コマンドは信頼できる実行ファイルの絶対パスで指定します。PATH にあれば省略できます。
+Windows では各 `.venv` の `Scripts` にある実行ファイルを使います。
+
+1. Terpsichore が点を `input/plan.json` に変換し、Daedalus が [譜面](daedalus.md#接触を考慮して譜面を推定する)
+   `fit/score.json` と軌道 `fit/preview.npz`、検査報告 `fit/report.json` を作ります。
+2. 根元の駆動、各節の位置・速度・制御加速度、終端の状態の 5 配列がそろい、
+   形が指定どおりで全要素が有限かを確かめます。
+   変換した点列と保存軌道から編集点・保留点・未来の誤差と終端を含む壁の深さを検算します。
+   保存した係数を使って 1 並列で再計算し、譜面・軌道の SHA-256 と検査結果を照合します。
+   一致した場合に限り新しい出力先へ `score_ledger.json` とともに残します。
+3. 編集点と壁の検査を通り、観測区間の保留点で線形補間と PCHIP の両方より RMSE が小さい場合だけ
+   `recommendation` が `review_candidate` になります。保留点がない場合も含め、ほかは `keep_source` です。
+   未来の比較値は別に確認します。編集点や壁の許容差を超える場合は診断を残して終了コード 1 を返します。
+
+この段階で映像は出力しません。`accepted` と `contacts_tested` は常に偽です。
+`mv --response-json decompile-score` では `ok` は結果が返ったことを示します。検査に通ったかは
+`exit_code` が 0 で `result.technical_pass` が真かを照合し、候補の扱いは `result.recommendation` で確認します。
+演技に使う前に [実物での誤差](evaluations.md#接触を含む譜面の保留点と編集点)と実際の姿勢を確認してください。
+
 ## 衣装と体格を替えて全カットを再演する
 
 `mv decompile-recast LEDGER TAKE PROFILE --out OUT` は、確認済みの演出台帳、

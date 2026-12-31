@@ -58,6 +58,8 @@ def _check(sk, sw, model, fps, track, plan):
         or sw.laps != 1
     ):
         raise ValueError("expected a non-looping clip at an integer number of 240 Hz ticks per frame")
+    if sw.lookahead is not None and sw.lookahead.shooting:
+        raise ValueError("partitioned drape has its own boundary solver")
     if (
         sw.wind_field is not None
         or np.any(np.asarray(sw.wind) != 0)

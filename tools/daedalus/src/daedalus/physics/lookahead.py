@@ -27,11 +27,26 @@ class Options:
     lead_s: float = 1.0
     warmup_s: float = 3.0
     hair_wave: HairWave | None = None
+    shooting: bool = False
+    jobs: int = 1
 
     @classmethod
     def parse(cls, values, laps):
+        if type(laps) is not int or laps < 1:
+            raise ValueError("lookahead requires positive laps")
+        if isinstance(values, dict) and values.get("solver") == "shooting":
+            if set(values) - {"solver", "jobs", "limit_mm", "hair_wave"}:
+                raise ValueError("shooting lookahead expects only jobs, limit_mm and hair_wave")
+            jobs = values.get("jobs", 1)
+            if type(jobs) is not int or not 1 <= jobs <= 8:
+                raise ValueError("shooting lookahead jobs must be between 1 and 8")
+            limit = values.get("limit_mm", 0.5)
+            if type(limit) not in (float, int) or not math.isfinite(limit) or limit < 0:
+                raise ValueError("invalid lookahead limit_mm")
+            wave = HairWave.parse(values["hair_wave"]) if "hair_wave" in values else None
+            return cls(limit_mm=limit, warmup_s=0, shooting=True, jobs=jobs, hair_wave=wave)
         if laps != 1:
-            raise ValueError("lookahead requires a non-looping clip (laps=1)")
+            raise ValueError("lookahead requires a non-looping clip (laps=1) or solver=shooting")
         if not isinstance(values, dict) or set(values) - {"lead_s", "warmup_s", "limit_mm", "hair_wave"}:
             raise ValueError("lookahead expects limit_mm, lead_s, warmup_s or hair_wave")
         values = dict(values)
@@ -233,6 +248,10 @@ def depths(notes):
 
 def solve(sway, skeleton, fps, turn, place, air, options, *, way=None):
     """Evaluate one clip. Recompute only chunks whose output or lead-in intersects a chosen pulse."""
+    if options.shooting:
+        from .anticipation import solve_clip
+
+        return solve_clip(sway, skeleton, fps, turn, place, air, options, way)
     n = len(turn)
     fine = Rollout(sway, skeleton, fps, turn, place, air, max(240, sway.rate), way=way)
     spans = list(chunks(n, fps, options.warmup_s))

@@ -128,6 +128,30 @@
     },
     {
       "ids": [
+        "mv.decompile-score"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2027-01-01",
+      "review_basis": "合成の1カットで240 Hzの観測点と台帳の対応、独立したコマンド間の再現性を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "実物の遮蔽と未来のカットでは観測だけで動きを絞れない。",
+      "scope": "1カットの追跡点から揺れの譜面を推定し、係数から軌道を再計算して照合する。",
+      "evidence": [
+        {
+          "path": "docs/decompile.md",
+          "section": "## 追跡点から揺れの譜面を作る",
+          "summary": "1カットの追跡点から揺れの譜面を推定し、係数から軌道を再計算して照合する。"
+        }
+      ],
+      "limitations": [
+        "画素換算は入力した縮尺と基準点に依存する。軌道の見栄えや実際の衣装の貫通は判定しない。"
+      ],
+      "promotion_criteria": [
+        "複数のカメラ・体格の実制作で編集点、保留点、実際の接触を確認する。"
+      ]
+    },
+    {
+      "ids": [
         "mv.decompile-recast"
       ],
       "maturity": "experimental",

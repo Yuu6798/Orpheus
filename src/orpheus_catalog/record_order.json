@@ -227,7 +227,10 @@
     "eval.daedalus.convex_tips.2026-12-31",
     "eval.daedalus.free_seams.2026-12-31",
     "eval.daedalus.current_inputs.2026-12-31",
-    "eval.gate.full_frames.2026-12-31"
+    "eval.gate.full_frames.2026-12-31",
+    "eval.daedalus.score_feedback.2026-12-31",
+    "eval.daedalus.score_held.2026-12-31",
+    "eval.daedalus.shooting_rig.2026-12-31"
   ],
   "assessments": [
     "mv.story",
@@ -319,8 +322,10 @@
     "daedalus.drawings",
     "daedalus.perform",
     "daedalus.score",
+    "terpsichore.sway",
     "terpsichore.recast",
     "daedalus.recast",
+    "mv.decompile-score",
     "mv.decompile-recast",
     "daedalus.demo",
     "daedalus.crops",

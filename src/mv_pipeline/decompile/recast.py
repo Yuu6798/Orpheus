@@ -16,19 +16,23 @@ from ..validate import require
 from . import scene
 
 
-def run(executable, command, *args):
+def run(executable, command, *args, score_diagnostics=False):
     binary = resolve_executable(str(executable))
     require(binary.suffix.lower() not in (".cmd", ".bat"), "独立ツールの実行ファイルを指定してください")
     # Keep the engines' command/accepted contract inside the outer mv response.
     env = os.environ.copy()
     env.pop("ORPHEUS_AGENT", None)
     result = run_captured([binary, command, *args], default_timeout=7200, env=env)
-    if result.returncode:
+    diagnostic = score_diagnostics and command == "score" and result.returncode == 1
+    if result.returncode and not diagnostic:
         message = (result.stderr or result.stdout or "")[-1600:]
         raise PipelineError(f"{binary.name} {command} の実行に失敗しました。{message}")
     record = json.loads(result.stdout)
     require(
-        record.get("ok") is True and record.get("command") == command and record.get("accepted") is False,
+        record.get("ok") is (not diagnostic)
+        and record.get("command") == command
+        and record.get("accepted") is False
+        and (not diagnostic or record.get("technical_pass") is False),
         f"{binary.name} の結果を確認できません",
     )
     return record

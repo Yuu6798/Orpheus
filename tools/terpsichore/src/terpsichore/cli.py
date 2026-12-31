@@ -21,6 +21,9 @@ def parser(parser_class=argparse.ArgumentParser):
     recast = sub.add_parser("recast", help="演出台帳のキメを別の体格と衣装に合わせて動かす")
     for name in ("ledger", "take", "profile", "directory"):
         recast.add_argument(name, type=Path, metavar=name.upper())
+    sway = sub.add_parser("sway", help="演出台帳の1カットから揺れの譜面用の観測・編集点を作る")
+    for name in ("ledger", "track", "directory"):
+        sway.add_argument(name, type=Path, metavar=name.upper())
     demo = sub.add_parser("demo", help="素材不要の振付と model3d レシピを作る")
     demo.add_argument("directory", type=Path)
     demo.add_argument("--bpm", type=float, help="一定のテンポ（既定 120）")
@@ -289,6 +292,10 @@ def _execute_verify(a, directory):
 
 
 def execute(a):
+    if a.cmd == "sway":
+        from .sway import sway
+
+        return sway(a.ledger, a.track, a.directory)
     if a.cmd == "recast":
         from .recast import recast
 

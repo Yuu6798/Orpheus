@@ -1587,6 +1587,430 @@
         "作品の採否"
       ],
       "source": "docs/evaluations.md の「原画予定と入力の照合漏れを防ぐ」"
+    },
+    {
+      "id": "eval.daedalus.score_feedback.2026-12-31",
+      "date": "2026-12-31",
+      "recorded_on": "2026-12-31",
+      "kind": "records_review",
+      "question": "接触を含む過去の揺れから駆動を復元し、未来の演出を数コマの編集点で追加できるか。",
+      "targets": [
+        "daedalus.score",
+        "terpsichore.sway",
+        "mv.decompile-score"
+      ],
+      "design": "原試験の 186 点と正解軌道を使い、240 Hz の合成 14 秒で全成分・外れ値と毛先の誤差を照合した。別途、同じ観測を画素座標に変換し、合成動画の台帳から譜面を再生した。 動く壁の 144 条件で終端を含めて直列再生した。",
+      "results": [
+        {
+          "metric": "known_terms",
+          "label": "正しく復元した駆動成分",
+          "unit": "terms",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "outlier_rows",
+          "label": "一致した外れ値の行",
+          "unit": "点",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "gap",
+          "label": "欠測中の毛先",
+          "unit": "mm",
+          "stat": "rmse",
+          "value": 0.81295
+        },
+        {
+          "metric": "future",
+          "label": "未知の演出がない未来の毛先",
+          "unit": "mm",
+          "stat": "rmse",
+          "value": 1.03378
+        },
+        {
+          "metric": "new_accent",
+          "label": "未知の演出を加えた未来の毛先、編集点ありとなし",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 1.02686,
+          "without": 61.53943
+        },
+        {
+          "metric": "controlled_seam",
+          "label": "60 秒の区間境界の位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 1.2802e-10
+        },
+        {
+          "metric": "moving_wall_pass",
+          "label": "動く壁で 0.5 mm 以内",
+          "unit": "件",
+          "stat": "count",
+          "value": 144,
+          "n": 144
+        },
+        {
+          "metric": "moving_wall_depth",
+          "label": "動く壁の最大貫入",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.34314043
+        },
+        {
+          "metric": "moving_wall_serial",
+          "label": "動く壁での直列再生との最大位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 1.2572e-08
+        }
+      ],
+      "headline": "合成 5 成分と外れ値 4 点を特定。未知の山を加えた未来の誤差は 3 コマの指定で 61.54 mm から 1.03 mm に減った。",
+      "limitations": [
+        "合成時の運動成分は候補辞書に含まれている。",
+        "画素座標は既知の点の換算値。動画から自動追跡していない。",
+        "1 軸の壁と 8 節のモデルに限定。"
+      ],
+      "not_measured": [
+        "未知の物理特性への汎化",
+        "異なる計算環境間のバイト一致",
+        "制作時の速度向上"
+      ],
+      "source": "docs/evaluations.md の「壁の反発を分けた譜面の合成試験」"
+    },
+    {
+      "id": "eval.daedalus.score_held.2026-12-31",
+      "date": "2026-12-31",
+      "recorded_on": "2026-12-31",
+      "kind": "records_review",
+      "question": "合成試験での精度を実物の演技に由来する欠測区間でも得られるか。",
+      "targets": [
+        "daedalus.score"
+      ],
+      "design": "保存姿勢 2 件と再計算 2 区間で、旧版と同じ 1,361 保留点の RMSE を比較した。各束の 3 コマに編集点を加え、残る 1,274 点と編集点の残差も測った。 別に、根元の実測変位を直接指定した 34 本で、壁と毛先を原版 Round 4 と比較した。 さらに台帳経由の再生を直接計算と照合し、別にノイズのない 3 軸を独立に推定して胴体までの距離を測った。",
+      "results": [
+        {
+          "metric": "held_tip_old",
+          "label": "毛先の保留点、1.0 と 0.1",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 121.1016,
+          "without": 158.2868
+        },
+        {
+          "metric": "held_tip_linear",
+          "label": "毛先の保留点、1.0 と線形補間",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 121.1016,
+          "without": 79.1497
+        },
+        {
+          "metric": "held_tip_pchip",
+          "label": "毛先の保留点、1.0 と PCHIP",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 121.1016,
+          "without": 77.6864
+        },
+        {
+          "metric": "beats_both",
+          "label": "両補間より正確な束",
+          "unit": "束",
+          "stat": "count",
+          "value": 2,
+          "n": 29
+        },
+        {
+          "metric": "pin_residual",
+          "label": "8 mm を超える編集点がある束",
+          "unit": "束",
+          "stat": "count",
+          "value": 29,
+          "n": 29
+        },
+        {
+          "metric": "replay",
+          "label": "譜面と軌道の再生一致",
+          "unit": "件",
+          "stat": "count",
+          "value": 58,
+          "n": 58
+        },
+        {
+          "metric": "pinned_tip_linear",
+          "label": "編集点を除いた毛先、1.0 と線形補間",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 107.4632,
+          "without": 53.3788
+        },
+        {
+          "metric": "pinned_tip_pchip",
+          "label": "編集点を除いた毛先、1.0 と PCHIP",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 107.4632,
+          "without": 51.5597
+        },
+        {
+          "metric": "pin_max",
+          "label": "編集点の最大残差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 691.64671
+        },
+        {
+          "metric": "driven_over",
+          "label": "根元の直接駆動で 0.5 mm 超、1.0 と原版 Round 4",
+          "unit": "本",
+          "stat": "count",
+          "with": 0,
+          "without": 9
+        },
+        {
+          "metric": "driven_max",
+          "label": "根元の直接駆動での貫入、1.0 と原版 Round 4",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0,
+          "without": 5.9048
+        },
+        {
+          "metric": "driven_tip",
+          "label": "根元の直接駆動での毛先、1.0 と原版 Round 4",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 113.5591,
+          "without": 113.7221
+        },
+        {
+          "metric": "driven_serial",
+          "label": "2 周を含む直接駆動 39 本と原版の直列再生との位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 1.21202e-08
+        },
+        {
+          "metric": "ledger_replay",
+          "label": "台帳経由の譜面・軌道と直接計算の一致",
+          "unit": "件",
+          "stat": "count",
+          "value": 58,
+          "n": 58
+        },
+        {
+          "metric": "ledger_review",
+          "label": "台帳経由で確認候補になった結果",
+          "unit": "件",
+          "stat": "count",
+          "value": 2,
+          "n": 58
+        },
+        {
+          "metric": "separate_axes_over",
+          "label": "3 軸を重ねて 0.5 mm 超、1.0 の X に壁ありと壁なし",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 72,
+          "without": 67
+        },
+        {
+          "metric": "separate_axes_original",
+          "label": "3 軸を重ねて 0.5 mm 超、X に壁を置いた 1.0 と原版 4b",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 72,
+          "without": 59
+        },
+        {
+          "metric": "separate_axes_peak",
+          "label": "3 軸を重ねた貫入、X に壁を置いた 1.0 と原版 4b",
+          "unit": "mm",
+          "stat": "max",
+          "with": 82.3859,
+          "without": 62.1282
+        },
+        {
+          "metric": "separate_axes_check",
+          "label": "立体で 2 通りの貫入判定が一致した点",
+          "unit": "点",
+          "stat": "count",
+          "value": 139584,
+          "n": 139584
+        }
+      ],
+      "headline": "実物の 29 束で毛先の誤差は旧版より減ったが、線形と PCHIP の両方を上回ったのは 2 束。",
+      "limitations": [
+        "頭を基準とした 1 軸の毛束で、壁は比較用の固定値。",
+        "再計算した 2 区間の元の全配列との同一性は未確認。",
+        "直接駆動は H1 だけ原版 1 秒区切りと 1.0 の 2 秒区切りで比較。追加の 60 秒は同じ 30 秒を 2 周した。",
+        "台帳の動画は実測した変位のグラフで、観測点を別に入力した。3 軸の試験は既知の頭の動きと遠位 4 点を使った。"
+      ],
+      "not_measured": [
+        "実写の毛先に対する誤差",
+        "実際の体表との接触",
+        "作品の採否"
+      ],
+      "source": "docs/evaluations.md の「接触を含む譜面の保留点と編集点」"
+    },
+    {
+      "id": "eval.daedalus.shooting_rig.2026-12-31",
+      "date": "2026-12-31",
+      "recorded_on": "2026-12-31",
+      "kind": "records_review",
+      "question": "2 秒ごとの予測から得た補正を実物の 3D の鎖で解き直すと、棒との干渉は減るか。",
+      "targets": [
+        "daedalus.build"
+      ],
+      "design": "実物の骨格と保存した姿勢を使い、紫電 H1 の 150 コマと白夜の全 12 カット 360 コマを、同じ初期化で補正の前後に分けて比較した。紫電 H1 は並列数を変えた 1 周と 2 周目も照合した。紫電 H1 の 60 コマ目で右袖の 1 節の方向を球面上で調べた。同じ入力で、1 秒区切りに最長 3 秒の助走を使う従来方式も 1 周ずつ計算した。",
+      "results": [
+        {
+          "metric": "first_over",
+          "label": "紫電 H1 の上限超過",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 25,
+          "without": 100
+        },
+        {
+          "metric": "first_depth",
+          "label": "紫電 H1 の深さ",
+          "unit": "mm",
+          "stat": "max",
+          "with": 15.70511,
+          "without": 59.90234
+        },
+        {
+          "metric": "second_over",
+          "label": "白夜の上限超過",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 9
+        },
+        {
+          "metric": "second_depth",
+          "label": "白夜の深さ",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.46898,
+          "without": 10.79874
+        },
+        {
+          "metric": "other_shots",
+          "label": "白夜で元の姿勢と同じカット",
+          "unit": "カット",
+          "stat": "count",
+          "value": 11,
+          "n": 12
+        },
+        {
+          "metric": "first_displacement",
+          "label": "紫電 H1 の局所補正での端点の移動",
+          "unit": "mm",
+          "stat": "max",
+          "value": 48.71352
+        },
+        {
+          "metric": "second_displacement",
+          "label": "紫電 H1 の 2 周目の局所補正での端点の移動",
+          "unit": "mm",
+          "stat": "max",
+          "value": 72.74162
+        },
+        {
+          "metric": "byakuya_displacement",
+          "label": "白夜の局所補正での端点の移動",
+          "unit": "mm",
+          "stat": "max",
+          "value": 16.5831
+        },
+        {
+          "metric": "right_sleeve_depth",
+          "label": "紫電 H1 の 60 コマ目、右袖の最初の 1 節の貫入",
+          "unit": "mm",
+          "stat": "max",
+          "value": 15.16256
+        },
+        {
+          "metric": "h1_legacy_count",
+          "label": "紫電 H1 の上限超過、1.0 と従来の先読みの補正後",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 25,
+          "without": 99
+        },
+        {
+          "metric": "h1_legacy_base_count",
+          "label": "紫電 H1 の上限超過、従来の先読みの補正前",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 99
+        },
+        {
+          "metric": "h1_legacy_max",
+          "label": "紫電 H1 の深さ、1.0 と従来の先読みの補正後",
+          "unit": "mm",
+          "stat": "max",
+          "with": 15.70511,
+          "without": 59.90234
+        },
+        {
+          "metric": "h1_legacy_base_max",
+          "label": "紫電 H1 の深さ、従来の先読みの補正前",
+          "unit": "mm",
+          "stat": "max",
+          "value": 59.90234
+        },
+        {
+          "metric": "byakuya_legacy_count",
+          "label": "白夜 の上限超過、1.0 と従来の先読みの補正後",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 7
+        },
+        {
+          "metric": "byakuya_legacy_base_count",
+          "label": "白夜 の上限超過、従来の先読みの補正前",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 9
+        },
+        {
+          "metric": "byakuya_legacy_max",
+          "label": "白夜 の深さ、1.0 と従来の先読みの補正後",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.46898,
+          "without": 3.53153
+        },
+        {
+          "metric": "byakuya_legacy_base_max",
+          "label": "白夜 の深さ、従来の先読みの補正前",
+          "unit": "mm",
+          "stat": "max",
+          "value": 10.79874
+        }
+      ],
+      "headline": "0.5 mm を超えたコマは白夜で 9 から 0、紫電 H1 で 100 から 25。紫電 H1 は基準未達。",
+      "limitations": [
+        "各コマの鎖と棒に対する検査。メッシュの面やコマ間の連続衝突は含まない。",
+        "紫電 H1 の 2 周目は非周期入力を反復した検査。",
+        "紫電 H1 の右袖は 60 コマ目で根元と長さを固定すると、さらに 53.86 度以上の回転が必要。1 節だけの検算。",
+        "従来方式と 1.0 では区間ごとの初期化が異なる。補正前の値はそれぞれの方式で測定した。"
+      ],
+      "not_measured": [
+        "衣装と肌の表面全体の接触",
+        "作品の採否",
+        "他の体格での精度"
+      ],
+      "source": "docs/evaluations.md の「二秒区間の先読みと実物の鎖」"
     }
   ]
 }

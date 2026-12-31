@@ -180,3 +180,26 @@ def test_invalid_inputs_dont_publish(tmp_path, mode):
     with pytest.raises(ValueError):
         recast(source, take, profile, tmp_path / "bad")
     assert not (tmp_path / "bad").exists()
+
+
+def test_sway_reads_a_reviewed_joint_only_on_the_requested_shot(tmp_path):
+    from terpsichore.sway import TRACK, sway
+
+    ledger, _, _ = setup(tmp_path)
+    path = ledger / "video_ledger.json"
+    data = json.loads(path.read_text(encoding="utf8"))
+    data["source_provenance"]["source_sha256"] = "c" * 64
+    save(path, **data)
+    track = save(
+        tmp_path / "track.json",
+        schema_version=TRACK,
+        source_sha256="c" * 64,
+        shot_id=1,
+        limit_m=0.5,
+        joint=dict(name=NAMES[9], axis_xyz=[1, 0, 0]),
+    )
+    out = tmp_path / "out"
+    sway(ledger, track, out)
+    plan = json.loads((out / "plan.json").read_text(encoding="utf8"))
+    assert plan["frames"] == 128 and plan["observations"] == []
+    assert plan["pins"] == [[0, -1, 0.0], [120, -1, pytest.approx(0.21)]]

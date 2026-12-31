@@ -43,6 +43,8 @@ _DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
     ("lipsync",): {},
     ("decompile",): {"external_process": "always", "tools": ["ffmpeg"],
                      "external_process_note": "動画と音声をローカルで復号する"},
+    ("decompile-score",): {"external_process": "always", "tools": ["separate-python"],
+                           "external_process_note": "Terpsichore と Daedalus をローカルで起動する"},
     ("decompile-recast",): {"external_process": "always", "tools": ["separate-python", "ffmpeg"],
                             "external_process_note": "Terpsichore、Daedalus、Aether と FFmpeg をローカルで起動する"},
     ("mouth-track",): {"external_process": "always", "tools": ["ffmpeg"],

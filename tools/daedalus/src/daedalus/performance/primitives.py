@@ -14,7 +14,7 @@ MAX_TERMS = 9
 FREQUENCIES = [i / 100 for i in range(25, 420, 10)]
 
 
-def dictionary(frames, frequencies):
+def dictionary(frames, frequencies, *, accent_stop=None):
     t = np.arange(frames) / RATE
     waves = {}
     for frequency in frequencies:
@@ -25,7 +25,7 @@ def dictionary(frames, frequencies):
         phase = i / 5
         distance = (t - phase + 2) % 4 - 2
         waves[f"phrase4s(phase={phase:.2f}s)"] = np.exp(-((distance / 0.16) ** 2))
-    for tick in range(2 * RATE // 5, frames, RATE // 5):
+    for tick in range(2 * RATE // 5, frames if accent_stop is None else accent_stop, RATE // 5):
         centre = tick / RATE
         waves[f"accent(t={centre:.2f}s)"] = np.exp(-(((t - centre) / 0.16) ** 2))
     return list(waves), np.column_stack(list(waves.values()))
@@ -117,11 +117,15 @@ def drive_from(basis, weights, limit):
     return drive
 
 
+def mdl_cost(size, count):
+    return float(np.log2(size) + 1.25 * np.log2(count))
+
+
 def discover(basis, ticks, links, values, pinned, limit):
     # Two-part MDL in the same units as the robust data loss. Always charge
     # for identifying an atom in the original dictionary, even while pruning.
     size = basis.shape[1]
-    penalty = float(SIGMA**2 * np.log(2) * (np.log2(size) + 1.25 * np.log2(len(values))))
+    penalty = float(SIGMA**2 * np.log(2) * mdl_cost(size, len(values)))
     matrix = response(basis, ticks, links)
     selected = _choose(matrix, values, pinned, limit, penalty, grow=True)
     support = list(selected.support)

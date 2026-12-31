@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "daedalus-sway-score/1.0",
+  "title": "指定した期間の揺れの譜面・観測または既知の根元駆動",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "units", "rate", "frames", "limit_m"],
+  "properties": {
+    "schema_version": {"const": "daedalus-sway-score/1.0"},
+    "units": {"const": "m"},
+    "rate": {"const": 240},
+    "frames": {"type": "integer", "minimum": 2, "maximum": 14400},
+    "observed_frames": {"type": "integer", "minimum": 1, "maximum": 14400},
+    "limit_m": {"type": "number", "exclusiveMinimum": 0},
+    "pin_tolerance_mm": {"type": "number", "minimum": 0},
+    "profile": {"enum": ["whip", "sway"]},
+    "boundary": {"enum": ["rest", "periodic"]},
+    "laps": {"type": "integer", "minimum": 1, "maximum": 72000},
+    "frequencies_hz": {
+      "type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true,
+      "items": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 120}
+    },
+    "wall": {"$ref": "#/$defs/wall"},
+    "pins": {"$ref": "#/$defs/rows"},
+    "observations": {"$ref": "#/$defs/rows"},
+    "check": {"$ref": "#/$defs/rows"},
+    "drive_m": {"type": "array", "minItems": 2, "maxItems": 14400, "items": {"type": "number"}},
+    "coefficients": {
+      "type": "object",
+      "propertyNames": {"pattern": "^((sin|cos)\\([0-9]+\\.[0-9]{2}Hz\\)|(phrase4s\\(phase=|accent\\(t=)[0-9]+\\.[0-9]{2}s\\))$"},
+      "additionalProperties": {"type": "number"}
+    }
+  },
+  "oneOf": [{"required": ["observations"]}, {"required": ["coefficients"]}, {"required": ["drive_m"]}],
+  "if": {"required": ["observations"]},
+  "then": {"properties": {"profile": {"const": "whip"}, "boundary": {"const": "rest"}, "laps": {"const": 1}}},
+  "else": {"not": {"anyOf": [{"required": ["observed_frames"]}, {"required": ["check"]}]}},
+  "$defs": {
+    "rows": {
+      "type": "array", "maxItems": 14400,
+      "items": {
+        "type": "array", "minItems": 3, "maxItems": 3,
+        "prefixItems": [
+          {"type": "integer", "minimum": 0, "maximum": 14399},
+          {"type": "integer", "minimum": -1, "maximum": 7},
+          {"type": "number"}
+        ]
+      }
+    },
+    "wall": {
+      "type": ["null", "object"], "additionalProperties": false, "required": ["links", "lower_m"],
+      "properties": {
+        "links": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": {"type": "integer", "minimum": 0, "maximum": 7}},
+        "margin_mm": {"type": "number", "exclusiveMinimum": 0},
+        "lower_m": {"oneOf": [
+          {"type": "number"},
+          {"type": "array", "minItems": 2, "maxItems": 14401, "items": {
+            "type": "array", "minItems": 2, "maxItems": 2,
+            "prefixItems": [{"type": "integer", "minimum": 0, "maximum": 14400}, {"type": "number"}]
+          }}
+        ]}
+      }
+    }
+  }
+}

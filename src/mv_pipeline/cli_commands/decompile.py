@@ -26,6 +26,14 @@ def _decompile_parser(commands):
     p.add_argument("--marks", type=Path, help="確認済みのキメの関節と手足の面積を指定する JSON")
     p.add_argument("--out", type=Path, required=True, help="台帳を保存する新しいフォルダー")
 
+    score = commands.add_parser("decompile-score", help="演出台帳と追跡点から1カットの揺れの譜面を推定し再生する")
+    score.add_argument("ledger", type=Path, help="動画の演出台帳のフォルダー")
+    score.add_argument("track", type=Path, help="1カットの観測点と編集点の JSON")
+    score.add_argument("--out", type=Path, required=True, help="譜面と検算結果を置く新しいフォルダー")
+    score.add_argument("--jobs", type=int, default=1, help="2秒区間の並列数（1〜8）")
+    score.add_argument("--daedalus", default="daedalus", help="daedalus のコマンド名または実行ファイルの絶対パス")
+    score.add_argument("--terpsichore", default="terpsichore", help="terpsichore のコマンド名または実行ファイルの絶対パス")
+
     r = commands.add_parser("decompile-recast", help="演出台帳を別体格・別衣装で再演する")
     r.add_argument("ledger", type=Path, help="確認済みのキメとカメラを含む演出台帳のフォルダー")
     r.add_argument("take", type=Path, help="差し替え用の鎖を保存した Daedalus モデル")
@@ -38,6 +46,23 @@ def _decompile_parser(commands):
         ("aether", "aether のコマンド名または実行ファイルの絶対パス"),
     ):
         r.add_argument("--" + name, default=name, help=description)
+
+
+def decompile_score_command(args):
+    _require_fx()
+    from ..decompile.sway import compile_score
+    from ..io import PipelineError
+
+    try:
+        result = compile_score(
+            args.ledger, args.track, args.out,
+            terpsichore=args.terpsichore, daedalus=args.daedalus, jobs=args.jobs,
+        )
+    except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        raise PipelineError(f"揺れの譜面の入力または出力が不正です。{exc}") from exc
+    if not result["technical_pass"]:
+        args.failed = 1
+    return result
 
 
 def recast_command(args):
