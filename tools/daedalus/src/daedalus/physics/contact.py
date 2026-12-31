@@ -16,7 +16,16 @@ from ..contract import destination, hashes, write
 from ..preflight_data import Inputs, number, object_field
 from ..rig.skinning import blend
 from . import contact_tips
-from .body_distance import DEFAULT_GRID_MM, Grid, grid_identity, grid_pitch, normalize, receiver, smooth_min
+from .body_distance import (
+    DEFAULT_GRID_MM,
+    Grid,
+    grid_identity,
+    grid_pitch,
+    normalize,
+    receiver,
+    reliable_clearance,
+    smooth_min,
+)
 from .contact_relay import assemble, prepare_jobs
 from .ledger import Ledger
 from .motion_relay import actor, integrate
@@ -415,6 +424,23 @@ def _work(jobs, groups, arrays, settings, backend):
     return sorted(results, key=lambda r: r[0]), count
 
 
+def _margin(config, pitch, clearance):
+    """Check the grid margin only. This says nothing about solver convergence or face interiors."""
+    needed = reliable_clearance(pitch)
+    # A cut or a skinned carrier adds errors that the size of a cell does not bound.
+    approximate = sorted(
+        name
+        for name, item in config["receivers"].items()
+        if "skin_step_mm" in item or item.get("enclosure", "closed") != "closed"
+    )
+    return dict(
+        clearance_mm=clearance,
+        needed_mm=needed,
+        approximate_receivers=approximate,
+        covered=not approximate and clearance - 1e-5 >= needed,
+    )
+
+
 def contact(
     take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, motion_fps=None, reuse=None, backend="numpy"
 ):
@@ -441,10 +467,12 @@ def contact(
     config = inputs.optional("plan", plan)
     receivers, groups = layout(track, config)
     pitch = float(config.get("grid_mm", DEFAULT_GRID_MM))  # validated by layout, including full reuse
-    clearance = number(config.get("clearance_mm", 1.5), "clearance_mm")
+    # 7/8 is just above sqrt(3)/2. Explicit artistic choices remain in force.
+    clearance = number(config.get("clearance_mm", max(1.5, 0.875 * pitch)), "clearance_mm")
     join = number(config.get("join_mm", 2), "join_mm")
     if clearance + join / 4 > 3 * pitch:
         raise ValueError("spacing or clearance outside the padded volume")
+    margin = _margin(config, pitch, clearance)
     out = Path(target).resolve()
     if out.is_relative_to(inputs.folder) or out in inputs.paths:
         raise ValueError("output must be separate from inputs")
@@ -491,6 +519,7 @@ def contact(
                 accepted=False,
                 inputs=inputs.records,
                 grid_mm=pitch,
+                margin=margin,
                 grids=keys,
                 relay=ledger.report(dynamic, static, motion_hashes),
                 groups=metrics,
@@ -505,6 +534,7 @@ def contact(
         groups=len(groups),
         workers=max(count, integrators),
         backend=backend,
+        margin_covered=margin["covered"],
         reused_chunks=ledger.hits,
         computed_chunks=ledger.work,
     )

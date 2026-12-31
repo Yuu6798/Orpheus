@@ -242,7 +242,10 @@ uv run mv gate preflight projects/check/preflight.json --strict --take projects/
 ```
 
 通常は 4 項目、実表面の検査では 5 項目と全体の整合を確認します。
-入力の SHA-256 を報告の `inputs` と照合します。`--take` は `manifest.json` のあるディレクトリです。記録済みのモデル、骨格、仕様、リグも照合します。
+入力の SHA-256 を報告の `inputs` と照合します。`--take` には `manifest.json` のあるディレクトリを指定します。
+Daedalus デモの親ディレクトリを指定した場合は、直下に `manifest.json` がないときだけ `take/manifest.json` を探します。
+報告に書かれたパスはたどりません。記録済みのモデル、骨格、仕様、リグも同じテイクで照合します。
+子の `take` や照合するファイルへのシンボリックリンクは使えません。報告の出力先はテイクの外にしてください。
 原画計画に投影点を使ったときは `--anchors curve/anchors.npz`、手足の拡大用の別姿勢には `--drawing-poses`、布の補正を使ったときは `--cloth`、実表面検査には `--surface-plan` も付けます。
 同名のまま内容を変えても、古い報告は `fail` です。照合値がない場合は `not_recorded`、指定漏れは `not_run` です。報告に書かれたパスをたどりません。
 警告も止める場合は `--fail-on-warn` を追加します。終了コード 0 と `technical_pass: true` を確認してから描画に進みます。

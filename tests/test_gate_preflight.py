@@ -162,6 +162,53 @@ def test_each_recorded_input_is_required_and_compared_in_both_paths(tmp_path):
         path.write_bytes(key.encode())
 
 
+def test_demo_take_folder_compares_only_the_selected_take_and_protects_its_files(tmp_path):
+    source, poses, keys = report_file(tmp_path)
+    data = get(source)
+    demo = tmp_path / "demo"
+    take = demo / "take"
+    take.mkdir(parents=True)
+    for key in ("take", "model"):
+        path = take / preflight.MEMBERS[key]
+        path.write_bytes(key.encode())
+        data["inputs"][key] = dict(name="../ignored", sha256=sha256(path))
+    atomic_json(source, data)
+
+    args = ("gate", "preflight", source, "--strict", "--poses", poses, "--keys", keys, "--take", demo)
+    assert run_cli(*args, "--out", demo / "report")[0] == 0
+    rule = dict(report=source.name, poses=poses.name, keys=keys.name, take=demo.name)
+    gate, _ = checks.run(config(tmp_path, rule), strict=True)
+    assert gate["preflight"]["status"] == "pass"
+    with pytest.raises(PipelineError):
+        preflight.run(source, take / "reports", poses, keys, take=demo)
+    assert not (take / "reports").exists()
+
+    model = take / "model.npz"
+    model.write_bytes(b"changed")
+    code, stale, _ = run_cli(*args)
+    assert code == 1 and stale["status"] == "fail"
+    assert [c["check"] for c in stale["checks"] if c["status"] == "fail"] == ["model_sha256"]
+    model.write_bytes(b"model")
+    # A top-level manifest always takes precedence, even if the nested one matches.
+    (demo / "manifest.json").write_bytes(b"another take")
+    (demo / "model.npz").write_bytes(b"model")
+    assert run_cli(*args)[0] == 1
+
+
+def test_demo_take_rejects_nested_links(tmp_path):
+    demo = tmp_path / "demo"
+    demo.mkdir()
+    original = tmp_path / "other"
+    original.mkdir()
+    (original / "manifest.json").write_bytes(b"take")
+    try:
+        (demo / "take").symlink_to(original, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink unavailable")
+    with pytest.raises(PipelineError, match="リンク"):
+        preflight.measure(*report_file(tmp_path), take=demo)
+
+
 def test_legacy_and_current_incomplete_reports_never_pass(tmp_path):
     source, poses, keys = report_file(tmp_path, {"iris_occlusion": "partial"})
     for flag in (True, False):
