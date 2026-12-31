@@ -427,7 +427,6 @@ def _inspect_dance_gated(gate_config, run, sp, data, plan, sung, video, record, 
         rows[stage]["gate_status"] = item["status"]
     _set(rows, "verification", "fail" if report["overall"] == "fail" else "pass",
          f"現在のrunでgateを再実行: {report['overall']}。必須項目は各工程で別途照合", [config_path])
-    rows["verification"]["gate_status"] = report["overall"]       # 見ていない検査があれば pass_with_skips のまま残す
     return report
 
 
@@ -566,6 +565,9 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
         gate = workflow_chain.inspect(target, plan, rows, chain_path, gate_config, out, media)
     else:
         gate = _inspect_dance(target, plan, rows, run_dir, gate_config, out, media)
+    if gate is not None:
+        # 工程の成否と、未検査を含む gate 自体の結果は分けて残す。
+        rows["verification"]["gate_status"] = gate["overall"]
     if INSPECTION in rows:
         _attempt(rows, INSPECTION, lambda: _inspection(rows, list(inspect_reports), media))
     for stage, reason in plan["omissions"].items():

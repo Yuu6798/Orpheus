@@ -135,6 +135,7 @@
   "daedalus.preflight": [
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
     {"name": "out", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "OUT", "action": "_StoreAction"},
+    {"name": "drawing_poses", "options": ["--drawing-poses"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "poses", "options": ["--poses"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "surface_plan", "options": ["--surface-plan"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "surface_backend", "options": ["--surface-backend"], "required": false, "nargs": null, "type": null, "choices": ["numpy", "numba"], "default": "numpy", "metavar": null, "action": "_StoreAction"},

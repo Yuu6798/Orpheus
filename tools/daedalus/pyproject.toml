@@ -157,6 +157,7 @@ only-include = [
     "src/daedalus/physics/contact.py",
     "src/daedalus/physics/contact_kernel.py",
     "src/daedalus/physics/contact_relay.py",
+    "src/daedalus/physics/contact_tips.py",
     "src/daedalus/physics/drape/__init__.py",
     "src/daedalus/physics/drape/barriers.py",
     "src/daedalus/physics/drape/cells.py",

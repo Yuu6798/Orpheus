@@ -140,7 +140,7 @@ def interpolation_risk(track, camera, keys, strict):
         radii = radii / screen[:, :, 2]
     events, maximum = _events(list(sensors), screen, radii, keys)
     recommended = sorted({e["frame"] for e in events})
-    missed = sorted(set(recommended) - set(keys)) if keys is not None else []
+    missed = sorted(set(recommended) - set(keys)) if keys else []
     plan.update(recommended_direct_frames=recommended, unkeyed_risk_frames=missed, events=events)
     metrics = dict(
         sensors=list(sensors),
@@ -148,11 +148,14 @@ def interpolation_risk(track, camera, keys, strict):
         planned_keys=keys,
         images_opened=0,
         recommended_count=len(recommended),
-        unkeyed_count=len(missed) if keys is not None else None,
+        unkeyed_count=len(missed) if keys else None,
         predicted_reach="measured" if keys else "not_run",
     )
-    status = "info" if keys is None else "pass"
+    if not keys:
+        message = f"{len(recommended)} direct frames, need nonempty --keys to measure predicted reach"
+        return row(check, "partial", message, metrics), plan
+    status = "pass"
     if missed:
         status = "fail" if strict else "warn"
-    message = f"{len(recommended)} direct frames" + (f", {len(missed)} not planned" if keys is not None else "")
+    message = f"{len(recommended)} direct frames, {len(missed)} not planned"
     return row(check, status, message, metrics, [dict(frame=f) for f in missed]), plan

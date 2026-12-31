@@ -267,6 +267,9 @@
 - `video`（入力）: 書き出した動画。`frames`（入力。`render.stage`・`render.title` の描いたコマの一覧 `model3d-frames/0.1`）か、`frames_dir`（コマのフォルダ `f<T>.png`）と `range`（`[最初の T, 最後の T]`）でもとのコマ。一覧なら、`render.assemble` と同じく、一覧の sha256 と今のファイルが違えば止める。
 - `first`: 動画の 0 番目のコマの T（既定は、もとのコマの最初の T）。動画の n 番目のコマ（復号した順）を T = `first` + n とする。
 - 比べる T: `at`（T の並び）か、もとのコマの最初から最後まで両端を含む `count` 個（既定 8）。
+  連番は範囲で、離れた番号は半分ずつに分けて FFmpeg の抽出式にする。
+  元画像は前後 `offset` の範囲を保持する。動画側は抽出した全コマを一度に RGB に戻すので、
+  画素だけで幅 × 高さ × 抽出コマ数 × 3 バイト必要（[全コマでの検証](../evaluations.md#書き出しの検品と全コマの照合)）。
 - `offset`（既定 5）、`ratio`（既定 0.5）、`still`（既定 1.0）、`max_mean_abs`（任意）、`ffmpeg`（`render.assemble` と同じ探し方）。
 
 **比べ方**:

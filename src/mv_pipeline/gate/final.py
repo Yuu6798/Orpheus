@@ -1,6 +1,6 @@
 """3D の描画から書き出した動画の検査を、1 枚の表にする（`mv gate final`。実験的）。
 
-    mv gate final VIDEO [--video-frames REPORT] [--show REPORT …] [--width W --height H --fps F --frames N] [--no-audio]
+    mv gate final VIDEO --strict --video-frames REPORT --show REPORT [--show REPORT …] [--width W --height H --fps F --frames N] [--no-audio]
                         [--min-last-mean 0.02] [--out DIR]
 
 リポジトリ外の 4 作目の 3D のダンスで、本番の書き出しのたびに、動画の構造・取り出したコマの照らし合わせ・最後のコマ・影の領域の
@@ -22,7 +22,7 @@
   ことを確かめる。暗転で終わる動画では `--min-last-mean 0`）。
 
 全体の `status`: どれかの行が不合格なら `fail`（終了コード 1）。不合格が無く、渡していない行（`not_run`）か記録の無い行
-（`not_recorded`）か見ていない期待のある行（`partial`）があれば `incomplete`（終了コード 0。合格扱いにしない）。全部の行が合格なら `pass`。
+（`not_recorded`）か見ていない期待のある行（`partial`）があれば `incomplete`（終了コード 1）。全部の検査が済んだ `pass` だけが終了コード 0。
 出力（既定は動画の隣の `<動画の名前>_final_report/`）は final_report.json（`gate-final-report/0.1`）。
 """
 import json
@@ -143,6 +143,14 @@ def last_frame_row(video, frames, min_mean):
     return {**row, "status": "pass", "summary": f"最後のコマの明るさの平均 {mean:.3f}"}
 
 
+def _show_count(parts):
+    """Count distinct consecutive T values, allowing overlapping chunks and a nonzero start."""
+    if not parts or any(not part["Ts"] for part in parts):
+        return None
+    times = {t for part in parts for t in part["Ts"]}
+    return len(times) if max(times) - min(times) + 1 == len(times) else None
+
+
 def expected_from(parts, width, height, fps, frames):
     """省いた期待の大きさ・fps・コマの数を、render.show の報告から埋める。大きさと fps はどの報告も同じとき（幅と高さは別々に）、
     コマの数は描いた T を合わせた数が 1 ずつ続くとき。どこから来たかも返す。"""
@@ -157,9 +165,8 @@ def expected_from(parts, width, height, fps, frames):
             height, source["height"] = h, "show"
     if fps is None and len(rates) == 1:
         fps, source["fps"] = next(iter(rates)), "show"
-    Ts = sorted({T for p in parts for T in p["Ts"]})
-    if frames is None and Ts and Ts == list(range(Ts[0], Ts[0] + len(Ts))):
-        frames, source["frames"] = len(Ts), "show"
+    if frames is None and (shown := _show_count(parts)) is not None:
+        frames, source["frames"] = shown, "show"
     return width, height, fps, frames, source
 
 
@@ -177,6 +184,9 @@ def measure(video, video_frames=None, shows=(), width=None, height=None, fps=Non
     width, height, fps, frames, filled = expected_from(parts, width, height, fps, frames)
     audio_s = frames / fps if audio and frames and fps else None
     checks = probe.check_video(video, width=width, height=height, fps=fps, frames=frames, audio=audio, audio_s=audio_s, bt709=True)
+    # --frames specifies the expected video length. It cannot supply missing shadow measurements.
+    if shadow["status"] == "pass" and _show_count(parts) != checks.get("frames"):
+        shadow.update(status="partial", summary="--show の描画コマが動画全体の連番に対応しません。全区間の報告が必要です")
     video_info = checks.get("video") or {}
     expected = {"width": width, "height": height, "fps": fps, "frames": frames, "audio": audio, "audio_s": audio_s, "bt709": True}
     unchecked = [key for key in ("width", "height", "fps", "frames") if expected[key] is None]

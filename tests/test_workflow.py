@@ -260,6 +260,9 @@ def test_real_full_dance_requires_run_and_current_gate(dance):
     assert rows(report)["beats"]["gate_status"] == "pass"
     assert rows(report)["verification"]["gate_status"] == report["gate"]["overall"] == "pass_with_skips"
     assert rows(report)["lyrics"]["status"] == "not_applicable"
+    strict = workflow.check(plan, run_dir=run, gate_config=root / "gate.json", strict=True)
+    assert strict["overall"] == "incomplete" and not strict["requirements_met"]
+    assert rows(strict)["verification"]["gate_status"] == "pass_with_skips"
 
 
 @pytest.mark.parametrize("change", ["partial", "scaled", "stale", "timeline", "wrong_gate", "dropped_downbeats"])
@@ -293,6 +296,7 @@ def test_failed_beat_alignment_is_not_waived(dance):
     report = dance_check(dance)
     assert report["overall"] == "failed"
     assert rows(report)["beats"]["status"] == rows(report)["beats"]["observed_status"] == "fail"
+    assert rows(report)["verification"]["gate_status"] == report["gate"]["overall"] == "fail"
 
 
 def test_missing_dance_beats_can_only_be_explicitly_omitted(dance):

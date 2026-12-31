@@ -95,6 +95,7 @@ def preflight(
     ground_limit_mm=4.0,
     scrub_limit_mm=100.0,
     strict_keys=False,
+    drawing_poses=None,
 ):
     limit = number(bar_limit_mm, "bar_limit_mm")
     fail = number(bar_fail_mm, "bar_fail_mm", limit)
@@ -119,7 +120,12 @@ def preflight(
         lens = Camera(view, track.coords) if camera is not None else None
     hits, accents = _beats(inputs.optional("beats", beats), track)
     scheduled = inputs.optional("keys", keys)
-    if isinstance(scheduled, dict) and scheduled.get("schema_version") == "aether-key-plan/0.1":
+    sealed = isinstance(scheduled, dict) and scheduled.get("schema_version") == "aether-key-plan/0.1"
+    if drawing_poses is not None:
+        if not sealed:
+            raise ValueError("--drawing-poses requires a sealed key plan")
+        inputs.record("drawing_poses", drawing_poses)
+    if sealed:
         from .inbetween.projection import sealed_frames
 
         direct = sealed_frames(inputs, keys, scheduled, lens)
@@ -152,7 +158,7 @@ def preflight(
     report = dict(
         schema_version=SCHEMA,
         accepted=False,
-        technical_pass="fail" not in states,
+        technical_pass=status in ("pass", "pass_with_warnings"),
         status=status,
         inputs=inputs.records,
         images_opened=0,

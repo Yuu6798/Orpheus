@@ -27,6 +27,9 @@
 
 ## 検証・依存
 
+- AI・スクリプトが描画前の検品をするときは `mv gate preflight` に必ず `--strict --poses 現在の姿勢 --keys 空でない原画予定` と、報告の入力一式（`--take`、`--camera`、`--beats`、使用した `--anchors`、`--drawing-poses`、`--cloth`、`--surface-plan`）を指定する。検査表では `mv gate check --strict --require preflight` と `preflight` 内の現物指定を使う。未計測・照合漏れ・非ゼロ終了で描画に進まない（[手順](docs/gate.md#描画前の報告を照合するmv-gate-preflight)）。
+- AI・スクリプトが 3D 動画の書き出しを検品するときは `mv gate final 動画 --strict --video-frames 現在の動画の照合報告 --show 描画報告` を使う。分割した区間の報告は `--show` を繰り返して全部渡す。終了コード 0 かつ `status: pass` を確認する。
+
 - 変更は PR 前に `uv run pytest` / `pnpm typecheck` / `pnpm test` を通す。テストは `uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese` の環境が前提（足りない extra のテストは skip される。最後の「未検証あり」と skip の一覧を見る）。描画に触れたら `mv demo → render → verify` も、fx に触れたら `mv fx demo → fx render`（`technical_pass` を確認）も実行する。CI も同じ 3 点 + 合成素材の実描画 + fx の smoke + `pip-audit` を回す。PR では本体のテストと、変更に関係する検査だけを動かし（`.github/ci-scope.py`）、main に入ったあとで全部を動かす。
 - 依存は `uv.lock` / `pnpm-lock.yaml` で固定し、直接依存は exact pin。依存を変えたら lock も同じ PR で更新する。
 - uv は 0.13.5 以上（GHSA-hq85-5cpj-mr62。`pyproject.toml` の `required-version` と CI の `UV_VERSION` を揃える）。

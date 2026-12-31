@@ -337,8 +337,6 @@ def _inspect_chain_verified(final, config_path, steps, last, links, wanted, out,
         unbound.append({"key": "gate", "check": UNPERFORMED_GATE, "needs": "--gate-config"})
     _set(rows, "verification", "fail" if report is not None and report["overall"] == "fail" else "pass", "。".join(parts),
          [path for path in (final, config_path) if path is not None])
-    if report is not None:
-        rows["verification"]["gate_status"] = report["overall"]
     return report
 
 

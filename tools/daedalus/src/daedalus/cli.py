@@ -69,6 +69,7 @@ def parser(parser_class=argparse.ArgumentParser):
     contact.add_argument("--cache", type=Path, help="ボーンごとの距離場を再利用するディレクトリ")
     contact.add_argument("--jobs", type=int, default=1, help="独立した物理群を処理する並列数（既定 1）")
     pre = command("preflight", "take out", "描画前に衝突・虹彩・接地・中割りのリスクを調べる")
+    pre.add_argument("--drawing-poses", type=Path, help="投影原画計画で拡大に使った描画用姿勢（照合のみ）")
     pre.add_argument("--poses", type=Path, help="全コマの骨行列（NPZ または JSON。既定は TAKE/poses.npz）")
     pre.add_argument(
         "--surface-plan", type=Path, help="接触計画を指定して、バーの代わりに変形後の実表面と急な動きを検査"

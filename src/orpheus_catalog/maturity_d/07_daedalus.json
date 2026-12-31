@@ -24,7 +24,7 @@
         {
           "path": "tools/daedalus/tests/test_body_distance.py",
           "section": "def test_a_point_inside_a_tip_is_never_reported_as_clear",
-          "summary": "格子より細い円すいの内側の点を、余裕より遠いと答えないことを、3 つの格子間隔と向きで確認する。"
+          "summary": "格子より細い円すいの内側の点を、余裕より遠いと答えないことを、4 つの格子間隔と 3 方向で確認する。"
         },
         {
           "path": "tools/daedalus/tests/test_body_distance.py",

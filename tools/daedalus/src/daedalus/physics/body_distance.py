@@ -1,8 +1,8 @@
 """Bounded signed distances in the rest axes of a rigid carrier, in millimetres.
 
-The bake uses oriented scan conversion and two Euclidean distance transforms. Next
-to a closed surface the sites keep the exact distance to its triangles instead, so
-a tip thinner than one cell cannot vanish between the samples.
+The bake uses oriented scan conversion and two Euclidean distance transforms.
+Near closed surfaces we refine the grid sites against the triangles, including
+thin tips with no interior sites. Between sites the query is still interpolated.
 Queries never extrapolate beyond the padded volume. Inspection of posed triangles
 is independent of this approximation.
 """
@@ -22,6 +22,8 @@ from ..recast.samples import _runs
 
 VERSION = b"carrier-distance-v3"
 MAX_VOXELS = 32_000_000
+DEFAULT_GRID_MM = 1.5
+MAX_GRID_MM = 1.8
 # Width of the exact band in cells. It has to exceed sqrt(3), the diagonal of one
 # cell, and stay inside the padding of the volume.
 BAND = 3.0
@@ -29,12 +31,19 @@ BLOCK = 1 << 16
 
 
 def reliable_clearance(pitch):
-    """Smallest interpolated distance that proves a point is outside a closed carrier.
+    """Half-cell diagonal bounds overestimation for a point inside a closed carrier.
 
-    Trilinear interpolation of exact corners overstates a 1-Lipschitz distance by
-    at most half the diagonal of a cell.
+    Each outside corner is at most one cell diagonal from the surface, so
+    its distance is refined. Its contribution is bounded by the distance
+    to the query. Their weighted RMS is at most half a cell diagonal.
     """
     return math.sqrt(0.75) * pitch
+
+
+def grid_pitch(value):
+    if type(value) not in (int, float) or not 1.0 <= value <= MAX_GRID_MM:
+        raise ValueError(f"grid_mm must be between 1 and {MAX_GRID_MM}")
+    return float(value)
 
 
 def _hash(*arrays):
@@ -181,11 +190,14 @@ def _squared(sites, tri):
     normal = np.cross(u, v)
     area = column(np.sum(normal * normal, axis=1))
     h, k = dot(a, np.cross(v, normal)), dot(a, np.cross(normal, u))
-    best = np.where((h >= 0) & (k >= 0) & (h + k <= area), dot(a, normal) ** 2 / area, np.inf)
+    # A very narrow piece can collapse in cell coordinates. In that case
+    # only its edges contribute, even though the source face was valid.
+    inside = (area > 0) & (h >= 0) & (k >= 0) & (h + k <= area)
+    best = np.where(inside, dot(a, normal) ** 2 / np.where(area > 0, area, 1), np.inf)
     for p, q in ((a, b), (b, c), (c, a)):
         length = column(np.sum((q - p) ** 2, axis=1))
         along = dot(p, q - p)
-        t = np.minimum(np.maximum(along / length, 0), 1)
+        t = np.clip(along / np.where(length > 0, length, 1), 0, 1)
         x, y, z = ((sites[k] - column(p[:, k])) ** 2 for k in range(3))
         best = np.minimum(best, x + y + z - t * (2 * along - t * length))
     return np.maximum(best, 0)
@@ -214,7 +226,7 @@ def _surface(tri, shape):
             use = squared <= BAND * BAND
             index = np.broadcast_to((sites[0] * shape[1] + sites[1]) * shape[2] + sites[2], use.shape)
             np.minimum.at(near, index[use], squared[use].astype(np.float32))
-    return np.sqrt(near).reshape(shape)
+    return np.sqrt(near, out=near).reshape(shape)
 
 
 def _bake(tri, pitch, enclosure):
@@ -233,12 +245,13 @@ def _bake(tri, pitch, enclosure):
     distance[~inside] -= 0.5
     distance[inside] = 0.5 - distance_transform_edt(inside)[inside]
     if enclosure == "closed":
-        # A cut in an open receiver has no triangles to measure, so only closed ones
-        # qualify. Faces buried where shells overlap do not bound their union: the
-        # transform overstates a depth by no more than sqrt(3) - 1/2 cells.
+        # A cut in an open receiver has no triangles to measure. Keep the
+        # interior depth estimate at faces buried in overlapping shells.
+        # The margin bound only depends on the refined outside corners.
         near = _surface(local, shape)
         exact = (near <= BAND) & (~inside | (near >= -distance - 1.25))
-        distance[exact] = np.copysign(near, distance)[exact]
+        np.copysign(near, distance, out=distance, where=exact)
+        del near, exact
     distance *= pitch
     gradient = np.empty((*shape, 3), np.int8)
     for axis in range(3):
@@ -279,11 +292,9 @@ class Grid:
     key: str
 
     @classmethod
-    def build(cls, triangles_mm, pitch_mm=2.0, cache=None, *, enclosure="closed"):
+    def build(cls, triangles_mm, pitch_mm=DEFAULT_GRID_MM, cache=None, *, enclosure="closed"):
+        pitch = grid_pitch(pitch_mm)
         tri = receiver(triangles_mm, enclosure)
-        if type(pitch_mm) not in (int, float) or not 1.0 <= pitch_mm <= 2.0:
-            raise ValueError("grid_mm must be between 1 and 2")
-        pitch = float(pitch_mm)
         key = grid_identity(tri, pitch, enclosure)
         if cache is None:
             return cls(*_bake(tri, pitch, enclosure), pitch, key)
