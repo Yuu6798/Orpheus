@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from ._storage import ContentAddressedStore as ContentAddressedStore
-from ._storage import atomic_replace as atomic_replace
 from ._storage import atomic_write_bytes as atomic_write_bytes
 from ._storage import safe_relative_path as safe_relative_path
+from .waiting import atomic_replace as atomic_replace
 
 _UNSET = object()
 

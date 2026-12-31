@@ -17,6 +17,11 @@ def publish(work, target, patience=60.0, step=0.25):
             time.sleep(step)
 
 
+def atomic_replace(work, target):
+    """Keep the wait for a locked optional cache entry short."""
+    return publish(work, target, patience=2.0, step=0.05)
+
+
 class Pace:
     """How fast a long job goes. total: its frames, done: those that an earlier run has finished."""
 

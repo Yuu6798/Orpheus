@@ -11,8 +11,9 @@ import os
 import re
 import stat
 import tempfile
-import time
 from pathlib import Path, PureWindowsPath
+
+from .waiting import atomic_replace
 
 _WINDOWS_RESERVED = frozenset(
     {
@@ -52,25 +53,6 @@ def safe_relative_path(name: str) -> Path:
     return Path(name)
 
 
-def atomic_replace(
-    source: str | os.PathLike[str],
-    target: str | os.PathLike[str],
-    *,
-    attempts: int | None = None,
-    step_s: float = 0.05,
-) -> None:
-    """os.replace の Windows ファイルロック（ウイルス検査や状態照会の一瞬の競合）耐性ラッパー。"""
-    tries = (40 if os.name == "nt" else 1) if attempts is None else max(1, attempts)
-    for attempt in range(tries):
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            if attempt == tries - 1:
-                raise
-            time.sleep(step_s)
-
-
 def atomic_write_bytes(path: str | os.PathLike[str], payload: bytes) -> Path:
     """同一ディレクトリの仮ファイルへ fsync してからアトミックに置換する。"""
     return _write_parts(Path(path), (payload,))
@@ -85,7 +67,7 @@ def _write_parts(dest: Path, parts: tuple[bytes | memoryview, ...]) -> Path:
                 stream.write(part)
             stream.flush()
             os.fsync(stream.fileno())
-        atomic_replace(tmp, dest)
+        atomic_replace(Path(tmp), dest)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
