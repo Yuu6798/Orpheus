@@ -489,18 +489,24 @@ options:
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--foreground-ratio"], "dest": "foreground_ratio", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.85, "type": "float", "choices": null, "required": false, "metavar": null}
 ==== model3d generate inspect
-usage: model3d generate inspect [-h] [--out OUT] mesh
+usage: model3d generate inspect [-h] [--out OUT] [--agent-sheet AGENT_SHEET] [--reference VIEW=IMAGE] mesh
 
 positional arguments:
   mesh
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help            show this help message and exit
   --out OUT
+  --agent-sheet AGENT_SHEET
+                        write a single-image VLM diagnostic sheet (.png) with top/oblique-top views, height ruler and optional XOR diffs
+  --reference VIEW=IMAGE
+                        reference RGBA image (front/left/back/right) for XOR silhouette diff on --agent-sheet
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "mesh", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--agent-sheet"], "dest": "agent_sheet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--reference"], "dest": "reference", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "VIEW=IMAGE"}
 ==== model3d handoff
 usage: model3d handoff [-h] [--notes NOTES] run_dir artifact out
 
