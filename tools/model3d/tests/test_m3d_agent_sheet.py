@@ -68,3 +68,30 @@ def test_render_agent_sheet_includes_top_view_crown_metrics_and_xor_diff(tmp_pat
     cli_out = json.loads(capsys.readouterr().out)
     assert cli_out["agent_sheet"]["schema_version"] == AGENT_SHEET_SCHEMA
     assert cli_sheet.is_file()
+
+
+def test_agent_sheet_rejects_colliding_outputs_and_reports_nested_errors(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "source.json"
+    _box_mesh().save(source)
+    original = source.read_bytes()
+    monkeypatch.setenv("ORPHEUS_AGENT", "1")
+    cmd = ["generate", "inspect"]
+    assert cli.main(cmd) == 2
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "ARGUMENT_ERROR"
+    assert cli.main([*cmd, str(source), "--agent-shet", "out.png"]) == 2
+    assert "--agent-sheet" in json.loads(capsys.readouterr().err)["error"]["details"]["candidates"]
+    png = source.with_suffix(".png")
+    assert cli.main([*cmd, str(source), "--agent-sheet", str(png)]) == 1
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "TOOL_ERROR"
+    assert source.read_bytes() == original and not png.exists()
+
+
+def test_wide_reference_scales_both_silhouettes_equally(tmp_path):
+    mesh = _box_mesh()
+    mesh.vertices[:, 0] *= 8
+    reference = tmp_path / "wide.png"
+    pixels = np.zeros((128, 240, 4), dtype=np.uint8)
+    pixels[14:114, 20:220, 3] = 255
+    Image.fromarray(pixels).save(reference)
+    report = render_agent_sheet(mesh, tmp_path / "agent.png", references={"front": reference}, tile_size=240)
+    assert report["xor_diffs"][0]["iou"] > 0.95

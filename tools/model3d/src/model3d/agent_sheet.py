@@ -70,13 +70,16 @@ def _project_view(
         u = x1
         v = -(se * y1 + ce * p[:, 2])
         depth = -ce * y1 + se * p[:, 2]
-        span = max(float(np.ptp(u)) if len(u) else 1.0, float(np.ptp(v)) if len(v) else 1.0, 1e-9)
+        u = u - (u.max() + u.min()) / 2
+        v = v - (v.max() + v.min()) / 2
+        span = max(float(np.ptp(u)), float(np.ptp(v)), 1e-9)
     else:
         raise ToolError(f"未対応の診断視点です: {view}")
 
     scale = (inner_size * 0.85) / max(float(span), 1e-9)
     xy = np.column_stack([u * scale + inner_size / 2.0, v * scale + inner_size / 2.0])
-    return xy, depth
+    # Use the same scale for all three axes when computing face normals.
+    return xy, depth * scale
 
 
 def _render_shaded_view(
@@ -113,7 +116,7 @@ def _render_shaded_view(
     normals = np.cross(v1 - v0, v2 - v0)
     n_len = np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
     normals = normals / n_len
-    normals[:, 2] = np.abs(normals[:, 2])  # two-sided clay lighting
+    normals[normals[:, 2] < 0] *= -1  # two-sided clay lighting
 
     light_dir = np.array([-0.32, -0.45, 0.83])
     light_dir /= np.linalg.norm(light_dir)
@@ -159,6 +162,7 @@ def _decorate_tile(
     *,
     view: str,
     bounds: tuple[np.ndarray, np.ndarray],
+    foreground_height: float | None = None,
 ) -> Image.Image:
     inner_h, inner_w = inner_rgb.shape[:2]
     tile_w = inner_w + MARGIN + 10
@@ -183,7 +187,7 @@ def _decorate_tile(
         # Height 0%..100% horizontal ruler lines matched to 0.85 foreground framing
         span_2d = max(span_xyz[0 if view in ("front", "back", "xor") else 1], span_xyz[2])
         scale = (inner_h * 0.85) / float(span_2d)
-        z_half = span_xyz[2] * scale / 2.0
+        z_half = (foreground_height if foreground_height is not None else span_xyz[2] * scale) / 2.0
         y_top = oy + inner_h / 2.0 - z_half
         y_bot = oy + inner_h / 2.0 + z_half
         for pct in RULER_PCTS:
@@ -219,14 +223,20 @@ def _build_xor_tile(
 ) -> tuple[Image.Image, dict[str, Any]]:
     squares, size_meta = multiview.prepare({view: ref_rgba}, ratio=0.85)
     ref_sq = squares[view]
-    if ref_sq.shape[0] != inner_size:
-        ref_sq = np.asarray(
-            Image.fromarray(ref_sq, "RGBA").resize((inner_size, inner_size), Image.Resampling.NEAREST)
-        )
-    scaled_meta = {
-        "side": inner_size,
-        "foreground_height": round(inner_size * 0.85),
-    }
+    # Wide references have less than 85% foreground height. Fit the wider of the two
+    # silhouettes and apply the same physical height to the projection and the ruler.
+    span = bounds[1] - bounds[0]
+    width = float(span[0 if view in ("front", "back") else 1])
+    model_ratio = width / max(float(span[2]), 1e-9)
+    frame = max(1, min(inner_size, round(inner_size * 0.85 * size_meta["side"] /
+                                      max(model_ratio * size_meta["foreground_height"], 1e-9))))
+    side = Image.fromarray(ref_sq, "RGBA").resize((frame, frame), Image.Resampling.NEAREST)
+    canvas_ref = Image.new("RGBA", (inner_size, inner_size))
+    pad = (inner_size - frame) // 2
+    canvas_ref.paste(side, (pad, pad))
+    ref_sq = np.asarray(canvas_ref)
+    height = max(1, round(frame * size_meta["foreground_height"] / size_meta["side"]))
+    scaled_meta = {"side": inner_size, "foreground_height": height}
     az = multiview.AZIMUTHS[view]
     render_mask = multiview.silhouette(points, triangles, az, scaled_meta)
     ref_mask = ref_sq[:, :, 3] >= 128
@@ -260,6 +270,7 @@ def _build_xor_tile(
         f"Red=Spill({spill_px}px) Blue=Gap({gap_px}px)",
         view="xor",
         bounds=bounds,
+        foreground_height=height,
     )
     return tile, metrics
 
@@ -296,12 +307,13 @@ def render_agent_sheet(
     else:
         crown_metrics = None
 
+    crown_ratio = f"{crown_metrics['depth_over_width']:.3f}" if crown_metrics else "n/a"
     view_specs = [
         ("front", "FRONT (az 0°)", f"W={span[0]:.3g} H={span[2]:.3g}"),
         ("left", "LEFT (az 90°)", f"D={span[1]:.3g} H={span[2]:.3g}"),
         ("back", "BACK (az 180°)", f"W={span[0]:.3g} H={span[2]:.3g}"),
         ("right", "RIGHT (az 270°)", f"D={span[1]:.3g} H={span[2]:.3g}"),
-        ("top", "TOP (+Z -> -Z Crown)", f"D/W={(span[1] / span[0]):.3f} (W={span[0]:.3g}, D={span[1]:.3g})"),
+        ("top", "TOP (+Z -> -Z Crown)", f"Crown D/W={crown_ratio} (All D/W={span[1] / span[0]:.3f})"),
         ("oblique-top", "OBLIQUE-TOP (az 35°, el 30°)", "3D crown & volume check"),
     ]
 

@@ -420,9 +420,7 @@ def look(spec, target, ledger=None, views=None, poses=None, height=720, agent_sh
         if context != design.context():
             raise ValueError("recipe, engine or inputs changed while the pictures were made")
     seconds = dict(figure=made, all=round(time.perf_counter() - start, 2))
-    out = dict(
-        accepted=False, pictures=len(pictures), misfits=short(pictures), seconds=seconds, ledger=book.told()
-    )
+    out = dict(accepted=False, pictures=len(pictures), misfits=short(pictures), seconds=seconds, ledger=book.told())
     if agent_report is not None:
         out["agent_sheet"] = agent_report
     return out

@@ -15,8 +15,8 @@ from .io import ToolError, atomic_json, read_json, sha256
 INPUT_KINDS = ("mesh", "image", "blend", "glb", "fbx", "obj", "json", "recipe", "other")
 
 
-def parser():
-    p = argparse.ArgumentParser(prog="model3d", description="self-made 3D modeling tool: recipes, semantic parts, checks, run records")
+def parser(parser_class=argparse.ArgumentParser):
+    p = parser_class(prog="model3d", description="self-made 3D modeling tool: recipes, semantic parts, checks, run records")
     p.add_argument("--version", action="version", version=f"model3d {VERSION}")
     commands = p.add_subparsers(dest="command", required=True)
     for build, _ in COMMANDS.values():
@@ -441,6 +441,12 @@ def _generate_command(args):
     if args.agent_sheet:
         from . import agent_sheet
         refs = _pairs(args.reference, "--reference") if args.reference else None
+        sources = {args.mesh.resolve(), *(Path(ref).resolve() for ref in (refs or {}).values())}
+        outputs = [args.agent_sheet.resolve(), args.agent_sheet.with_suffix(".json").resolve()]
+        if args.out:
+            outputs.append(args.out.resolve())
+        if len(outputs) != len(set(outputs)) or sources.intersection(outputs):
+            raise ToolError("入力・参照画像と診断シートの PNG・JSON・--out には別々のパスを指定してください")
         report["agent_sheet"] = agent_sheet.render_agent_sheet(loaded, args.agent_sheet, references=refs)
     if args.out:
         atomic_json(args.out, report)
@@ -620,36 +626,35 @@ def command(args):
     return entry[1](args)
 
 
+class _AgentParser(argparse.ArgumentParser):
+    """Subparsers inherit the class, including argument conversion and required-field errors."""
+
+    def error(self, message):
+        raise _AgentArgError(message)
+
+    def _print_message(self, message, file=None):
+        # argparse's explicit --help and --version requests bypass the command handler.
+        if message:
+            print(json.dumps({"ok": True, "command": self.prog, "result": {"text": message.strip()}}))
+
+
 class _AgentArgError(Exception):
-    def __init__(self, message, details):
-        super().__init__(message)
-        self.message = message
-        self.details = details
+    pass
 
 
-def _is_agent_mode():
-    return os.environ.get("ORPHEUS_AGENT", "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _agent_arg_details(root_parser, raw_argv, message):
-    options = []
-    for action in root_parser._actions:
-        options.extend(o for o in action.option_strings if o not in ("-h", "--help"))
-        if isinstance(action, argparse._SubParsersAction):
-            for sub in action.choices.values():
-                options.extend(o for a in sub._actions for o in a.option_strings if o not in ("-h", "--help"))
-    pool = list(dict.fromkeys(options))
+def _agent_arg_details(root, argv, message):
+    active = root
+    for token in argv:
+        for action in active._actions:
+            if isinstance(action, argparse._SubParsersAction) and token in action.choices:
+                active = action.choices[token]
+                break
+    options = [opt for a in active._actions for opt in a.option_strings if opt not in ("--help", "-h")]
     bad = []
     if match := re.search(r"unrecognized arguments:\s*(.+)$", message):
-        bad = [tok.split("=", 1)[0] for tok in match.group(1).split() if tok.startswith("-")]
-    candidates = []
-    for token in bad:
-        for close in difflib.get_close_matches(token, pool, n=3, cutoff=0.45):
-            if close not in candidates:
-                candidates.append(close)
-    details = {}
-    if bad:
-        details["invalid_tokens"] = bad
+        bad = [t.split("=", 1)[0] for t in match.group(1).split() if t.startswith("-")]
+    candidates = list(dict.fromkeys(c for t in bad for c in difflib.get_close_matches(t, options, n=3, cutoff=0.45)))
+    details: dict[str, object] = {"invalid_tokens": bad} if bad else {}
     if candidates:
         details["candidates"] = candidates
         details["fix_hint"] = f"有効な候補: {', '.join(candidates)}"
@@ -662,18 +667,14 @@ def main(argv=None):
         for stream, original in ((sys.stdout, sys.__stdout__), (sys.stderr, sys.__stderr__)):
             if stream is original and hasattr(stream, "reconfigure") and not stream.isatty():
                 stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    agent = _is_agent_mode()
+    agent = os.environ.get("ORPHEUS_AGENT", "").strip().lower() in {"1", "true", "yes", "on"}
     raw = list(sys.argv[1:] if argv is None else argv)
-    p = parser()
-    if agent:
-        def _raise_arg_error(msg):
-            raise _AgentArgError(msg, _agent_arg_details(p, raw, msg))
-        p.error = _raise_arg_error
+    p = parser(_AgentParser) if agent else parser()
     try:
-        args = p.parse_args(argv)
+        args = p.parse_args(raw)
     except _AgentArgError as err:
-        payload = {"ok": False, "error": {"code": "ARGUMENT_ERROR", "message": err.message,
-                                          "details": err.details, "retryable": True}}
+        payload = {"ok": False, "error": {"code": "ARGUMENT_ERROR", "message": str(err),
+                                          "details": _agent_arg_details(p, raw, str(err)), "retryable": True}}
         print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
         return 2
     try:

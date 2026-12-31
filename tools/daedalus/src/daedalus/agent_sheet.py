@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from .contract import Design, write
-from .craft.viewing import PAINTS, ROOM, colours, shot
+from .craft.viewing import colours, shot
 from .measure import reference
 from .render import render
 
@@ -29,7 +29,6 @@ RULER_PCTS = (0, 25, 50, 75, 85, 100)
 
 def _turned_mesh(mesh: Mapping[str, Any], coords, turn_deg: float, tilt_deg: float, height_px: int = 360):
     tall = coords.floor_row
-    scale = height_px / (ROOM * tall)
     centre = np.array([0.0, 0.0, 0.5 * tall * coords.px_to_m])
     a, b = np.radians(turn_deg), np.radians(tilt_deg)
     around = np.array([[np.cos(a), np.sin(a), 0.0], [-np.sin(a), np.cos(a), 0.0], [0.0, 0.0, 1.0]])
@@ -37,19 +36,18 @@ def _turned_mesh(mesh: Mapping[str, Any], coords, turn_deg: float, tilt_deg: flo
     rot = over @ around
     verts = (mesh["vertices"] - centre) @ rot.T + centre
     norms = mesh["normals"] @ rot.T
-    origin = [height_px / 2.0, height_px / 2.0 + (0.5 * tall * scale if abs(tilt_deg) < 75 else 0.0)]
-    if abs(tilt_deg) >= 75:
-        # Center the top-down projection around X=0, Y=0
-        pts_px = coords.from_xyz(verts)
-        u_mid = float((pts_px[0].min() + pts_px[0].max()) / 2.0) if len(verts) else 0.0
-        r_mid = float((pts_px[2].min() + pts_px[2].max()) / 2.0) if len(verts) else 0.0
-        origin = [height_px / 2.0 - u_mid * scale, height_px / 2.0 - r_mid * scale]
+    # The camera origin is a translation in the projected image, not the centre of the model.
+    projected = coords.project(verts, "front", [0.0, 0.0])
+    low, high = projected.min(axis=0), projected.max(axis=0)
+    scale = height_px * 0.85 / max(float((high - low).max()), 1e-9)
+    origin = (height_px / 2.0 - (low + high) * 0.5 * scale).tolist()
     placed = dict(mesh, vertices=verts, normals=norms)
     return placed, {"size": [height_px, height_px], "origin": origin, "scale": scale}
 
 
-def _part_coloured(mesh: Mapping[str, Any], paint, coords, cam: Mapping[str, Any], palette: np.ndarray) -> Image.Image:
-    assert "parts" in PAINTS
+def _part_coloured(
+    mesh: Mapping[str, Any], paint, coords, cam: Mapping[str, Any], palette: np.ndarray
+) -> Image.Image:
     w, h = cam["size"]
     face = np.empty((h, w), int)
     clay = np.asarray(render(mesh, paint, coords, "front", **cam, clay={}, which=face))
@@ -82,7 +80,11 @@ def _decorate_panel(
 
     draw.rectangle([0, 0, tw - 1, HEADER_H - 1], fill=(38, 44, 54))
     draw.text((8, 4), title[:46], fill=(255, 255, 255), font=f_title)
-    draw.text((8, 21), subtitle[:54], fill=(196, 208, 224), font=f_small)
+    if draw.textlength(subtitle, font=f_small) > tw - 16:
+        while subtitle and draw.textlength(subtitle + "...", font=f_small) > tw - 16:
+            subtitle = subtitle[:-1]
+        subtitle += "..."
+    draw.text((8, 21), subtitle, fill=(196, 208, 224), font=f_small)
 
     ox, oy = MARGIN, HEADER_H + 6
     base = Image.new("RGBA", panel.size, (*BG_RGB, 255))
@@ -170,11 +172,11 @@ def write_daedalus_agent_sheet(
         pic_path = folder / str(told["file"])
         if not pic_path.is_file():
             continue
-        size, origin, scale, _shift = shot(
-            coords, design.data, view, doll.skeleton.names, doll.skeleton.rest, None, False, tile_height
-        )
         with Image.open(pic_path) as raw_im:
             rendered_rgba = raw_im.convert("RGBA")
+        _, origin, scale, _shift = shot(
+            coords, design.data, view, doll.skeleton.names, doll.skeleton.rest, None, False, rendered_rgba.height
+        )
         # Scale down uniformly to tile_height for compact single-board VLM reading
         ratio = tile_height / max(rendered_rgba.height, 1)
         scaled_w = max(1, round(rendered_rgba.width * ratio))

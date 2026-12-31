@@ -11,6 +11,16 @@ from terpsichore.motion import arrays
 from terpsichore.pipeline import replay, run, verify
 
 
+def test_agent_dance_nested_command_and_argument_errors(monkeypatch, capsys):
+    monkeypatch.setenv("ORPHEUS_AGENT", "1")
+    assert main(["dance"]) == 2
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "ARGUMENT_ERROR"
+    assert main(["dance", "words"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] and out["command"] == "terpsichore dance words"
+    assert "steps" in out["result"]
+
+
 def test_capture_retarget_and_replay(fitted, tmp_path):
     job = Job(fitted)
     take = tmp_path / "take"
