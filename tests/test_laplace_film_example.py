@@ -6,6 +6,7 @@ import runpy
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -128,15 +129,16 @@ class _Tools:
 
 
 @pytest.fixture
-def tools(monkeypatch):
-    fake = _Tools()
-    monkeypatch.setattr(subprocess, "run", fake)
-    return fake
+def tools():
+    return _Tools()
 
 
 @pytest.fixture
-def film(tools):
+def film(tools, monkeypatch):
     run = runpy.run_path(str(ROOT / "examples/laplace_film/run.py"))["film"]
+    # NumPy can call platform.machine() during a lazy import on Windows. Only intercept the example's commands.
+    process = SimpleNamespace(run=tools, list2cmdline=subprocess.list2cmdline, PIPE=subprocess.PIPE)
+    monkeypatch.setitem(run.__globals__, "subprocess", process)
 
     def film(*args, **options):
         tools.calls.clear()
@@ -273,6 +275,7 @@ def test_a_tool_that_fails_stops_the_film_and_is_run_again(film, tools, tmp_path
 
 
 def test_strict_gates_use_the_same_window_and_the_final_receipt(film, tools, tmp_path):
+    assert subprocess.run is not tools
     film(tmp_path, frames=7)
     assert tools.calls == ALL
     walk, _, _, doll, contact, _, pre, check, paint, _, vf, final = tools.argv
