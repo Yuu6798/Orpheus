@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import stat
 import sys
 import tempfile
 import time
@@ -67,8 +68,7 @@ def safe_relative_path(name: str) -> Path:
     if (
         not isinstance(name, str)
         or not name
-        or "\\" in name
-        or ":" in name
+        or any(ord(c) < 32 or c in '<>:"\\|?*' for c in name)
         or PureWindowsPath(name).anchor
         or any(p in ("", ".", "..") or p[-1] in " ." or _is_windows_reserved(p) for p in name.split("/"))
     ):
@@ -83,16 +83,21 @@ def tree_hashes(folder: str | os.PathLike[str], *, ignore_dirs: frozenset[str] =
     def _on_error(error: OSError) -> None:
         raise error
 
+    def _reject_link(path: Path) -> None:
+        info = path.lstat()
+        # Path.is_junction() がない Python 3.11 でも、リンクを辿る前に判別する。
+        junction = sys.platform == "win32" and getattr(info, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+        if stat.S_ISLNK(info.st_mode) or junction:
+            raise ValueError(f"links not allowed in sealed tree: {path.name}")
+
+    _reject_link(base)
     out: dict[str, str] = {}
     for root_str, dirs, files in os.walk(base, onerror=_on_error):
         root = Path(root_str)
         if ignore_dirs:
             dirs[:] = [d for d in dirs if d not in ignore_dirs]
         for entry in (*dirs, *files):
-            candidate = root / entry
-            is_junction = getattr(candidate, "is_junction", None)
-            if candidate.is_symlink() or (callable(is_junction) and bool(is_junction())):
-                raise ValueError(f"links not allowed in sealed tree: {entry}")
+            _reject_link(root / entry)
         for filename in sorted(files):
             target = root / filename
             out[target.relative_to(base).as_posix()] = sha256_digest(target)

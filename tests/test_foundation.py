@@ -1,5 +1,6 @@
 """エコシステム共通基盤（orpheus_catalog.foundation / mv_pipeline.foundation）と独立パッケージ間の同期検査。"""
 import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,8 @@ def test_strict_json_and_canonical_reject_duplicates_and_nonfinite():
 
 
 def test_safe_relative_path_and_tree_hashes(tmp_path):
-    for bad in ("", "../x", "a/../b", "/abs", "C:file", "a\\b", "CON", "dir/trail.", "dir/trail "):
+    for bad in ("", "../x", "a/../b", "/abs", "C:file", "a\\b", "CON", "dir/trail.", "dir/trail ",
+                "a\x00b", "bad\nname", "a/b?.json", "file*", "a<>", 'a"b', "a|b"):
         with pytest.raises(ValueError, match="unsafe relative path"):
             foundation.safe_relative_path(bad)
     assert foundation.safe_relative_path("a/b/c.json") == Path("a/b/c.json")
@@ -59,6 +61,23 @@ def test_safe_relative_path_and_tree_hashes(tmp_path):
     hashes = foundation.tree_hashes(tmp_path, ignore_dirs=frozenset({"__pycache__"}))
     assert set(hashes) == {"a.txt", "sub/b.txt"}
     assert hashes["a.txt"] == foundation.sha256_digest(tmp_path / "a.txt")
+
+
+def test_tree_hashes_refuses_linked_directories_including_the_root(tmp_path):
+    tree = tmp_path / "tree"
+    outside = tmp_path / "outside"
+    tree.mkdir()
+    outside.mkdir()
+    (outside / "marker.txt").write_text("external", encoding="utf-8")
+    alias = tree / "alias"
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(outside), str(alias))
+    else:
+        alias.symlink_to(outside, target_is_directory=True)
+    for root in (tree, alias):
+        with pytest.raises(ValueError, match="links not allowed"):
+            foundation.tree_hashes(root)
 
 
 def test_atomic_replace_retries_transient_permission_error(tmp_path, monkeypatch):
