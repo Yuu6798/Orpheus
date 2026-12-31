@@ -219,7 +219,7 @@ def _retarget_target(job, m, camera, report, hashes):
     return target
 
 
-def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash, frames):
+def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash):
     dance = info.get("choreography")
     for key in ("reach_recovery", "choreography"):
         if key in info:
@@ -241,16 +241,14 @@ def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, 
     write_joints(m, out / paths["joints"])
     clock = (dance["bpm"], dance["start_beat"]) if dance else None
     review.review(out / paths["review"], m, target, camera, job.mode, source_hash, clock=clock)
-    if frames:
-        review.frames(out, m, target)
 
 
 def run(job: Job, out: Path, *, frames=False, reference=None):
     with new_output(out) as work:
-        return _run(job, work, frames=frames, reference=reference)
+        return _run(job, work, published=out, frames=frames, reference=reference)
 
 
-def _run(job, out, *, frames, reference):
+def _run(job, out, *, published, frames, reference):
     environment = version()
     m, marks, camera, solved, info, source_hash = source(job)
     report = {"fk_error_m": m.fk_error_m, "actor_anchors": anchors(m, m.points, m.names)}
@@ -261,7 +259,9 @@ def _run(job, out, *, frames, reference):
         if hashes[k] != v:
             raise ValueError(f"reference state mismatch for {k}: {hashes[k]}")
     paths = job.outputs(frames)
-    _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash, frames)
+    _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash)
+    if frames:
+        review.frames(out, m, target, published=published)
     if job.hashes != job.inventory():
         raise ValueError("inputs changed during the run")
     write(out / paths["report"], report)

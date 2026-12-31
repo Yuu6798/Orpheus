@@ -51,11 +51,12 @@ def review(path, m, target, camera, mode, source_sha256=None, clock=None):
     path.write_text(template.replace("__TAKE__", payload), encoding="utf8", newline="\n")
 
 
-def frames(folder, m, target):
-    """Draw a diagnostic joint sequence in a fixed orthographic front view."""
+def frames(folder, m, target, *, published=None):
+    """Draw into the staging folder and record the path model3d will read after publication."""
     names, parent, views = tracks(m, target)
     w, h = 540, 720
     directory = folder / "preview"
+    visible = directory if published is None else published / directory.name
     directory.mkdir()
     yy, xx = np.ogrid[: 2 * h, : 2 * w]
     glow = np.exp(-(((xx - w) / (1.05 * w)) ** 2) - ((yy - h) / (0.85 * h)) ** 2)
@@ -120,7 +121,7 @@ def frames(folder, m, target):
         folder / "frames.json",
         {
             "schema_version": "model3d-frames/0.1",
-            "directory": str(directory.resolve()),
+            "directory": str(visible.resolve()),
             "fps": float(m.fps),
             "resolution": [w, h],
             "frames": records,
