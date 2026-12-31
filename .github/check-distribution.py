@@ -68,8 +68,10 @@ def check_wheel(path):
             "mv_pipeline/ui/workbench.html", "mv_pipeline/ui/workbench.mjs",
             "mv_pipeline/story/review.html", "mv_pipeline/story/kanji.html", "mv_pipeline/story/page.mjs",
         }
-        # Check the required resources even if the build omitted a page entirely.
-        for entry in sorted(pages):
+        # Check every record file, including shards that could disappear without a schema error.
+        records = {path.relative_to(ROOT / "src").as_posix()
+                   for path in (ROOT / "src/orpheus_catalog").rglob("*.json")}
+        for entry in sorted(pages | records):
             if wheel.read(entry) != (ROOT / "src" / entry).read_bytes():
                 raise RuntimeError(f"Resource mismatch: {entry}")
         for entry in wheel.namelist():

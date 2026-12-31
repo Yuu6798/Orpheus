@@ -7,7 +7,7 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
-from .resources import clone_json, parse_record
+from .resources import clone_json, merge_record_shards, parse_record
 from .schemas import load_schema
 
 VALID_MATURITY = {"stable", "verified", "experimental", "external"}
@@ -22,18 +22,6 @@ class MaturityAssessmentError(ValueError):
     def __init__(self, errors: list[dict[str, Any]]):
         super().__init__("成熟度の評価記録が不正です")
         self.errors = errors
-
-
-def _iter_maturity_shards():
-    root = files("orpheus_catalog").joinpath("maturity_d")
-    try:
-        entries = list(root.iterdir())
-    except (FileNotFoundError, NotADirectoryError, OSError):
-        return []
-    return sorted(
-        (entry for entry in entries if entry.name.endswith(".json") and entry.is_file()),
-        key=lambda item: item.name,
-    )
 
 
 def _extract_shard_assessments(shard: Any, name: str) -> list[Any]:
@@ -56,15 +44,14 @@ def _extract_shard_assessments(shard: Any, name: str) -> list[Any]:
 
 def load_assessments() -> dict[str, Any]:
     """配布物に同梱した評価記録（ルートおよび maturity_d/*.json シャード）を読む。素材・外部サービスにはアクセスしない。"""
-    resource = files("orpheus_catalog").joinpath("maturity_assessments.json")
+    package = files("orpheus_catalog")
+    resource = package.joinpath("maturity_assessments.json")
     try:
         document = parse_record(resource.read_text(encoding="utf-8"))
         if isinstance(document, dict) and isinstance(document.get("assessments"), list):
-            merged = list(document["assessments"])
-            for entry in _iter_maturity_shards():
-                shard = parse_record(entry.read_text(encoding="utf-8"))
-                merged.extend(_extract_shard_assessments(shard, entry.name))
-            document["assessments"] = merged
+            document["assessments"] = merge_record_shards(
+                package, "maturity_d", "assessments", document["assessments"], _extract_shard_assessments,
+            )
         return document
     except (OSError, ValueError) as error:
         raise MaturityAssessmentError([{"code": "UNREADABLE_MATURITY_ASSESSMENTS",

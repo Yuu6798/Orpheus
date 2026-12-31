@@ -60,6 +60,9 @@ def test_the_distribution_check_stays_strict(check_wheel, tmp_path):
         check_wheel(archive(tmp_path / "more.whl", extra=["mv_pipeline/story/other.mjs"]))
     with pytest.raises(KeyError, match="page.mjs"):
         check_wheel(archive(tmp_path / "less.whl", without=["mv_pipeline/story/page.mjs"]))
+    shard = next((ROOT / "src/orpheus_catalog/evaluations_d").glob("*.json"))
+    with pytest.raises(KeyError, match="evaluations_d"):
+        check_wheel(archive(tmp_path / "missing-records.whl", without=[shard.relative_to(ROOT / "src").as_posix()]))
 
 
 def test_folders_are_read_when_git_is_absent(tmp_path):

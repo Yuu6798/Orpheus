@@ -10,7 +10,7 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
-from .resources import parse_record
+from .resources import merge_record_shards, parse_record
 from .schemas import load_schema
 
 EVALUATIONS_SCHEMA = "orpheus-evaluations/0.2"
@@ -26,18 +26,6 @@ class EvaluationError(ValueError):
     def __init__(self, errors: list[dict[str, Any]]):
         super().__init__("効果の記録が不正です")
         self.errors = errors
-
-
-def _iter_shard_resources(directory_name: str):
-    root = files("orpheus_catalog").joinpath(directory_name)
-    try:
-        entries = list(root.iterdir())
-    except (FileNotFoundError, NotADirectoryError, OSError):
-        return []
-    return sorted(
-        (entry for entry in entries if entry.name.endswith(".json") and entry.is_file()),
-        key=lambda item: item.name,
-    )
 
 
 def _extract_shard_evaluations(shard: Any, name: str) -> list[Any]:
@@ -60,17 +48,16 @@ def _extract_shard_evaluations(shard: Any, name: str) -> list[Any]:
 
 def load_evaluations() -> dict[str, Any]:
     """配布物に同梱した効果の記録（ルートおよび evaluations_d/*.json シャード）を読む。素材・外部サービスにはアクセスしない。"""
-    resource = files("orpheus_catalog").joinpath("evaluations.json")
+    package = files("orpheus_catalog")
+    resource = package.joinpath("evaluations.json")
     try:
         document = parse_record(resource.read_text(encoding="utf-8"))
         if isinstance(document, dict) and isinstance(document.get("evaluations"), list):
-            merged = list(document["evaluations"])
-            for entry in _iter_shard_resources("evaluations_d"):
-                shard = parse_record(entry.read_text(encoding="utf-8"))
-                merged.extend(_extract_shard_evaluations(shard, entry.name))
-            document["evaluations"] = merged
+            document["evaluations"] = merge_record_shards(
+                package, "evaluations_d", "evaluations", document["evaluations"], _extract_shard_evaluations,
+            )
             if "count" in document:
-                document["count"] = len(merged)
+                document["count"] = len(document["evaluations"])
         return document
     except (OSError, ValueError) as error:
         raise EvaluationError([{"code": "UNREADABLE_EVALUATIONS", "reason": str(error)}]) from error

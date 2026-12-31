@@ -61,3 +61,25 @@ def test_ci_scope_treats_drop_in_shards_as_record_files():
     )
     flags = json.loads(done.stdout)
     assert all(v is False for v in flags.values())
+
+
+def test_shards_keep_historical_ties_and_append_new_records_in_filename_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(evaluations, "files", lambda _: tmp_path)
+    files = tmp_path / "evaluations_d"
+    files.mkdir()
+    header = {"schema_version": evaluations.EVALUATIONS_SCHEMA, "evaluations": [], "count": 0}
+    (tmp_path / "evaluations.json").write_text(json.dumps(header), encoding="utf-8")
+    (tmp_path / "record_order.json").write_text('{"evaluations": ["older", "later"]}', encoding="utf-8")
+    for name, identifier in (("a", "later"), ("d", "older"), ("c", "new2"), ("b", "new1")):
+        (files / f"{name}.json").write_text(json.dumps({"id": identifier}), encoding="utf-8")
+    doc = evaluations.load_evaluations()
+    assert doc["count"] == 4
+    assert [row["id"] for row in doc["evaluations"]] == ["older", "later", "new1", "new2"]
+
+
+def test_missing_record_directory_does_not_silently_empty_the_catalog(tmp_path, monkeypatch):
+    monkeypatch.setattr(maturity, "files", lambda _: tmp_path)
+    (tmp_path / "maturity_assessments.json").write_text('{"assessments": []}', encoding="utf-8")
+    with pytest.raises(maturity.MaturityAssessmentError) as error:
+        maturity.load_assessments()
+    assert error.value.errors[0]["code"] == "UNREADABLE_MATURITY_ASSESSMENTS"
