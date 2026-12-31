@@ -118,14 +118,14 @@ uv run --no-sync mv story compare projects/story/ledger projects/story/brief.jso
 Blender も画像生成も使わず、見本の譜面と人形から踊り・カメラ・景色・MP4 までを 1 回で生成します（実験的）。
 
 ```sh
-uv sync --locked --extra fx
+uv sync --locked --extra fx --extra model3d
 uv sync --locked --project tools/terpsichore --python 3.13
 uv sync --locked --project tools/daedalus --python 3.13
 uv sync --locked --project tools/aether --python 3.13 --extra fast
 uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --frames 120
 ```
 
-`projects/laplace-film/video/<run_id>/dance.mp4` に 2 秒の見本が出力されます。自分の人物・譜面・曲の指定方法は [手順書](docs/recipes/laplace-film.md) を参照してください。
+`projects/laplace-film/video/<run_id>/dance.mp4` に 2 秒の見本が出力されます。既定で描画前に動きと接触を検査し、書き出した動画を元のコマと照合します。自分の人物・譜面・曲の指定方法は [手順書](docs/recipes/laplace-film.md) を参照してください。
 
 ### 主な 3D ワークフロー
 

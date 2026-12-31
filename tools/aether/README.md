@@ -284,7 +284,8 @@ RGB 出力では、遮蔽深度が確定し、残る透過率と全粒子の最�
 | 項目 | 内容（既定、範囲） |
 | --- | --- |
 | `take` | `daedalus build` の出力。`model.npz`・`materials.json` とその画像・`look.json`・`skeleton.json`・`poses.npz` を読む。`acting.npz` があれば表情も動かす。透明な所のある絵は使えない |
-| `poses` | `take` の中の動き（`poses.npz`）。fps はカメラと同じにする |
+| `poses` | 動き（省略時は `take` の中の `poses.npz`）。fps はカメラと同じにする |
+| `cloth` | 補正した布の頂点番号と変位。外部の姿勢と組にする場合は `"poses": "contact/poses.npz", "cloth": "contact/cloth.npz"`。どちらも `take` の中を優先し、なければ設計書からの相対パスを使う |
 | `cameras` | `model3d-cameras/0.1`。画面の縦横は偶数で 16 以上。水面（高さ 0）から身長の 5% より上に置く |
 | `place.seed` | 花・雲・星・花びらの散らばり方（1） |
 | `place.moon` | `right_deg`（世界の +Y から右へ、−9）・`up_deg`（高さ、9）・`size_deg`（見かけの半径、5.6）・`color`・`shade`（模様の色）・`glow`（まわりの光の色）・`glow_strength`（1、0〜5） |
@@ -303,6 +304,7 @@ RGB 出力では、遮蔽深度が確定し、残る透過率と全粒子の最�
 | `predict.transport` | 照明を運ぶ点列（既定は空の配列）。各要素は `layer`（`shadow` または `rim`）と `vertices`（同じ部品の辺をたどる頂点番号、0 始まり、2 点以上）。`rim` だけ `base`（基準の光、0〜1、既定 0）を指定できる |
 
 `laplace.json` は `aether-laplace-run/0.1` です。入力と実装の SHA-256、Python とライブラリの版、使った値、コマごとに測った点の割合（`asked`）と前後が食い違った点の割合（`differ`）、全出力の SHA-256 を持ちます。
+`ORPHEUS_CAS_DIR` を指定すると、同じ入力の区間の PNG と光の記録を再利用します。保存先とコマ数の扱いは[区間の再利用](../../docs/aether.md#変更のない区間を再利用する)を参照してください。
 指定した機能に応じて、中間コマにカプセルで測定対象になった点の割合（`swept`）と、輸送に使えた点列の数（`transported`）も残ります。`swept` は `asked` に含まれます。
 並列の数を変えても画素は変わりません。他の CPU や OS でのバイト一致は保証しません。
 ほかの重い作業と同時に動かしても待ち合わせで止まらないように、Numba のスレッドのしくみは `workqueue` を使います。環境変数 `NUMBA_THREADING_LAYER` を指定したときは、そちらに従います。

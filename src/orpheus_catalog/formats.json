@@ -19,6 +19,21 @@
    ]
   },
   {
+   "name": "aether-laplace-run",
+   "role": "report",
+   "summary": "Laplace の描画条件、コマごとの光の測定と出力のハッシュ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/gate/final.py"
+   ]
+  },
+  {
    "name": "aether-manifest",
    "role": "record",
    "summary": "Aether が描画したコマや深度と、入力・出力のハッシュの記録",
@@ -31,6 +46,21 @@
    "writers": [],
    "readers": [
     "src/mv_pipeline/decompile/recast.py"
+   ]
+  },
+  {
+   "name": "aether-render",
+   "role": "report",
+   "summary": "Aether が描いたコマの番号、画像のハッシュと描画条件",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/gate/final.py"
    ]
   },
   {

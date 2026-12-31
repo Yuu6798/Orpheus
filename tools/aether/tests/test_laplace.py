@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from aether import cli, cloth, contract
+from aether import api, cli, cloth, contract
 
 numba = pytest.importorskip("numba")
 from aether.laplace import (  # noqa: E402
@@ -1128,3 +1128,149 @@ def test_joint_shutter_and_light_options_reach_the_film(film_spec, tmp_path):
     np.savez(take / "poses.npz", **poses, names=np.array(rig["names"][::-1]))
     with pytest.raises(ValueError, match="bone names"):
         figure.take(take, joint_pivots=True)
+
+
+def test_laplace_ocs1_cas_reuses_unchanged_spans_with_bit_exact_manifest(film_spec, whole, tmp_path, monkeypatch):
+    cas = tmp_path / "cas"
+    first = run.run(film_spec, tmp_path / "out1", cas_dir=cas)
+    assert first["painted"] == FRAMES and first["reused"] == 0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Between, "_span", lambda *_: pytest.fail("all spans should come from OCS1"))
+        hit_all = run.run(film_spec, tmp_path / "out_hit", against=whole[0], cas_dir=cas)
+    assert hit_all["reused"] == FRAMES and hit_all["painted"] == 0
+    assert hit_all["identical"] is True and hit_all["technical_pass"] is True
+    assert (tmp_path / "out_hit/laplace.json").read_bytes() == (whole[0] / "laplace.json").read_bytes()
+    assert set(contract.read(whole[0] / "laplace.json")).isdisjoint({"seconds", "painted", "reused"})
+
+    # Modify only the last camera frame (T=FRAMES, inside the final every=4 span) in a no-flower copy:
+    # early spans hit OCS1 CAS and match a fresh cold render byte-for-byte.
+    work1, work2 = tmp_path / "w1", tmp_path / "w2"
+    for dest, shift in ((work1, 0.0), (work2, 0.15)):
+        shutil.copytree(film_spec.parent / "take", dest / "take")
+        cams = contract.read(film_spec.parent / "cameras.json")
+        if shift:
+            cams["frames"][-1]["matrix"][0][3] += shift
+        contract.write(dest / "cameras.json", cams)
+        spec_doc = dict(
+            contract.read(film_spec),
+            place=dict(flowers=dict(density=0.0), petals=dict(count=0), sparks=dict(count=0)),
+        )
+        contract.write(dest / "film.json", spec_doc)
+
+    cas2 = tmp_path / "cas2"
+    base_res = run.run(work1 / "film.json", tmp_path / "base_no_fl", cas_dir=cas2)
+    assert base_res["painted"] == FRAMES and base_res["reused"] == 0
+    cold_mod = tmp_path / "cold_mod"
+    run.run(work2 / "film.json", cold_mod)
+    cached_mod = run.run(work2 / "film.json", tmp_path / "cached_mod", against=cold_mod, cas_dir=cas2)
+    assert cached_mod["reused"] >= 8 and cached_mod["painted"] < FRAMES
+    assert cached_mod["identical"] is True and cached_mod["technical_pass"] is True
+    assert (tmp_path / "cached_mod/laplace.json").read_bytes() == (cold_mod / "laplace.json").read_bytes()
+
+
+def test_ocs1_cas_external_sidecars_and_vertex_order(film_spec, tmp_path, monkeypatch):
+    take, contact, spec = tmp_path / "take", tmp_path / "contact", tmp_path / "job.json"
+    shutil.copytree(film_spec.parent / "take", take)
+    shutil.copyfile(film_spec.parent / "cameras.json", tmp_path / "cameras.json")
+    contact.mkdir()
+    poses, cloth = contact / "poses.npz", contact / "cloth.npz"
+    shutil.copyfile(take / "poses.npz", poses)
+    offsets = np.zeros((FRAMES, 1, 3), np.float32)
+    offsets[:, 0, 0] = 0.1
+    np.savez(cloth, ids=[33], offsets=offsets)
+    data = dict(contract.read(film_spec), poses="contact/poses.npz", cloth="contact/cloth.npz")
+    contract.write(spec, data)
+    before = contract.hashes(take)
+    job = run.Job.load(spec)
+    assert (job.poses, job.cloth) == (poses, cloth)
+    assert job.inputs()[data["cloth"]] == contract.digest(cloth)
+    assert job.inputs()[data["poses"]] == contract.digest(poses)
+    assert "take/poses.npz" not in job.inputs()
+    cas = tmp_path / "cache"
+    monkeypatch.setenv("ORPHEUS_CAS_DIR", str(cas))
+    request = api.LaplaceRequest(spec, tmp_path / "a", frames=[5], cas_dir=cas, cas_max_entries=1)
+    assert api.run_laplace(request)["reused"] == 0
+    assert run.run(spec, tmp_path / "b", frames=[5])["reused"] == 1
+    np.savez(cloth, ids=[34], offsets=offsets)
+    moved = run.run(spec, tmp_path / "c", frames=[5])
+    assert moved["reused"] == 0 and moved["painted"] == 1
+    monkeypatch.delenv("ORPHEUS_CAS_DIR")
+    cold = run.run(spec, tmp_path / "d", frames=[5], against=tmp_path / "c")
+    assert "reused" not in cold and cold["identical"]
+    assert (tmp_path / "c/laplace.json").read_bytes() == (tmp_path / "d/laplace.json").read_bytes()
+    assert contract.hashes(take) == before
+
+    # A path already present inside a take still wins over a file beside it.
+    shutil.copytree(contact, take / "contact")
+    local = run.Job.load(spec)
+    assert local.poses == take / data["poses"] and local.cloth == take / data["cloth"]
+    contract.write(spec, dict(data, poses="../unsealed.npz"))
+    with pytest.raises(ValueError, match="unsafe relative"):
+        run.Job.load(spec)
+
+
+def test_ocs1_cas_interrupted_hits_and_malformed_payloads(film_spec, whole, tmp_path, monkeypatch):
+    from aether._storage import ContentAddressedStore
+
+    cas = tmp_path / "cache"
+    store = ContentAddressedStore(cas, namespace="aether-laplace-v1")
+    run.run(film_spec, tmp_path / "seed", cas_dir=cas, frames=[1, 2, 3, 4])
+    entries = sorted(store.base.glob("*/*.bin"))
+    assert len(entries) == 4 and all(path.read_bytes().startswith(b"OCS1") for path in entries)
+    entries[0].write_bytes(b"interrupted put")
+    store.put_bytes(entries[1].stem, b"\0\0\0\2{}bad png", suffix=".bin")
+    store.put_bytes(entries[2].stem, run.cache.pack(b"bad png", {"asked": 1.0}), suffix=".bin")
+    out = tmp_path / "resumed"
+    with monkeypatch.context() as patch:
+
+        def interrupt(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        patch.setattr(film, "develop", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            run.run(film_spec, out, cas_dir=cas)
+    partial = tmp_path / ".resumed.laplace-tmp/progress.jsonl"
+    assert len(partial.read_text("utf-8").splitlines()) == 1
+    resumed = run.run(film_spec, out, against=whole[0], cas_dir=cas)
+    assert resumed["painted"] == FRAMES - 1 and resumed["reused"] == 0
+    assert resumed["identical"] and (out / "laplace.json").read_bytes() == (whole[0] / "laplace.json").read_bytes()
+
+
+def test_ocs1_cas_keys_bind_local_motion_and_global_placement(film_spec):
+    job = run.Job.load(film_spec)
+    show = run.Film(job)
+    seal = dict(inputs=job.inputs(), code=contract.engine(), environment={})
+
+    def keys():
+        return run.cache.frame_keys(job, show, seal, range(1, FRAMES + 1))
+
+    initial = keys()
+    assert len(set(initial.values())) == FRAMES and all(len(v) == 64 for v in initial.values())
+    show.figure.bones[-1, 0, 0, 3] += 0.1
+    changed = keys()
+    assert [t for t in changed if changed[t] != initial[t]] == list(range(9, 14))
+    show.weights[1][0, 0] += 0.5
+    acted = keys()
+    assert [t for t in acted if acted[t] != changed[t]] == [1, 2, 3, 4]
+    show.place.petals[0].low[0] += 0.3
+    moved = keys()
+    assert all(moved[t] != acted[t] for t in moved)
+
+    # A past splash outside the visible ripple window still advances the random stream.
+    show.fps = 1.0
+    show.place.touches = np.array([[0.0, 0, 0, 0.1], [7.9, 0, 0, 0.1]])
+    earlier = keys()
+    show.place.touches = show.place.touches[1:]
+    assert earlier[9] != keys()[9]
+
+
+def test_ocs1_cas_cannot_write_to_sealed_inputs_or_output(film_spec, tmp_path):
+    target = tmp_path / "out"
+    for path in (film_spec.parent / "take/cache", target / "cache", tmp_path / ".out.laplace-tmp/cache"):
+        with pytest.raises(ValueError, match="cache outside"):
+            run.run(film_spec, target, cas_dir=path)
+        assert not path.exists()
+    with pytest.raises(ValueError, match="max_entries"):
+        api.run_laplace(api.LaplaceRequest(film_spec, target, cas_dir=tmp_path / "cache", cas_max_entries=0))
+    assert not target.exists()

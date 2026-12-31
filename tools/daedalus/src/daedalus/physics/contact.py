@@ -1,6 +1,6 @@
 """Independent secondary-motion groups on a shared, read-only body track."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
@@ -28,6 +28,7 @@ from .body_distance import (
 )
 from .contact_relay import assemble, prepare_jobs
 from .ledger import Ledger
+from .motion_limits import joint_positions, motion_peaks, parse_motion_limits, project_motion_limits
 from .motion_relay import actor, integrate
 
 
@@ -80,9 +81,20 @@ def layout(track, plan):
     if (
         plan.get("schema_version") != "daedalus-contact/0.1"
         or plan.get("accepted", False) is not False
-        or set(plan) - {"schema_version", "accepted", "receivers", "groups", "grid_mm", "clearance_mm", "join_mm"}
+        or set(plan)
+        - {
+            "schema_version",
+            "accepted",
+            "receivers",
+            "groups",
+            "grid_mm",
+            "clearance_mm",
+            "join_mm",
+            "motion_limits",
+        }
     ):
         raise ValueError("expected daedalus-contact/0.1")
+    parse_motion_limits(plan.get("motion_limits"))
     grid_pitch(plan.get("grid_mm", DEFAULT_GRID_MM))
     mesh = track.mesh
     receivers, groups = {}, []
@@ -442,7 +454,19 @@ def _margin(config, pitch, clearance):
 
 
 def contact(
-    take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, motion_fps=None, reuse=None, backend="numpy"
+    take,
+    plan,
+    target,
+    *,
+    poses=None,
+    cache=None,
+    jobs=1,
+    motion=None,
+    motion_fps=None,
+    reuse=None,
+    backend="numpy",
+    max_deg_s=None,
+    max_energy=None,
 ):
     if backend not in ("numpy", "numba"):
         raise ValueError("expected contact backend numpy or numba")
@@ -466,6 +490,8 @@ def contact(
         clock = (rate.numerator, rate.denominator)
     config = inputs.optional("plan", plan)
     receivers, groups = layout(track, config)
+    limits = parse_motion_limits(config.get("motion_limits"), max_deg_s=max_deg_s, max_energy=max_energy)
+    effective_config = dict(config, motion_limits=limits) if limits is not None else config
     pitch = float(config.get("grid_mm", DEFAULT_GRID_MM))  # validated by layout, including full reuse
     # 7/8 is just above sqrt(3)/2. Explicit artistic choices remain in force.
     clearance = number(config.get("clearance_mm", max(1.5, 0.875 * pitch)), "clearance_mm")
@@ -486,30 +512,71 @@ def contact(
     ledger = Ledger(reuse, target, inputs, backend=runtime)
     dynamic, integrators = [], 1
     bodies = {}
+    motion_summary = None
     with destination(target) as folder:
         if motion is not None:
             track, dynamic, integrators = integrate(track, inputs, clock, ledger, jobs, folder)
+        if limits is not None:
+            raw = track.matrices
+            track.matrices, track.points, motion_summary = project_motion_limits(
+                raw, track.rest, track.parent, clock, **limits
+            )
         arrays.update(matrices=track.matrices, rest=track.rest)
-        pending, cached, static = prepare_jobs(groups, track.matrices, config, ledger, clock)
-        needed = {n for g in pending for n in g.receivers}
+        pending, cached, static = prepare_jobs(groups, track.matrices, effective_config, ledger, clock)
+
+        def load_fields(tasks):
+            needed = {n for g in tasks for n in g.receivers}
+            for name, (bone, faces, specs) in sorted(receivers.items()):
+                if name in bodies:
+                    continue
+                center = track.rest[bone]
+                triangles = (arrays["vertices"][faces] - center) * 1000
+                item = config["receivers"][name]
+                enclosure = item.get("enclosure", "closed")
+                keys[name] = grid_identity(triangles, pitch, enclosure)
+                if name not in needed:
+                    continue
+                grid = Grid.build(triangles, pitch, cache, enclosure=enclosure)
+                arrays["d:" + name], arrays["n:" + name] = grid.distance, grid.gradient
+                if "skin_step_mm" in item:
+                    used = np.unique(faces)
+                    arrays["s:" + name] = used[_bind(arrays["vertices"][used], item["skin_step_mm"])]
+                bodies[name] = (bone, center, grid.origin, grid.key, specs)
+
         keys = {}
-        for name, (bone, faces, specs) in sorted(receivers.items()):
-            center = track.rest[bone]
-            triangles = (arrays["vertices"][faces] - center) * 1000
-            enclosure = config["receivers"][name].get("enclosure", "closed")
-            keys[name] = grid_identity(triangles, pitch, enclosure)
-            if name not in needed:
-                continue
-            grid = Grid.build(triangles, pitch, cache, enclosure=enclosure)
-            arrays["d:" + name], arrays["n:" + name] = grid.distance, grid.gradient
-            item = config["receivers"][name]
-            if "skin_step_mm" in item:
-                used = np.unique(faces)
-                arrays["s:" + name] = used[_bind(arrays["vertices"][used], item["skin_step_mm"])]
-            bodies[name] = (bone, center, grid.origin, grid.key, specs)
-        results, count = _work(jobs, pending, arrays, (bodies, clearance, join, pitch), backend)
+        load_fields(pending)
+        settings = bodies, clearance, join, pitch
+        results, count = _work(jobs, pending, arrays, settings, backend)
         ids = np.concatenate([g.ids for g in groups])
         matrices, offsets, metrics = assemble(groups, results, cached, track.matrices)
+        if limits is not None:
+            assert motion_summary is not None
+            points = joint_positions(matrices, track.rest)
+            peak, energy = motion_peaks(matrices, points, track.parent, clock)
+            motion_summary.update(peak_deg_s=peak, max_mean_energy_j_kg=energy)
+            if peak > limits["max_deg_s"] or energy > limits["max_energy"]:
+                bounded, _, post = project_motion_limits(matrices, track.rest, track.parent, clock, **limits)
+                changed = np.any(matrices != bounded, axis=(1, 2, 3)) | np.any(
+                    raw != track.matrices, axis=(1, 2, 3)
+                )
+                motion_summary.update(
+                    clamped_intervals=int(changed.sum()),
+                    post_clamped_intervals=post["clamped_intervals"],
+                    peak_deg_s=post["peak_deg_s"],
+                    max_mean_energy_j_kg=post["max_mean_energy_j_kg"],
+                )
+                # Bone pushes changed the energy. Project once, then clear the final surfaces
+                # with vertex offsets only. These results depend on earlier accepted poses,
+                # so they cannot serve as independent, pre-projection ledger chunks.
+                static = []
+                fixed = [replace(g, bones=g.bones[:0], frames=tuple(range(track.frames))) for g in groups]
+                load_fields(fixed)
+                arrays["matrices"] = bounded
+                results, workers_used = _work(jobs, fixed, arrays, settings, backend)
+                matrices, offsets, metrics = assemble(fixed, results, {}, bounded)
+                for group in groups:
+                    metrics[group.name]["bones"] = len(group.bones)
+                count = max(count, workers_used)
         np.savez(folder / "poses.npz", matrices=matrices, names=track.names, fps=clock)
         np.savez(folder / "cloth.npz", ids=ids, offsets=offsets)
         write(
@@ -523,6 +590,7 @@ def contact(
                 grids=keys,
                 relay=ledger.report(dynamic, static, motion_hashes),
                 groups=metrics,
+                **({"motion_limits": motion_summary} if motion_summary is not None else {}),
                 **({"backend": backend, "runtime": runtime} if runtime else {}),
             ),
         )
@@ -537,4 +605,5 @@ def contact(
         margin_covered=margin["covered"],
         reused_chunks=ledger.hits,
         computed_chunks=ledger.work,
+        **({"motion_limits": motion_summary} if motion_summary is not None else {}),
     )

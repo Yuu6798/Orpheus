@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from daedalus.build import Assembly, _motion
+from daedalus.build import Assembly, _motion, main_shot
 from daedalus.contract import Design
 from daedalus.coords import Coords
 from daedalus.craft.sway import Feel, Sway
@@ -160,6 +160,18 @@ def test_plain_solver_and_recipe_are_the_same(length, tmp_path):
         other.sway_drape(bind)
     with pytest.raises(ValueError):
         _motion(ctx, replace(film, air=(0, 1)), sk, z, coords, {}, tmp_path)
+
+
+def test_draped_main_shot_applies_limits_before_export(tmp_path):
+    sk, sw, track, rig, mesh = mannequin()
+    coords = Coords(0.001, 1000.0)
+    ctx = Assembly(Design(tmp_path / "spec.json", {}, {}), coords, chains=sw)
+    ctx.sway_drape(lambda *_: Plan(rig))
+    film = Film("", "", (30, 1), track.copy())
+    limited, _ = main_shot(ctx, film, sk, mesh, coords, {"motion_limits": {"max_energy": 0.00001}})
+    assert 0 < limited[1, 0, 0, 3] < track[1, 0, 0, 3]
+    np.testing.assert_array_equal(film.base, limited)
+    np.testing.assert_array_equal(film.swayed, limited[:, -len(sw.bones) :])
 
 
 def test_bad_roles_indices_seams_and_drivers():

@@ -259,7 +259,8 @@ def take(folder, poses="poses.npz", *, cloth=None, joint_pivots=False, capsules=
             album.places[k, 3:] = album.places[k, 2]
     part = m["part"].astype(np.int32)
     names_to_check = skeleton["names"] if joint_pivots or capsules else None
-    bones, fps = load_poses(folder / poses, expected_names=names_to_check)
+    poses_path = poses if isinstance(poses, Path) else folder / poses
+    bones, fps = load_poses(poses_path, expected_names=names_to_check)
     count = bones.shape[1]
     if count != len(skeleton["names"]) or max(m["joints"].max(), m["gradient_extra"][:, 0].max(initial=0)) >= count:
         raise ValueError(f"{poses}: not the bones of this model")
@@ -303,6 +304,7 @@ def take(folder, poses="poses.npz", *, cloth=None, joint_pivots=False, capsules=
         joint_pivots=joint_pivots,
     )
     if cloth is not None:
-        table = load_npz(folder / relative(cloth))
+        cloth_path = cloth if isinstance(cloth, Path) else folder / relative(cloth)
+        table = load_npz(cloth_path)
         result.cloth = MeshOffsets(table, len(result.rest), result.faces, len(bones))
     return result

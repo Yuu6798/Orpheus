@@ -119,14 +119,15 @@ def _gate_parser(commands):
     tail.add_argument("--window", type=float, help="loudness window in seconds (default 0.1)")
     tail.add_argument("--floor-db", type=float, help="a window sounds when within this many dB of the loudest (default -60)")
     final = sub.add_parser("final", help="one table of export checks for a video drawn in 3D: structure (fx probe.check_video), "
-                                         "model3d check.video_frames, last frame brightness, render.show shadow overflow lines and "
+                                         "model3d check.video_frames, last frame brightness, render.show shadow overflow or Aether frame records and "
                                          "render seconds; exit code 1 when a row fails. Numbers only")
     final.add_argument("video", type=Path)
     final.add_argument("--video-frames", type=Path, help="report of model3d check.video_frames for this video")
-    final.add_argument("--show", type=Path, action="append", default=[], help="report of model3d render.show (repeatable: one per chunk)")
-    final.add_argument("--width", type=int, help="expected width (default: from the render.show reports)")
-    final.add_argument("--height", type=int, help="expected height (default: from the render.show reports)")
-    final.add_argument("--fps", type=float, help="expected fps (default: from the render.show reports)")
+    final.add_argument("--show", type=Path, action="append", default=[],
+                       help="report of model3d render.show or aether laplace/render (repeatable: one per chunk)")
+    final.add_argument("--width", type=int, help="expected width (default: from the --show reports)")
+    final.add_argument("--height", type=int, help="expected height (default: from the --show reports)")
+    final.add_argument("--fps", type=float, help="expected fps (default: from the --show reports)")
     final.add_argument("--frames", type=int, help="expected frame count (with fps, also the sound length)")
     final.add_argument("--no-audio", action="store_true", help="the video is meant to be silent")
     final.add_argument("--min-last-mean", type=float, default=0.02,

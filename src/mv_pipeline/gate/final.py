@@ -11,12 +11,13 @@
   期待の大きさ・fps・コマの数は、省くと `--show` の報告から埋める（大きさと fps はどれも同じとき、幅と高さは別々に。コマの数は
   描いた T を合わせた数が 1 ずつ続くとき）。コマの数と fps が分かれば、音の長さも コマの数 ÷ fps と比べる。
   分からないまま見なかった期待があれば、構造の行は `partial`（全体は `incomplete`。合格扱いにしない）。
-- 3D の側の行は、model3d の工程が書いたファイルを読む（mv_pipeline は model3d を import しない。逆も同じ。つなぎはファイルだけ）。
+- 3D の側の行は、model3d と Aether の工程が書いたファイルを読む（つなぎはファイルだけ）。
   - `--video-frames`: model3d の `check.video_frames` の報告（動画から取り出したコマが、仕上げたコマの同じ T に合うか）。
     報告の `video_sha256` が、検査する動画の sha256 と違えば不合格（同じ名前に書き出し直した動画を、古い報告で合格にしない）。
     `video_sha256` の無い報告は、どの動画と比べたか分からないので `not_recorded`。
   - `--show`: model3d の `render.show` の報告（`model3d-show-render/0.1`。区切って描いたなら全部）。影の領域のあふれの行数
     （`shadow_overflow.lines`）の和が 0 でなければ不合格。あふれを数える前の報告（`shadow_overflow` が無い）は `not_recorded`。
+    Aether の `laplace.json` と `render.json` は、重複のないコマ番号と各 PNG の SHA-256 記録を確認する。
     描画の秒（`seconds`）と描いたコマの数は、数だけ。
 - 最後のコマの明るさ（R・G・B の平均。0〜1）が `--min-last-mean`（既定 0.02。黒に近い）より小さければ不合格（暗転していない
   ことを確かめる。暗転で終わる動画では `--min-last-mean 0`）。
@@ -27,6 +28,7 @@
 """
 import json
 import math
+import re
 from pathlib import Path
 
 from ..io import PipelineError, atomic_json, read_json_file, sha256
@@ -34,6 +36,9 @@ from ..io import PipelineError, atomic_json, read_json_file, sha256
 SCHEMA = "gate-final-report/0.1"
 REPORT_NAME = "final_report.json"
 SHOW_SCHEMA = "model3d-show-render/0.1"
+LAPLACE_SCHEMA = "aether-laplace-run/0.1"
+AETHER_RENDER_SCHEMA = "aether-render/0.1"
+SHOW_SCHEMAS = (SHOW_SCHEMA, LAPLACE_SCHEMA, AETHER_RENDER_SCHEMA)
 MIN_LAST_MEAN = 0.02
 UNFINISHED = {"not_run", "not_recorded", "partial"}
 NOTE = "書き出しの検査の数と合否の表です。絵の良し悪しは判定しません。未実施・記録なし・見ていない期待のある行は合格に数えません。"
@@ -84,30 +89,83 @@ def _worst(value):
                      and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)) else None
 
 
-def show_rows(paths):
-    """render.show の報告（区切りごと）から、影の領域のあふれの行と、描画の秒の行と、報告ごとの数。"""
-    if not paths:
-        missing = "--show を渡していません（render.show の報告）"
-        return ({"check": "shadow_overflow", "status": "not_run", "summary": missing},
-                {"check": "render_seconds", "status": "not_run", "summary": missing}, [])
-    parts, unrecorded = [], []
-    for path in paths:
-        report = _report(path, "render.show ")
-        if report.get("schema_version") != SHOW_SCHEMA:
-            raise PipelineError(f"--show は model3d の render.show の報告（{SHOW_SCHEMA}）にしてください: {path}")
+def _aether_part(path, report, unrecorded):
+    """Aether has no shadow atlas. Its record must cover every frame with a digest instead."""
+    laplace = report["schema_version"] == LAPLACE_SCHEMA
+    summary = report.get("summary") if laplace else report
+    rows = report.get("light" if laplace else "samples")
+    files = report.get("files")
+    if not isinstance(summary, dict):
+        summary = {}
+    if not isinstance(rows, list):
+        rows = []
+    if not isinstance(files, dict):
+        files = {}
+
+    ts = []
+    complete = report.get("accepted", False) is False
+    for row in rows:
+        t = row.get("T") if isinstance(row, dict) else None
+        if type(t) is not int or t < 1:
+            complete = False
+            continue
+        ts.append(t)
+        digest = files.get(f"frames_beauty/{t:04d}.png") if laplace else row.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            complete = False
+    count = summary.get("frames")
+    size = summary.get("resolution")
+    fps = summary.get("fps")
+    if size is not None and not (isinstance(size, list) and len(size) == 2 and all(type(v) is int and v > 0 for v in size)):
+        size, complete = None, False
+    if fps is not None and not (type(fps) in (int, float) and math.isfinite(fps) and fps > 0):
+        fps, complete = None, False
+    if not complete or not ts or type(count) is not int or len(ts) != count or len(set(ts)) != count:
+        unrecorded.append(str(path))
+        overflow = None
+    else:
+        overflow = {"lines": 0, "worst": None, "action": "not_applicable"}
+    seconds = summary.get("seconds")
+    if isinstance(seconds, bool) or not isinstance(seconds, (float, int)) or not math.isfinite(seconds) or seconds < 0:
+        seconds = None
+    return {"report": str(path), "schema_version": report["schema_version"], "rendered": len(ts), "Ts": ts,
+            "seconds": seconds, "seconds_per_frame": round(seconds / len(ts), 2) if seconds is not None and ts else None,
+            "resolution": size, "fps": fps, "shadow_overflow": overflow}
+
+
+def _parse_show_part(path, report, unrecorded):
+    if report.get("schema_version") == SHOW_SCHEMA:
         overflow = report.get("shadow_overflow")
-        if not isinstance(overflow, dict) or isinstance(overflow.get("lines"), bool) or not isinstance(overflow.get("lines"), int):
+        if not isinstance(overflow, dict) or type(overflow.get("lines")) is not int or overflow["lines"] < 0:
             unrecorded.append(str(path))
             overflow = None
         else:
             overflow = {"lines": overflow["lines"], "worst": _worst(overflow.get("worst")), "action": overflow.get("action")}
         rendered = report.get("rendered")
-        rendered = [T for T in rendered if isinstance(T, int) and not isinstance(T, bool)] if isinstance(rendered, list) else []
+        ts = [T for T in rendered if isinstance(T, int) and not isinstance(T, bool)] if isinstance(rendered, list) else []
         seconds = report.get("seconds")
-        parts.append({"report": str(path), "rendered": len(rendered), "Ts": rendered,
-                      "seconds": seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else None,
-                      "seconds_per_frame": report.get("seconds_per_frame"), "resolution": report.get("resolution"),
-                      "fps": report.get("fps"), "shadow_overflow": overflow})
+        seconds = seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else None
+        return {"report": str(path), "schema_version": report["schema_version"], "rendered": len(ts), "Ts": ts,
+                "seconds": seconds, "seconds_per_frame": report.get("seconds_per_frame"),
+                "resolution": report.get("resolution"), "fps": report.get("fps"), "shadow_overflow": overflow}
+
+    if report.get("schema_version") in (LAPLACE_SCHEMA, AETHER_RENDER_SCHEMA):
+        return _aether_part(path, report, unrecorded)
+
+    allowed = " / ".join(SHOW_SCHEMAS)
+    raise PipelineError(f"--show は render.show または aether の描画報告（{allowed}）にしてください: {path}")
+
+
+def show_rows(paths):
+    """render.show または aether（laplace / render）の報告から、影の領域のあふれの行と、描画の秒の行と、報告ごとの数。"""
+    if not paths:
+        missing = "--show を渡していません（render.show / aether の描画報告）"
+        return ({"check": "shadow_overflow", "status": "not_run", "summary": missing},
+                {"check": "render_seconds", "status": "not_run", "summary": missing}, [])
+    parts, unrecorded = [], []
+    for path in paths:
+        report = _report(path, "3D 描画 ")
+        parts.append(_parse_show_part(path, report, unrecorded))
     lines = sum(p["shadow_overflow"]["lines"] for p in parts if p["shadow_overflow"])
     worst = [p["shadow_overflow"]["worst"] for p in parts if p["shadow_overflow"] and p["shadow_overflow"]["worst"]]
     shadow = {"check": "shadow_overflow", "lines": lines, "worst": max(worst, key=lambda w: w[0]) if worst else None,
@@ -116,7 +174,9 @@ def show_rows(paths):
     if lines:
         shadow.update(status="fail", summary=f"影の領域のあふれが {lines} 行あります（あふれたコマは描くたびに影が変わります）")
     elif unrecorded:
-        shadow.update(status="not_recorded", summary=f"あふれを数える前の render.show の報告があります（{len(unrecorded)} 個）")
+        shadow.update(status="not_recorded", summary=f"影のあふれ、または Aether の描画コマの記録が不完全な報告があります（{len(unrecorded)} 個）")
+    elif all(p["schema_version"] != SHOW_SCHEMA for p in parts):
+        shadow.update(status="pass", summary="Aether の全描画コマにハッシュの記録があります（影の領域のあふれは対象外）")
     else:
         shadow.update(status="pass", summary="影の領域のあふれは 0 行")
     frames = sum(p["rendered"] for p in parts)
@@ -152,7 +212,7 @@ def _show_count(parts):
 
 
 def expected_from(parts, width, height, fps, frames):
-    """省いた期待の大きさ・fps・コマの数を、render.show の報告から埋める。大きさと fps はどの報告も同じとき（幅と高さは別々に）、
+    """省いた期待の大きさ・fps・コマの数を、描画の報告から埋める。大きさと fps はどの報告も同じとき（幅と高さは別々に）、
     コマの数は描いた T を合わせた数が 1 ずつ続くとき。どこから来たかも返す。"""
     sizes = {tuple(p["resolution"]) for p in parts if isinstance(p.get("resolution"), list) and len(p["resolution"]) == 2}
     rates = {float(p["fps"]) for p in parts if isinstance(p.get("fps"), (int, float)) and not isinstance(p.get("fps"), bool)}

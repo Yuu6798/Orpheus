@@ -195,6 +195,7 @@ only-include = [
     "src/daedalus/physics/ledger.py",
     "src/daedalus/physics/lookahead.py",
     "src/daedalus/physics/motion.py",
+    "src/daedalus/physics/motion_limits.py",
     "src/daedalus/physics/motion_relay.py",
     "src/daedalus/physics/pose.py",
     "src/daedalus/physics/shooting.py",

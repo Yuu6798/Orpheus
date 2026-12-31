@@ -1,0 +1,110 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.laplace.motion_and_reuse.2027-01-01",
+      "date": "2027-01-01",
+      "recorded_on": "2027-01-01",
+      "kind": "records_review",
+      "question": "見本人形の角速度を制限したあとも髪と胴の接触検査に通るか。光を測る区間の再利用で描き直す枚数と出力はどう変わるか。",
+      "targets": [
+        "workflow.laplace_film",
+        "daedalus.build",
+        "daedalus.contact",
+        "daedalus.preflight",
+        "mv.gate.preflight",
+        "aether.laplace",
+        "model3d.check.video_frames",
+        "mv.gate.final"
+      ],
+      "design": "Windows 上で見本の全 546 コマを 60 fps で計算し、ビルドの運動制限前後と接触補正後の描画前検査を照合した。標本 8 枚とは別に MP4 の全 546 枚を復号して元のコマと照合した。初回のキャッシュだけを移して全工程を再実行し、描画報告を含む全 549 ファイルと MP4 のバイト一致を確認した。120 コマに短縮した例でも再描画の枚数と全 123 ファイルの一致を確認した。別の合成 13 コマで、同じ入力と末尾のカメラだけを変更した入力をそれぞれキャッシュなしでも描き、全出力を照合した。",
+      "results": [
+        {
+          "metric": "peak_deg_s",
+          "label": "ビルドでの最大局所角速度",
+          "unit": "deg/s",
+          "stat": "max",
+          "with": 2149.201854,
+          "without": 3474.187502,
+          "n": 545
+        },
+        {
+          "metric": "contact_mm",
+          "label": "接触補正後の髪と胴の最大食い込み",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0,
+          "n": 546
+        },
+        {
+          "metric": "energy",
+          "label": "補正後の等質量関節の平均運動エネルギーの最大値",
+          "unit": "J/kg",
+          "stat": "max",
+          "value": 2.148372,
+          "n": 545
+        },
+        {
+          "metric": "scrub",
+          "label": "接地中の足滑りの警告値",
+          "unit": "mm",
+          "stat": "reported",
+          "value": 569.264228
+        },
+        {
+          "metric": "painted_with_512_entries",
+          "label": "保存上限 512 枚で全工程を再実行して描き直した枚数",
+          "unit": "frames",
+          "stat": "count",
+          "with": 34,
+          "without": 546,
+          "n": 546
+        },
+        {
+          "metric": "painted_short_run",
+          "label": "短縮した見本の同じ入力で描き直した枚数",
+          "unit": "frames",
+          "stat": "count",
+          "with": 0,
+          "without": 120,
+          "n": 120
+        },
+        {
+          "metric": "painted_identical",
+          "label": "同じ入力で描き直した枚数",
+          "unit": "frames",
+          "stat": "count",
+          "with": 0,
+          "without": 13,
+          "n": 13
+        },
+        {
+          "metric": "painted_tail_edit",
+          "label": "末尾のカメラ変更後に描き直した枚数",
+          "unit": "frames",
+          "stat": "count",
+          "with": 5,
+          "without": 13,
+          "n": 13
+        },
+        {
+          "metric": "decoded_matches",
+          "label": "復号後に同じ時刻の元画像と対応した枚数",
+          "unit": "frames",
+          "stat": "count",
+          "value": 546,
+          "n": 546
+        }
+      ],
+      "headline": "見本の最大角速度は 3,474.19 から 2,149.20 度/秒に下がり、髪と胴の食い込みは 0 mm。別の 13 コマで末尾カメラ変更後に 8 枚を再利用し、全出力が再描画と一致した。",
+      "limitations": [
+        "公開の合成素材だけを使用。546 コマの例では足滑り 569.26 mm の警告が残る。",
+        "末尾カメラの比較では花・花弁・火花を無効化。景色の配置が変わると前半の絵も描き直す。"
+      ],
+      "not_measured": [
+        "実制作での振付や絵の採否",
+        "再利用による時間短縮率"
+      ],
+      "source": "docs/evaluations.md の「見本人形の運動制限と Laplace の区間再利用」"
+    }
+  ]
+}

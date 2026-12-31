@@ -230,7 +230,12 @@
     "eval.gate.full_frames.2026-12-31",
     "eval.daedalus.score_feedback.2026-12-31",
     "eval.daedalus.score_held.2026-12-31",
-    "eval.daedalus.shooting_rig.2026-12-31"
+    "eval.daedalus.shooting_rig.2026-12-31",
+    "eval.aether.stream_cas.2027-01-01",
+    "eval.terpsichore.motion_limits.2027-01-01",
+    "eval.catalog.brief_relevance.2027-01-01",
+    "eval.terpsichore.cli_startup.2027-01-01",
+    "eval.laplace.motion_and_reuse.2027-01-01"
   ],
   "assessments": [
     "mv.story",

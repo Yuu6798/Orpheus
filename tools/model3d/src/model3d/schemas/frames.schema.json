@@ -7,6 +7,7 @@
   "required": ["schema_version", "directory", "fps", "resolution", "frames", "missing"],
   "properties": {
     "schema_version": {"const": "model3d-frames/0.1"},
+    "accepted": {"const": false},
     "directory": {"type": "string"},
     "fps": {"type": "number", "exclusiveMinimum": 0},
     "resolution": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2},

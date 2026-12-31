@@ -30,6 +30,7 @@ from .look.outline import rim_tube
 from .look.paint import Atlas, atlas, painted
 from .measure import review
 from .parts import waistband
+from .physics.motion_limits import parse_motion_limits, project_motion_limits
 from .physics.pose import contacts
 from .render import render
 from .rig.bind import layer_report
@@ -241,9 +242,7 @@ class Assembly:
         return path
 
 
-def _motion(assembly, film, skeleton, mesh, coords, config, folder, keep=films.now):
-    if assembly._drape is None:
-        return film.swing(skeleton, coords, config, assembly.chains, keep)
+def _draped(assembly, film, skeleton, mesh, coords, config, keep):
     from .physics.drape import drape
 
     if film.way is not None or np.any(np.asarray(film.air) != 0):
@@ -254,26 +253,20 @@ def _motion(assembly, film, skeleton, mesh, coords, config, folder, keep=films.n
     plan = evaluate(skeleton, assembly.chains, mesh, film.fps)
     take = drape(skeleton, assembly.chains, mesh, film.fps, body, plan, kernels=kernels)
     film.swayed = take.matrices[:, -len(assembly.chains.bones) :]
+    return take, points
+
+
+def _motion(assembly, film, skeleton, mesh, coords, config, folder, keep=films.now):
+    if assembly._drape is None:
+        return film.swing(skeleton, coords, config, assembly.chains, keep)
+    take, points = _draped(assembly, film, skeleton, mesh, coords, config, keep)
     np.savez(folder / "cloth.npz", ids=take.ids, offsets=take.offsets)
     write(folder / "drape.json", take.audit)
     return take.matrices, points, None
 
 
-def main_shot(assembly, film, skeleton, mesh, coords, config, keep=films.now):
-    """Solve the main motion with any registered sway_drape or sway_clearance, returning (matrices, cloth)."""
-    if assembly._drape is not None:
-        from .physics.drape import drape
-
-        if film.way is not None or np.any(np.asarray(film.air) != 0):
-            raise ValueError("sway_drape requires a single shot without gait wind")
-        body, _, _ = film.swing(skeleton, coords, config, None, keep)
-        evaluate, kernels = assembly._drape
-        plan = evaluate(skeleton, assembly.chains, mesh, film.fps)
-        take = drape(skeleton, assembly.chains, mesh, film.fps, body, plan, kernels=kernels)
-        film.swayed = take.matrices[:, -len(assembly.chains.bones) :]
-        cloth = (take.ids, take.offsets) if np.any(take.offsets) else None
-        return take.matrices, cloth
-    transforms, _, _ = film.swing(skeleton, coords, config, assembly.chains, keep)
+def _finish_motion(assembly, film, skeleton, mesh, config, transforms, folder=None):
+    """Use the same final pose for a sheet, the viewer and the published take."""
     if assembly._clearance is not None:
         from .recast.adjust import fit
 
@@ -281,9 +274,32 @@ def main_shot(assembly, film, skeleton, mesh, coords, config, keep=films.now):
             raise ValueError("sway_clearance needs at least one sway chain")
         evaluate, budget = assembly._clearance
         checks, windows = evaluate(skeleton, assembly.chains, mesh, film.fps)
-        transforms, _ = fit(skeleton, assembly.chains, film.fps, transforms, checks, windows, budget=budget)
+        transforms, clearance = fit(skeleton, assembly.chains, film.fps, transforms, checks, windows, budget=budget)
         film.swayed = transforms[:, -len(assembly.chains.bones) :]
-    return transforms, None
+        if folder is not None:
+            write(folder / "clearance.json", clearance)
+    summary = None
+    if limits := parse_motion_limits(config.get("motion_limits")):
+        transforms, _, summary = project_motion_limits(
+            transforms, skeleton.rest, skeleton.parent, film.fps, **limits
+        )
+        if assembly.chains:
+            film.swayed = transforms[:, -len(assembly.chains.bones) :]
+        film.base = transforms[:, : film.base.shape[1]]
+    return transforms, summary
+
+
+def main_shot(assembly, film, skeleton, mesh, coords, config, keep=films.now):
+    """Solve the main motion with any registered sway_drape or sway_clearance, returning (matrices, cloth)."""
+    cloth = None
+    if assembly._drape is not None:
+        take, _ = _draped(assembly, film, skeleton, mesh, coords, config, keep)
+        transforms = take.matrices
+        cloth = (take.ids, take.offsets) if np.any(take.offsets) else None
+    else:
+        transforms, _, _ = film.swing(skeleton, coords, config, assembly.chains, keep)
+    transforms, _ = _finish_motion(assembly, film, skeleton, mesh, config, transforms)
+    return transforms, cloth
 
 
 class Figure(NamedTuple):
@@ -337,7 +353,6 @@ def construct(design, folder, ledger):
     for check in checks:
         surface_plan(check, mesh["part_names"], len(film.base))
     played = dict(source=film.source, fps=film.fps, frames=len(film.base), soles=soles, accepted=False)
-    write(folder / "playback.json", played | (dict(marks=film.marks) if film.marks else {}))
 
     def main_motion(sk, cd, cfg, _ch, kp):
         return _motion(assembly, film, sk, mesh, cd, cfg, folder, kp)
@@ -346,16 +361,10 @@ def construct(design, folder, ledger):
     (transforms, points, report), *_, breath = together(
         lambda solve: solve(*how), [main_motion, *(partial(films.beside, f) for f in others), films.breath]
     )
-    if assembly._clearance is not None:
-        from .recast.adjust import fit
-
-        if not assembly.chains:
-            raise ValueError("sway_clearance needs at least one sway chain")
-        evaluate, budget = assembly._clearance
-        checks, windows = evaluate(skeleton, assembly.chains, mesh, film.fps)
-        transforms, clearance = fit(skeleton, assembly.chains, film.fps, transforms, checks, windows, budget=budget)
-        film.swayed = transforms[:, -len(assembly.chains.bones) :]
-        write(folder / "clearance.json", clearance)
+    transforms, summary = _finish_motion(assembly, film, skeleton, mesh, config, transforms, folder)
+    if summary is not None:
+        played["motion_limits"] = summary
+    write(folder / "playback.json", played | (dict(marks=film.marks) if film.marks else {}))
     write(folder / "contact.json", dict(accepted=False, feet=contacts(skeleton, mesh, transforms)))
     if film.drivers:
         write(folder / "swing.json", film.drivers)

@@ -306,9 +306,10 @@ uv run mv gate final final.mp4 --strict --video-frames video_frames.json --show 
 
 - **全体の `status`**: どれかの行が不合格なら `fail`（終了コード 1）。不合格が無く、渡していない行（`not_run`）か、記録の無い行（あふれを数える前の `render.show` の報告・`video_sha256` の無い `check.video_frames` の報告。`not_recorded`）か、見ていない期待のある構造の行（`partial`）があれば `incomplete`（終了コード 1）。全検査が済んだ `pass` だけが終了コード 0。報告が JSON の辞書でなければ止める。
 - AI・スクリプトは必ず `--strict` と現在の動画、`--video-frames`、全区間の `--show` を指定する。従来のスクリプトが `--strict` を省いても、未実施での成功終了を防ぐため同じ判定を行う。
+- `--show` には Aether の `laplace.json`（`aether-laplace-run/0.1`）と `render.json`（`aether-render/0.1`）も渡せる。Aether では影の領域の検査は対象外。`light` と `files`、または `samples` で各コマの番号と SHA-256 の記録を確認する。個々の報告内の重複・枚数の不一致・記録漏れは `not_recorded` になり、厳格検査に通らない。実際の PNG との照合には `check.video_frames` に `frames.json` を渡す。相対パスの `directory` は一覧ファイルがある場所を基準にする。
 - `--frames` は動画の長さの指定。`--show` の描画コマを合わせて重複を除き、動画の実コマ数と同じ長さの連番にならなければ、影のあふれの検査が `partial` になる。あふれの検出は `fail` を優先する。区間の重なりや途中から始まる連番には対応する。`render.show` 側の報告と各画素の対応はこれだけでは分からない。
 - mv_pipeline は model3d を import しない（逆も同じ。つなぎはファイルだけ）。3D の側の行は、model3d の工程が書いた報告のファイルを読む。`check.video_frames` は先に model3d のレシピで回しておく。
-- 出力（既定は動画の隣の `<動画の名前>_final_report/`）は final_report.json（`gate-final-report/0.1`）: 動画の名前と sha256・大きさ・fps・コマの数・音の有無、行ごとの数と `status`・`summary`、`render.show` の報告ごとの数。
+- 出力（既定は動画の隣の `<動画の名前>_final_report/`）は final_report.json（`gate-final-report/0.1`）。動画の名前と sha256・大きさ・fps・コマの数・音の有無、行ごとの数と `status`・`summary`、描画報告ごとの数を記録する。
 - **確かめたこと**: CI では、合成の小さな動画（BT.709 の印と無音の音つき・音なし・色の印なし・最後のコマが黒）と、手で書いた `render.show`・`check.video_frames` の報告で、合格の表、音の無い動画・色の印の無い動画・暗転した最後のコマの不合格、報告が無いときの `incomplete` と構造の `partial`、あふれの行の不合格と、あふれを数える前の報告の `not_recorded`、別の動画の報告と、同じ名前に書き出し直した動画の古い報告の不合格（同じ中身の写しは合格）、`video_sha256` の無い報告の `not_recorded`、大きさとコマの数の違い（`--show` から埋めた期待・幅だけ渡したときの高さも）、辞書でない JSON と悪い入力、コマンドの終了コードを確かめた。
 - 2026-11-23 に、リポジトリ外の 4 作目の 3D のダンスの完成した動画（1080×1920・918 コマ・30 fps。読むだけ）に掛けた（実測）。
   - `structure` 合格（918 コマ・BT.709・音 30.6 秒）、`last_frame` 合格（明るさの平均 0.538。使い捨ての台本は 0.534。台本は ffmpeg の既定の変換で PNG にしてから測ったので、色の式の分だけ違うと見ている）。
