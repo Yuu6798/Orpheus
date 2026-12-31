@@ -9,7 +9,6 @@ import tempfile
 from pathlib import Path
 
 from .. import validate
-from ..fx.timeline import frame_count
 from ..io import PipelineError, atomic_json, read_json, safe_path, sha256
 from ..runner import read_job
 from . import chain as workflow_chain
@@ -295,6 +294,7 @@ def _timeline_matches(sp, record, manifest):
     """Bind the unhashed timeline to current spec, including actual lyric boxes."""
     from ..dance import SCHEMA_V01
     from ..dance import lyrics as dance_lyrics
+    from ..fx.timeline import frame_count
     from ..gate.checks import _validate_timeline
     data = sp.data
     _validate_timeline(record)
@@ -349,6 +349,7 @@ def _timeline_matches(sp, record, manifest):
 
 def _inspect_dance_rendered(run, sp, data, current_assets, rows, media):
     from .. import dance
+    from ..fx.timeline import frame_count
     from . import binding as binding
     m = _object(run / "manifest.json")
     validate.require(m.get("kind") == "dance-render", "ダンスの描画結果を指定してください。")

@@ -22,9 +22,6 @@ import json
 import math
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
-
 from ..io import PipelineError, atomic_json, sha256
 
 SCHEMA = "handoff-check/0.1"
@@ -35,6 +32,9 @@ NOTE = "届いた絵の機械的な検査です（範囲の外が元と同じか
 
 def read_rgb(path):
     """画像を 8 ビットの RGB（float32、0〜255）で読む。アルファは捨てる（合成しない）。"""
+    import numpy as np
+    from PIL import Image
+
     try:
         with Image.open(path) as image:
             return np.asarray(image.convert("RGB"), dtype=np.float32)
@@ -55,6 +55,8 @@ def parse_region(text):
 
 def region_mask(regions, width, height, scale):
     """範囲の中を 1 にした (H, W) の float32。範囲の座標は scale 倍して丸める（台本と同じ。Python の round）。"""
+    import numpy as np
+
     inside = np.zeros((height, width), np.float32)
     for region in regions:
         x0, y0, x1, y1 = (int(round(v * scale)) for v in region)
@@ -65,6 +67,8 @@ def region_mask(regions, width, height, scale):
 def erode(mask, size):
     """正方形 size × size の最小値の窓（中心が基準。画像の外は 1 として扱う。OpenCV の erode の既定と同じ）。窓をずらした写しは積まず、
     1 枚の作業配列に最小を重ねる（大きな絵と広い窓でもメモリは絵の数枚分）。"""
+    import numpy as np
+
     half = size // 2
     height, width = mask.shape
     padded = np.pad(mask, half, mode="constant", constant_values=1.0)
@@ -79,6 +83,8 @@ def erode(mask, size):
 
 def gaussian_blur(mask, sigma):
     """σ sigma のガウスのぼかし（窓の大きさは OpenCV の浮動小数の画像と同じ round(8σ + 1) の奇数、縁は鏡写し（端の画素は重ねない））。"""
+    import numpy as np
+
     size = int(round(sigma * 8 + 1)) | 1
     half = size // 2
     x = np.arange(size, dtype=np.float64) - half
@@ -96,6 +102,8 @@ def gaussian_blur(mask, sigma):
 
 def restored(base, delivered, inside, feather_px):
     """範囲の外を元の絵に戻した絵（float32）。範囲を内側へ feather_px 縮めてから σ feather_px ÷ 2 でぼかす（台本と同じ）。"""
+    import numpy as np
+
     size = int(round(feather_px)) * 2 + 1
     soft = gaussian_blur(erode(inside, size), feather_px / 2) if feather_px > 0 else inside
     soft = np.minimum(soft, inside)[..., None]
@@ -104,6 +112,9 @@ def restored(base, delivered, inside, feather_px):
 
 def check(base_path, delivered_path, regions, regions_width=None, tolerance=8.0, max_changed=0, allow_resize=False):
     """(報告, 元の絵, 比べた届いた絵, 範囲の中の印, 範囲の座標の倍率)。"""
+    import numpy as np
+    from PIL import Image
+
     if not regions:
         raise PipelineError("--region（変えてよい範囲）を 1 つ以上渡してください")
     if tolerance < 0 or max_changed < 0:
@@ -156,6 +167,9 @@ def check(base_path, delivered_path, regions, regions_width=None, tolerance=8.0,
 def run(base, delivered, regions, regions_width=None, tolerance=8.0, max_changed=0, allow_resize=False, restore=None, feather=12.0,
         out=None):
     """mv handoff check。報告を書き、(報告, 出力フォルダ) を返す。"""
+    import numpy as np
+    from PIL import Image
+
     parsed = [parse_region(r) for r in regions or []]
     if regions_width is not None and regions_width <= 0:
         raise PipelineError("--regions-width は 0 より大きくしてください")

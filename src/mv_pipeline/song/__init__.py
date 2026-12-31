@@ -7,24 +7,19 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 
-from PIL import Image, ImageOps
-
-from .. import deliver, sheet, workflow
+from .. import workflow
 from ..creation import demo_directory, project_build
-from ..fx import overlay, quick_layout, sequence_new, sequence_render
-from ..gate import frames_timeline, lines
 from ..io import PipelineError, atomic_json, input_error, read_json
 from ..runner import project_lock
 from ..validate import input_file, require
-from . import frames as song_frames
 from . import input as song_input
-from . import review as song_review
-from . import revision as song_revision
 from . import typeset as song_typeset
 from .performance import StageTimes
 
 
 def _image(path):
+    from PIL import Image, ImageOps
+
     try:
         with Image.open(path) as im:
             require(not getattr(im, "is_animated", False), f"静止画を指定してください: {path}")
@@ -42,6 +37,10 @@ def _image(path):
 
 def _write_shots(images, specs, progress, still_hashes=None):
     """元の順に向きと透過を処理しながら、直前の画像を PNG に保存する。"""
+    from PIL import Image
+
+    from . import revision as song_revision
+
     workers = min(3, len(images), (os.cpu_count() or 1) - 1)
     pending = deque()
     reused = 0
@@ -103,6 +102,8 @@ def _write_shots(images, specs, progress, still_hashes=None):
 
 
 def _timeline(root, images, props, bpm, progress, still_hashes=None):
+    from ..fx import sequence_new, sequence_render
+
     fps, frames = props["fps"], props["duration_frames"]
     size = props["width"], props["height"]
     require(frames >= fps, "1 秒以上の音源を指定してください")
@@ -139,6 +140,8 @@ def _timeline(root, images, props, bpm, progress, still_hashes=None):
 
 
 def _check(root, props, rendered, overlaid, delivered, reviewed, audio):
+    from ..gate import lines
+
     measured = read_json(root / "lyric-timeline.json")
     background = read_json(rendered["timeline"])
     for key in ("clips", "seams", "flashes", "seam_info", "flash_info", "beats", "interval"):
@@ -185,6 +188,8 @@ def _typeset(args, stage, props):
 
 def _harmony(args, stage, props, duration, bpm, options, notes):
     """反対側に小さく置く、もう一方のパートの描画。"""
+    from . import frames as song_frames
+
     path = getattr(args, "harmony_lyrics", None)
     if path is None:
         return None
@@ -206,6 +211,13 @@ def run(args, progress):
 
 
 def _build(root, args, progress):
+    from .. import deliver, sheet
+    from ..fx import overlay, quick_layout, sequence_render
+    from ..gate import frames_timeline
+    from . import frames as song_frames
+    from . import review as song_review
+    from . import revision as song_revision
+
     times = StageTimes()
     reviewed = args.reviewed or args.demo
     bpm = 120 if args.demo else args.bpm

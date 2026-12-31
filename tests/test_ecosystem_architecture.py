@@ -47,6 +47,25 @@ def test_mv_pipeline_subpackage_aliases_resolve_to_identical_modules():
     assert legacy.RECOMMENDED_WORKFLOW_ID == "workflow.lyric_mv_fx"
 
 
+def test_cli_and_lightweight_aliases_still_import_with_only_the_standard_library():
+    # パッケージ移動の前に追加の依存なしで読めた旧名。親の __init__ も読み込む。
+    code = """
+import importlib
+import sys
+sys.path.insert(0, sys.argv[1])
+from mv_pipeline.cli import parser
+parser()
+for name in (
+    "archive_drive", "archive_paths", "archive_seal", "archive_upload", "handoff_crop",
+    "song_history", "song_input", "song_performance", "song_runtime", "song_typeset",
+    "workflow_binding", "workflow_chain", "workflow_fx", "workflow_inspection", "workflow_prepare", "workflow_records",
+):
+    old = importlib.import_module("mv_pipeline." + name)
+    assert old is importlib.import_module("mv_pipeline." + name.replace("_", ".", 1))
+"""
+    subprocess.run([sys.executable, "-IBS", "-X", "utf8", "-c", code, str(ROOT / "src")], check=True, cwd=ROOT, timeout=60)
+
+
 def test_engine_clis_remain_inspectable_standalone_and_expose_library_apis():
     # orpheus_catalog inspects engine cli.py files without a package context
     aether_cli = _load_file("tools/aether/src/aether/cli.py", "standalone_aether_cli")
