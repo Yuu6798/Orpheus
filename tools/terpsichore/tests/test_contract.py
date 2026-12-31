@@ -36,6 +36,11 @@ def test_target_joints_follow_the_neutral_skeleton():
     ("change", "code"),
     [
         ({"extra": 1}, "profile"),
+        ({"motion_limits": None}, "motion_limits"),
+        ({"motion_limits": {"unexpected": 1}}, "motion_limits"),
+        ({"motion_limits": {"max_energy": True}}, "motion_limits"),
+        ({"motion_limits": {"max_deg_s": float("inf")}}, "motion_limits"),
+        ({"motion_limits": {"safety": 1.01}}, "motion_limits"),
         ({"followers": {"Hair": -1}}, "followers"),
         ({"pelvis_lift_m": 0.3}, "offsets"),
         ({"pivot": {"L": {"frames": [4, 4000]}}}, "pivot_values"),

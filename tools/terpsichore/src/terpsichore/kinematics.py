@@ -1,9 +1,14 @@
 """Vectorized swing/twist and fixed-length inverse kinematics."""
 
+from graphlib import TopologicalSorter
+from numbers import Real
+
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy.ndimage import convolve1d, gaussian_filter1d, minimum_filter1d
 from scipy.spatial.transform import Rotation
 
+from .contract import MOTION_LIMITS
 from .motion import mv
 
 X, Y, Z = np.eye(3)
@@ -114,146 +119,160 @@ def hinged(thigh, start, knee, end, pole):
     return turn(v, np.rad2deg(np.arctan2(dot(np.cross(x, n), v), dot(x, n)))) @ thigh
 
 
-def _topological_order(parent: np.ndarray) -> list[int]:
-    n = len(parent)
-    visited = [False] * n
-    order: list[int] = []
+def _motion_inputs(matrices, rest, parent):
+    mat, rest, parent = map(np.asarray, (matrices, rest, parent))
+    if (
+        mat.ndim != 4 or mat.shape[2:] != (4, 4) or not mat.size
+        or rest.shape != (mat.shape[1], 3) or parent.shape != (mat.shape[1],)
+    ):
+        raise ValueError("expected nonempty matrices [T, J, 4, 4], rest [J, 3], parent [J]")
+    if parent.dtype.kind not in "iu" or np.any(parent >= len(parent)) or np.any(parent < -1):
+        raise ValueError("parent indices must be integers in [-1, J)")
+    # A bind may list a child before its parent. TopologicalSorter rejects cycles before any indexing.
+    par = parent.astype(np.int64, copy=False)
+    order = tuple(TopologicalSorter({j: () if p < 0 else (p,) for j, p in enumerate(par.tolist())}).static_order())
+    if any(a.dtype.kind not in "fiu" or not np.isfinite(a).all() for a in (mat, rest)):
+        raise ValueError("expected finite numerical matrices and rest points")
+    mat = mat.astype(np.float64, copy=False)
+    world = mat[..., :3, :3]
+    if (
+        not np.allclose(mat[..., 3, :], [0, 0, 0, 1], rtol=0, atol=1e-6)
+        or not np.allclose(world.swapaxes(-2, -1) @ world, np.eye(3), rtol=0, atol=1e-5)
+        or np.any(np.linalg.det(world) < 0)
+    ):
+        raise ValueError("expected rigid skinning transforms")
+    return mat, rest.astype(np.float64, copy=False), par, order
 
-    def visit(idx: int) -> None:
-        if visited[idx]:
-            return
-        p = int(parent[idx])
-        if p >= 0:
-            visit(p)
-        visited[idx] = True
-        order.append(idx)
 
-    for j in range(n):
-        visit(j)
-    return order
+def _local_rotations(world, parent):
+    local = world.copy()
+    child = parent >= 0
+    local[..., child, :, :] = world[..., parent[child], :, :].swapaxes(-2, -1) @ world[..., child, :, :]
+    return local
+
+
+def motion_peaks(matrices, points, parent, fps):
+    """Measure the actual returned poses with the same local-angle and unit-mass formulas as Daedalus."""
+    if len(matrices) < 2:
+        return 0.0, 0.0
+    local = _local_rotations(matrices[..., :3, :3], parent)
+    cosine = (np.einsum("tnij,tnij->tn", local[:-1], local[1:]) - 1.0) * 0.5
+    peak = np.rad2deg(np.arccos(np.clip(cosine, -1, 1))).max() * fps
+    velocity = np.diff(points, axis=0) * fps
+    energy = 0.5 * np.sum(velocity * velocity, axis=2).mean(1).max()
+    if not np.isfinite([peak, energy]).all():
+        raise ValueError("non-finite motion after projection")
+    return float(peak), float(energy)
+
+
+def _forward_pose(local, offsets, parent, order):
+    world = np.empty_like(local)
+    points = np.empty_like(offsets)
+    for j in order:
+        p = parent[j]
+        if p < 0:
+            world[j], points[j] = local[j], offsets[j]
+        else:
+            world[j] = world[p] @ local[j]
+            points[j] = points[p] + world[p] @ offsets[j]
+    return world, points
+
+
+def _bounded_pose(previous, target, start, parent, order, max_rad, max_step):
+    """Interpolate from the last *accepted* local pose, then bound the FK displacement."""
+    before, origins = previous
+    local, offsets = target
+    vectors = Rotation.from_matrix(before.swapaxes(-2, -1) @ local).as_rotvec()
+    angles = np.linalg.norm(vectors, axis=-1)
+    over = angles > max_rad
+    vectors[over] *= (max_rad / angles[over])[:, None]
+
+    def trial(alpha):
+        rotations = before @ Rotation.from_rotvec(vectors * alpha).as_matrix()
+        translations = origins + alpha * (offsets - origins)
+        world, points = _forward_pose(rotations, translations, parent, order)
+        step = float(np.linalg.norm(points - start))
+        return step, ((rotations, translations), world, points)
+
+    step, pose = trial(1.0)
+    if step <= max_step:
+        return pose
+
+    # sqrt(E_limit/E) is exact for translation. With rotation, the end effector
+    # follows an arc. Keep a feasible lower endpoint even for a non-monotone path.
+    alpha = max_step / step
+    step, pose = trial(alpha)
+    if step <= max_step:
+        return pose
+    low, high = 0.0, alpha
+    best = None
+    for _ in range(18):
+        mid = (low + high) * 0.5
+        step, pose = trial(mid)
+        if step <= max_step:
+            low, best = mid, pose
+        else:
+            high = mid
+    return best
 
 
 def project_motion_limits(
-    matrices: np.ndarray,
-    rest: np.ndarray,
-    parent: np.ndarray,
+    matrices: ArrayLike,
+    rest: ArrayLike,
+    parent: ArrayLike,
     fps: float,
     *,
-    max_deg_s: float = 2160.0,
-    max_energy: float = 50.0,
-    safety: float = 0.98,
+    max_deg_s: float = MOTION_LIMITS["max_deg_s"],
+    max_energy: float = MOTION_LIMITS["max_energy"],
+    safety: float = MOTION_LIMITS["safety"],
 ) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Project skinning matrices [T, J, 4, 4] onto SO(3) angular-rate and kinetic-energy bounds.
+    """Clamp local SO(3) speeds (deg/s) and mean specific joint energy (J/kg) without changing frame times."""
+    for value in (fps, max_deg_s, max_energy, safety):
+        if not isinstance(value, Real) or isinstance(value, bool) or not 0 < value <= np.finfo(float).max:
+            raise ValueError("fps and motion limits must be finite positive numbers")
+    if not 0.1 <= safety <= 1.0:
+        raise ValueError("safety must be in [0.1, 1]")
+    fps = float(fps)
+    mat, rest, parent, order = _motion_inputs(matrices, rest, parent)
+    max_rad = np.deg2rad(safety * max_deg_s / fps)
+    # E = fps² * ||P(t+1) - P(t)||² / (2 * number of joints).
+    max_step = np.sqrt(2 * len(parent) * safety * max_energy) / fps
+    child = parent >= 0
+    ancestors = parent[child]
+    out = mat.copy()
+    points = np.einsum("tnij,nj->tni", mat[..., :3, :3], rest) + mat[..., :3, 3]
+    clamped = 0
+    previous = None
+    for t, sample in enumerate(mat):
+        world = sample[:, :3, :3]
+        local = _local_rotations(world, parent)
+        offsets = points[t].copy()
+        offsets[child] = np.einsum("nji,nj->ni", world[ancestors], points[t, child] - points[t, ancestors])
+        target = (local, offsets)
+        if previous is None:
+            previous = target
+            continue
+        # Most ordinary steps need no interpolation. Keep their original values exactly.
+        cosine = (np.einsum("nij,nij->n", previous[0], local) - 1.0) * 0.5
+        if (np.arccos(np.clip(cosine.min(), -1, 1)) <= max_rad
+                and np.linalg.norm(points[t] - points[t - 1]) <= max_step):
+            previous = target
+            continue
+        pose = _bounded_pose(previous, target, points[t - 1], parent, order, max_rad, max_step)
+        clamped += 1
+        if pose is None:
+            # The step is below numerical resolution. Holding the previous pose is always feasible.
+            out[t], points[t] = out[t - 1], points[t - 1]
+            continue
+        previous, projected, points[t] = pose
+        out[t, :, :3, :3] = projected
+        out[t, :, :3, 3] = points[t] - np.einsum("nij,nj->ni", projected, rest)
 
-    Matches Daedalus ``preflight_surface.motion_limits`` kinematics identically:
-    - Local joint rotation speed <= ``safety * max_deg_s`` (deg/s)
-    - Mean specific joint kinetic energy <= ``safety * max_energy`` (J/kg)
-    """
-    if fps <= 0 or max_deg_s <= 0 or max_energy <= 0 or not (0.1 <= safety <= 1.0):
-        raise ValueError("fps, max_deg_s, max_energy and safety must be positive")
-    mat = np.asarray(matrices, dtype=np.float64)
-    rest_pos = np.asarray(rest, dtype=np.float64)
-    par = np.asarray(parent, dtype=np.int64)
-    t_count, j_count = mat.shape[:2]
-    if mat.shape != (t_count, j_count, 4, 4) or rest_pos.shape != (j_count, 3) or par.shape != (j_count,):
-        raise ValueError("expected matrices [T, J, 4, 4], rest [J, 3], parent [J]")
-
-    world = mat[:, :, :3, :3].copy()
-    pts = np.einsum("tnij,nj->tni", world, rest_pos) + mat[:, :, :3, 3]
-    if t_count < 2:
-        return mat.copy(), pts, {"clamped_intervals": 0, "peak_deg_s": 0.0, "max_mean_energy_j_kg": 0.0}
-
-    children = par >= 0
-    local = world.copy()
-    local[:, children] = world[:, par[children]].swapaxes(-2, -1) @ world[:, children]
-
-    # Parent-local bone offsets preserve exact IK joint positions and pelvis trajectory when unclamped
-    offsets = pts.copy()
-    offsets[:, children] = np.einsum(
-        "tnji,tnj->tni",
-        world[:, par[children]],
-        pts[:, children] - pts[:, par[children]],
-    )
-
-    topo = _topological_order(par)
-    max_rad = np.deg2rad(safety * max_deg_s / float(fps))
-    target_energy = safety * max_energy
-
-    hat_world = np.empty_like(world)
-    hat_local = np.empty_like(local)
-    hat_offsets = np.empty_like(offsets)
-    hat_pts = np.empty_like(pts)
-
-    hat_world[0] = world[0]
-    hat_local[0] = local[0]
-    hat_offsets[0] = offsets[0]
-    hat_pts[0] = pts[0]
-
-    def fk_step(loc_frame: np.ndarray, off_frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        w_out = np.empty((j_count, 3, 3), dtype=np.float64)
-        p_out = np.empty((j_count, 3), dtype=np.float64)
-        for j in topo:
-            p_idx = int(par[j])
-            if p_idx < 0:
-                w_out[j] = loc_frame[j]
-                p_out[j] = off_frame[j]
-            else:
-                w_out[j] = w_out[p_idx] @ loc_frame[j]
-                p_out[j] = p_out[p_idx] + w_out[p_idx] @ off_frame[j]
-        return w_out, p_out
-
-    clamped_intervals = 0
-    for t in range(t_count - 1):
-        rel = hat_local[t].swapaxes(-2, -1) @ local[t + 1]
-        rotvec = Rotation.from_matrix(rel).as_rotvec()
-        angles = np.linalg.norm(rotvec, axis=-1)
-        over_ang = angles > max_rad
-        did_clamp = bool(np.any(over_ang))
-        if did_clamp:
-            scale = np.where(over_ang, max_rad / np.maximum(angles, 1e-12), 1.0)
-            rotvec = rotvec * scale[:, None]
-        cand_local = hat_local[t] @ Rotation.from_rotvec(rotvec).as_matrix()
-        cand_off = offsets[t + 1].copy()
-        cand_w, cand_p = fk_step(cand_local, cand_off)
-
-        vel = (cand_p - hat_pts[t]) * float(fps)
-        energy = float(0.5 * np.sum(vel * vel, axis=-1).mean())
-        if energy > target_energy:
-            did_clamp = True
-            alpha = float(np.sqrt(target_energy / energy))
-            for _ in range(8):
-                step_loc = hat_local[t] @ Rotation.from_rotvec(rotvec * alpha).as_matrix()
-                step_off = hat_offsets[t] + alpha * (offsets[t + 1] - hat_offsets[t])
-                cand_w, cand_p = fk_step(step_loc, step_off)
-                vel = (cand_p - hat_pts[t]) * float(fps)
-                energy = float(0.5 * np.sum(vel * vel, axis=-1).mean())
-                if energy <= target_energy:
-                    cand_local, cand_off = step_loc, step_off
-                    break
-                alpha *= float(np.sqrt(target_energy / max(energy, 1e-12))) * 0.99
-            else:
-                cand_local, cand_off = step_loc, step_off
-
-        if did_clamp:
-            clamped_intervals += 1
-        hat_local[t + 1] = cand_local
-        hat_offsets[t + 1] = cand_off
-        hat_world[t + 1] = cand_w
-        hat_pts[t + 1] = cand_p
-
-    out_mat = np.broadcast_to(np.eye(4, dtype=np.float64), (t_count, j_count, 4, 4)).copy()
-    out_mat[:, :, :3, :3] = hat_world
-    out_mat[:, :, :3, 3] = hat_pts - np.einsum("tnij,nj->tni", hat_world, rest_pos)
-
-    cos = (np.einsum("tnij,tnij->tn", hat_local[:-1], hat_local[1:]) - 1.0) * 0.5
-    peak_deg_s = float((np.rad2deg(np.arccos(np.clip(cos, -1.0, 1.0))) * float(fps)).max())
-    final_vel = np.diff(hat_pts, axis=0) * float(fps)
-    max_e = float((0.5 * np.sum(final_vel * final_vel, axis=2).mean(1)).max())
-
-    return out_mat, hat_pts, {
-        "clamped_intervals": clamped_intervals,
-        "peak_deg_s": round(peak_deg_s, 4),
+    peak, energy = motion_peaks(out, points, parent, fps)
+    return out, points, {
+        "clamped_intervals": clamped,
+        "peak_deg_s": round(peak, 4),
         "limit_deg_s": float(max_deg_s),
-        "max_mean_energy_j_kg": round(max_e, 4),
+        "max_mean_energy_j_kg": round(energy, 4),
         "limit_j_kg": float(max_energy),
     }

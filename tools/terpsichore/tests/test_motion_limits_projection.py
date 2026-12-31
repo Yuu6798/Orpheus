@@ -1,8 +1,13 @@
 """Tests for forward SO(3) angular-velocity and kinetic-energy constraint projection in Terpsichore."""
 import numpy as np
+import pytest
 from scipy.spatial.transform import Rotation
 
+from terpsichore.jobs import Job, read, write
 from terpsichore.kinematics import project_motion_limits
+from terpsichore.motion import arrays
+from terpsichore.pipeline import replay, run
+from terpsichore.retarget import retarget, retarget_parents
 
 
 def test_project_motion_limits_eliminates_12_angular_and_energy_spikes_on_so3():
@@ -64,3 +69,81 @@ def test_project_motion_limits_eliminates_12_angular_and_energy_spikes_on_so3():
     )
     assert clean_rep["clamped_intervals"] == 0
     assert np.allclose(clean_mat, np.eye(4))
+
+
+def test_curved_step_keeps_a_feasible_energy_bound_even_when_the_first_estimate_overshoots():
+    # The first joint rotates the second one's offset. A linear displacement
+    # estimate alone (even with eight damped retries) can exceed this limit.
+    mat = np.tile(np.eye(4), (2, 2, 1, 1))
+    mat[1, :, :3, :3] = Rotation.from_euler("z", [[130.0], [260.0]], degrees=True).as_matrix()
+    rest = np.array([[0, 0, 0], [1, 0, 0]])
+    original = mat.copy()
+    result, points, _ = project_motion_limits(mat, rest, [-1, 0], 30, max_deg_s=6000, max_energy=517.478)
+    delta = (points[1] - points[0]) * 30
+    energy = 0.5 * np.sum(delta * delta, axis=1).mean()
+    assert 0 < energy <= 0.98 * 517.478
+    assert np.array_equal(mat, original)
+    # The same hierarchy, supplied out of order, must not read an uninitialized parent.
+    reverse, _, _ = project_motion_limits(mat[:, ::-1], rest[::-1], [1, -1], 30, max_deg_s=6000, max_energy=517.478)
+    assert np.allclose(result, reverse[:, ::-1])
+
+
+@pytest.mark.parametrize("parent", [[0, 0], [1, 0], [-1, 2], [-2, 0], [-1, 0.5]])
+def test_invalid_hierarchy_rejected_even_for_a_single_frame(parent):
+    with pytest.raises(ValueError):
+        project_motion_limits(np.tile(np.eye(4), (1, 2, 1, 1)), np.zeros((2, 3)), parent, 30)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -1, 0, True])
+def test_invalid_or_non_rigid_input_cannot_claim_zero_violations(bad):
+    mat = np.tile(np.eye(4), (1, 1, 1, 1))
+    rest = np.zeros((1, 3))
+    for key in ("fps", "max_energy", "max_deg_s", "safety"):
+        with pytest.raises(ValueError):
+            project_motion_limits(mat, rest, [-1], **{"fps": 30, key: bad})
+    mat[0, 0, 0, 0] = 2 if bad is True else bad
+    with pytest.raises(ValueError):
+        project_motion_limits(mat, rest, [-1], 30)
+
+
+def test_opt_in_profile_matches_keywords_and_measures_the_written_poses(fitted, dancer):
+    bind = arrays(fitted.parent / "bind.npz")
+    profile = read(fitted.parent / "profile.json")
+    parent = retarget_parents(bind["names"], profile["followers"], profile["panels"])
+    plain, baseline = retarget(dancer, bind, profile)
+    assert "motion_limits" not in baseline
+    unchanged, report = retarget(dancer, bind, {**profile, "motion_limits": {}})
+    assert report["motion_limits"]["clamped_intervals"] == 0
+    assert all(np.array_equal(value, unchanged[key]) for key, value in plain.items())
+
+    limits = dict(max_deg_s=260, max_energy=0.15)
+    target, stats = retarget(dancer, bind, {**profile, "motion_limits": limits})
+    direct, _ = retarget(dancer, {**bind, "parent": parent}, profile, **limits)
+    assert np.array_equal(target["mat"], direct["mat"])
+    assert stats["motion_limits"]["clamped_intervals"] > 0
+    assert stats["max_ankle_goal_error_m"] > baseline["max_ankle_goal_error_m"]
+    matrices = target["mat"].astype(float)
+    points = np.einsum("tnij,nj->tni", matrices[..., :3, :3], bind["rest"]) + matrices[..., :3, 3]
+    assert np.allclose(target["points"], points, atol=1e-6)
+    velocity = np.diff(points, axis=0) * float(dancer.fps)
+    energy = 0.5 * np.sum(velocity**2, axis=2).mean(1).max()
+    assert energy <= limits["max_energy"]
+    assert stats["motion_limits"]["max_mean_energy_j_kg"] == round(float(energy), 4)
+    # A rotation exactly on the boundary can round above it in a float32 take.
+    _, boundary = retarget(dancer, bind, {**profile, "motion_limits": {"max_deg_s": 300, "safety": 1}})
+    assert 0 < boundary["motion_limits"]["peak_deg_s"] <= 300
+
+
+def test_profile_reaches_job_runner_and_replay(fitted, tmp_path):
+    profile = read(tmp_path / "profile.json")
+    write(tmp_path / "limited.json", {**profile, "motion_limits": {"max_deg_s": 200, "max_energy": 1}})
+    settings = read(fitted)
+    settings["inputs"]["profile"] = "limited.json"
+    write(tmp_path / "job.json", settings)
+    job = Job(tmp_path / "job.json")
+    out = tmp_path / "take"
+    record = run(job, out)
+    report = read(out / record["outputs"]["report"]["file"])["retarget"]["motion_limits"]
+    assert report["clamped_intervals"] > 0
+    assert report["peak_deg_s"] <= 200 and report["max_mean_energy_j_kg"] <= 1
+    assert replay(job, out, tmp_path / "again")["state_sha256"] == record["state_sha256"]

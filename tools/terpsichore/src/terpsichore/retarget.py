@@ -4,7 +4,7 @@ import numpy as np
 from scipy.ndimage import convolve1d
 
 from . import wrist
-from .contract import ALIGNMENTS, PROFILE, TARGET
+from .contract import ALIGNMENTS, PROFILE, TARGET, check_motion_limits
 from .kinematics import (
     X,
     Y,
@@ -14,6 +14,7 @@ from .kinematics import (
     ease,
     fraction,
     leg,
+    motion_peaks,
     norm,
     project_motion_limits,
     smooth_rotation,
@@ -250,7 +251,7 @@ def _solve_legs(rig: _RetargetRig, m: Motion, bind: dict, profile: dict, rot, fr
             raise ValueError("invalid pelvis edit frames")
         pelvis[ids] += edits[:, 1:]
     rig.put("Hips", pelvis, base)
-    miss = []
+    goals = {}
     for b, c, e, f, _, target, upper, lower in legs:
         start = rig.child(b, "Hips")
         knee, ankle, q1, q2 = leg(start, pos(e), rot(b), rot(c), target, upper, lower)
@@ -258,8 +259,8 @@ def _solve_legs(rig: _RetargetRig, m: Motion, bind: dict, profile: dict, rot, fr
         rig.put(c, knee, rig.adapt(rig.rel(c, e), -Z, q2))
         rig.put(e, ankle, rot(e))
         rig.pivot(f, e, rot(f))
-        miss.append(norm(target - ankle))
-    return miss
+        goals[e] = target
+    return goals
 
 
 def _solve_torso_and_followers(rig: _RetargetRig, m: Motion, rot, base, center, frames, followers):
@@ -322,7 +323,7 @@ def _solve_arms_and_hands(rig: _RetargetRig, m: Motion, profile: dict, rot, ches
     }
     adjust_arms(directions, frames, profile.get("arm_edits", []))
     arms, links, guards, solved = _prepare_arm_reach(rig, m, profile, rot, chest, alignment, limit, camera, loop)
-    wrist_report = {}
+    wrist_goals = {}
     for index, (side, sign) in enumerate(zip(SIDES, (-1, 1), strict=True)):
         b, c, e, f = [name + "." + side for name in ("Clavicle", "UpperArm", "Forearm", "Hand")]
         original = (unit(pos(e) - pos(c)), unit(pos(f) - pos(e)))
@@ -351,18 +352,27 @@ def _solve_arms_and_hands(rig: _RetargetRig, m: Motion, profile: dict, rot, ches
             if key == e:
                 rig.pivot(f, e, orientation @ rot(f))
         if alignment != "none":
-            wrist_report[side] = wrist.distances(rig.at(f), pos(f), rig.at(c), sum(lengths), camera)
-            if limit:
-                source = unit(arms[index][:, 1] - arms[index][:, 0])
-                angle = np.arccos(np.clip((source * unit(rig.at(c) - rig.at(b))).sum(axis=-1), -1, 1))
-                wrist_report[side]["max_clavicle_deg"] = float(np.rad2deg(angle.max()))
+            source = unit(arms[index][:, 1] - arms[index][:, 0]) if limit else None
+            wrist_goals[side] = (pos(f), sum(lengths), source)
         for finger in DIGITS:
             parent = f
             for i in (1, 2):
                 key = f"{finger}{i}.{side}"
                 rig.pivot(key, parent, rig.rotation(f) @ rot(f).swapaxes(-1, -2) @ rot(key))
                 parent = key
-    return wrist_report, guards
+    return wrist_goals, guards
+
+
+def _wrist_report(rig, goals, camera):
+    result = {}
+    for side, (target, length, source) in goals.items():
+        upper = rig.at(f"UpperArm.{side}")
+        result[side] = wrist.distances(rig.at(f"Hand.{side}"), target, upper, length, camera)
+        if source is not None:
+            direction = unit(upper - rig.at(f"Clavicle.{side}"))
+            angle = np.arccos(np.clip((source * direction).sum(axis=-1), -1, 1))
+            result[side]["max_clavicle_deg"] = float(np.rad2deg(angle.max()))
+    return result
 
 
 def _solve_panels(rig: _RetargetRig, m: Motion, base, panels):
@@ -409,6 +419,26 @@ def retarget_parents(names, followers=(), panels=()):
     return np.array([idx[parent_name[str(n)]] if str(n) in parent_name else -1 for n in names], dtype=np.int64)
 
 
+def _project_target(rig, bind, followers, panels, fps, options):
+    parent = np.asarray(bind["parent"]) if "parent" in bind else retarget_parents(rig.idx, followers, panels)
+    # A boundary value (especially safety=1) can round up when the take is stored.
+    # Retry from the original motion with a small margin only if the actual float32 poses need it.
+    attempts = [options]
+    if options.get("safety", 0) > 0.999:
+        attempts.append({**options, "safety": 0.999})
+    for limits in attempts:
+        matrices, points, report = project_motion_limits(rig.matrices, rig.rest, parent, fps, **limits)
+        stored = matrices.astype("f").astype(float)
+        loaded = np.einsum("tnij,nj->tni", stored[..., :3, :3], rig.rest) + stored[..., :3, 3]
+        peak, energy = motion_peaks(stored, loaded, parent, fps)
+        if peak <= report["limit_deg_s"] and energy <= report["limit_j_kg"]:
+            if report["clamped_intervals"]:
+                rig.matrices, rig.points = matrices, points
+            report.update(peak_deg_s=round(peak, 4), max_mean_energy_j_kg=round(energy, 4))
+            return report
+    raise ValueError("motion_limits exceeded at float32 precision, lower safety or relax the limits")
+
+
 def retarget(
     m: Motion,
     bind: dict,
@@ -420,8 +450,11 @@ def retarget(
     max_deg_s=None,
     max_energy=None,
 ):
-    """FK for the torso and hands, two-link knee solve with corrected pelvis height."""
+    """Solve FK and IK. Only an explicit motion_limits profile or keyword opts into projection."""
     alignment, limit = _validate_retarget_inputs(m, bind, profile, camera)
+    options = profile.get("motion_limits", {})
+    check_motion_limits(options)
+    overrides = {key: val for key, val in (("max_deg_s", max_deg_s), ("max_energy", max_energy)) if val is not None}
     room = numeric(m.data, "leg_room", (2,)) if "leg_room" in m.data else LEG_ROOM
     rig = _RetargetRig(m, bind)
     followers = profile.get("followers", {})
@@ -434,25 +467,15 @@ def retarget(
     rig.put("Root", np.zeros((m.count, 3)), np.eye(3))
     base = rot("Hips")
     center = 0.5 * (rig.bp("Thigh.L") + rig.bp("Thigh.R"))
-    miss = _solve_legs(rig, m, bind, profile, rot, frames, base, center, anticipate, loop, room)
+    ankle_goals = _solve_legs(rig, m, bind, profile, rot, frames, base, center, anticipate, loop, room)
     chest = _solve_torso_and_followers(rig, m, rot, base, center, frames, followers)
-    wrist_report, guards = _solve_arms_and_hands(rig, m, profile, rot, chest, frames, alignment, limit, camera, loop)
+    wrist_goals, guards = _solve_arms_and_hands(rig, m, profile, rot, chest, frames, alignment, limit, camera, loop)
     _solve_panels(rig, m, base, panels)
     if not np.isfinite(rig.matrices).all() or not np.isfinite(rig.points).all():
         raise ValueError("non-finite retarget result")
     limits_report = None
-    if max_deg_s is not None or max_energy is not None:
-        par = np.asarray(bind["parent"], dtype=np.int64) if "parent" in bind else retarget_parents(rig.idx, followers, panels)
-        proj_mat, proj_pts, limits_report = project_motion_limits(
-            rig.matrices,
-            rig.rest,
-            par,
-            float(m.fps),
-            max_deg_s=2160.0 if max_deg_s is None else float(max_deg_s),
-            max_energy=50.0 if max_energy is None else float(max_energy),
-        )
-        rig.matrices = proj_mat
-        rig.points = proj_pts
+    if "motion_limits" in profile or overrides:
+        limits_report = _project_target(rig, bind, followers, panels, float(m.fps), {**options, **overrides})
     result = dict(
         mat=rig.matrices.astype("f"),
         points=rig.points.astype("f"),
@@ -460,14 +483,18 @@ def retarget(
         src=m.points.astype("f"),
         snames=m.data["names"],
     )
+    miss = [norm(goal - rig.at(name)) for name, goal in ankle_goals.items()]
     report = {"max_ankle_goal_error_m": float(np.max(miss))}
     if limits_report is not None:
         report["motion_limits"] = limits_report
-    if wrist_report:
+    if wrist_goals:
+        wrist_report = _wrist_report(rig, wrist_goals, camera)
         report["wrist_alignment"] = {"mode": alignment, "from_actor": wrist_report}
         if limit:
             from . import reach
 
+            if limits_report is not None:
+                guards = reach.guides(profile, rig.at("Chest"), rig.rotation("Chest"))
             report["wrist_alignment"].update(
                 clavicle_limit_deg=limit, clearance_guides=reach.clearance_report(rig.at, guards)
             )
