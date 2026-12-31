@@ -1,6 +1,8 @@
 """Bounded signed distances in the rest axes of a rigid carrier, in millimetres.
 
-The bake uses oriented scan conversion and two Euclidean distance transforms.
+The bake uses oriented scan conversion and two Euclidean distance transforms. Next
+to a closed surface the sites keep the exact distance to its triangles instead, so
+a tip thinner than one cell cannot vanish between the samples.
 Queries never extrapolate beyond the padded volume. Inspection of posed triangles
 is independent of this approximation.
 """
@@ -18,8 +20,21 @@ from scipy.ndimage import distance_transform_edt, map_coordinates
 
 from ..recast.samples import _runs
 
-VERSION = b"carrier-distance-v2"
+VERSION = b"carrier-distance-v3"
 MAX_VOXELS = 32_000_000
+# Width of the exact band in cells. It has to exceed sqrt(3), the diagonal of one
+# cell, and stay inside the padding of the volume.
+BAND = 3.0
+BLOCK = 1 << 16
+
+
+def reliable_clearance(pitch):
+    """Smallest interpolated distance that proves a point is outside a closed carrier.
+
+    Trilinear interpolation of exact corners overstates a 1-Lipschitz distance by
+    at most half the diagonal of a cell.
+    """
+    return math.sqrt(0.75) * pitch
 
 
 def _hash(*arrays):
@@ -137,6 +152,71 @@ def grid_identity(tri, pitch, enclosure):
     return _hash(np.asarray(tri, dtype=np.float64), np.asarray([float(pitch)]), np.asarray(enclosure))
 
 
+def _pieces(tri, limit=8.0):
+    """Halve long triangles. The box around a slanted one would otherwise fill the volume."""
+    while True:
+        wide = np.ptp(tri, axis=1).max(1) > limit
+        if not wide.any():
+            return tri
+        t = tri[wide]
+        rows = np.arange(len(t))
+        longest = np.linalg.norm(np.roll(t, -1, axis=1) - t, axis=2).argmax(1)
+        a, b, c = (t[rows, (longest + k) % 3] for k in range(3))
+        middle = (a + b) / 2
+        tri = np.concatenate((tri[~wide], np.stack((a, middle, c), 1), np.stack((middle, b, c), 1)))
+
+
+def _squared(sites, tri):
+    """Squared point/triangle distances. The sites of a block separate into x, y and z."""
+
+    def column(values):
+        return values[:, None, None, None]
+
+    def dot(origin, direction):
+        x, y, z = ((sites[k] - column(origin[:, k])) * column(direction[:, k]) for k in range(3))
+        return x + y + z
+
+    a, b, c = tri.transpose(1, 0, 2)
+    u, v = b - a, c - a
+    normal = np.cross(u, v)
+    area = column(np.sum(normal * normal, axis=1))
+    h, k = dot(a, np.cross(v, normal)), dot(a, np.cross(normal, u))
+    best = np.where((h >= 0) & (k >= 0) & (h + k <= area), dot(a, normal) ** 2 / area, np.inf)
+    for p, q in ((a, b), (b, c), (c, a)):
+        length = column(np.sum((q - p) ** 2, axis=1))
+        along = dot(p, q - p)
+        t = np.minimum(np.maximum(along / length, 0), 1)
+        x, y, z = ((sites[k] - column(p[:, k])) ** 2 for k in range(3))
+        best = np.minimum(best, x + y + z - t * (2 * along - t * length))
+    return np.maximum(best, 0)
+
+
+def _surface(tri, shape):
+    """Distance in cells from every site to its nearest triangle, infinite beyond the band.
+
+    Triangles whose padded boxes have the same size share one array expression.
+    """
+    tri = _pieces(tri)
+    low = np.ceil(tri.min(1) - BAND).astype(np.int64)
+    sizes, kind = np.unique(np.floor(tri.max(1) + BAND).astype(np.int64) - low + 1, axis=0, return_inverse=True)
+    kind = kind.reshape(-1)
+    groups = np.split(np.argsort(kind, kind="stable"), np.cumsum(np.bincount(kind))[:-1])
+    near = np.full(math.prod(shape), np.inf, np.float32)
+    for size, rows in zip(sizes.tolist(), groups, strict=True):
+        step = max(1, BLOCK // math.prod(size))
+        for start in range(0, len(rows), step):
+            ids = rows[start : start + step]
+            sites = [
+                (low[ids, k, None] + np.arange(n)).reshape(len(ids), *(n if i == k else 1 for i in range(3)))
+                for k, n in enumerate(size)
+            ]
+            squared = _squared(sites, tri[ids])
+            use = squared <= BAND * BAND
+            index = np.broadcast_to((sites[0] * shape[1] + sites[1]) * shape[2] + sites[2], use.shape)
+            np.minimum.at(near, index[use], squared[use].astype(np.float32))
+    return np.sqrt(near).reshape(shape)
+
+
 def _bake(tri, pitch, enclosure):
     # Unequal sub-voxel phases avoid aligning all three axes with common seams.
     origin = tri.min((0, 1)) - pitch * np.array([3.27, 3.41, 3.53])
@@ -152,6 +232,13 @@ def _bake(tri, pitch, enclosure):
     distance = distance_transform_edt(~inside).astype(np.float32)
     distance[~inside] -= 0.5
     distance[inside] = 0.5 - distance_transform_edt(inside)[inside]
+    if enclosure == "closed":
+        # A cut in an open receiver has no triangles to measure, so only closed ones
+        # qualify. Faces buried where shells overlap do not bound their union: the
+        # transform overstates a depth by no more than sqrt(3) - 1/2 cells.
+        near = _surface(local, shape)
+        exact = (near <= BAND) & (~inside | (near >= -distance - 1.25))
+        distance[exact] = np.copysign(near, distance)[exact]
     distance *= pitch
     gradient = np.empty((*shape, 3), np.int8)
     for axis in range(3):

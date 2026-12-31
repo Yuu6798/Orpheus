@@ -948,6 +948,94 @@
       "source": "docs/evaluations.md の「合成した五枚の布の接触と並列数」"
     },
     {
+      "id": "eval.daedalus.contact_margin.2027-01-01",
+      "date": "2027-01-01",
+      "recorded_on": "2027-01-01",
+      "kind": "static_proxy",
+      "question": "閉じた受け側の格子で、面のそばだけ三角形までの正確な距離を使うと、布の隙間と尖った形の見逃しはどう変わるか。格子を作る時間はどれだけ延びるか。",
+      "targets": [
+        "daedalus.contact"
+      ],
+      "design": "合成した閉じた形と布だけを使い、変更前（without）と変更後（with）へ同じ素材を渡した。格子は 2 mm。布は、だ円の筒（三角形 7,656 枚）に沿わせた 651 頂点で、筒をゆっくり回してずらしながら、余裕 1.75 mm で 72 コマを補正した。隙間は、9 コマの全頂点から面までの距離を総当たりで測った。尖った形は円すい 3 種を 12 方向ずつ傾け、先の半分の内側に 360 万点を置いた。時間は 1 台の Linux（2 コア）で、前・後・後・前の順に測った平均。",
+      "results": [
+        {
+          "metric": "gap_min",
+          "label": "補正後の布と面の隙間の最小（指定は 1.75 mm）",
+          "unit": "mm",
+          "stat": "min",
+          "without": 1.007,
+          "with": 1.703,
+          "ratio": 1.691
+        },
+        {
+          "metric": "gap_max",
+          "label": "補正後の布と面の隙間の最大（指定は 1.75 mm）",
+          "unit": "mm",
+          "stat": "max",
+          "without": 2.685,
+          "with": 1.75,
+          "ratio": 0.652
+        },
+        {
+          "metric": "shake",
+          "label": "布の頂点のコマごとのふるえ（補正量の 2 階差分）",
+          "unit": "mm",
+          "stat": "mean",
+          "without": 0.0123,
+          "with": 0.001,
+          "ratio": 0.081
+        },
+        {
+          "metric": "direction",
+          "label": "面から 1.75 mm 以内での、押し出す向きのずれ",
+          "unit": "度",
+          "stat": "mean",
+          "without": 8.19,
+          "with": 1.24,
+          "ratio": 0.151
+        },
+        {
+          "metric": "missed",
+          "label": "円すいの内側の点を 1.5 mm 以上離れていると答えた数",
+          "unit": "点",
+          "stat": "count",
+          "without": 297456,
+          "with": 0,
+          "ratio": 0.0,
+          "n": 3600000
+        },
+        {
+          "metric": "torso_bake",
+          "label": "胴ほどの大きさの受け側（三角形 68,112 枚）の格子を作る時間",
+          "unit": "秒",
+          "stat": "mean",
+          "without": 1.45,
+          "with": 3.19,
+          "ratio": 2.2
+        },
+        {
+          "metric": "arm_bake",
+          "label": "腕ほどの大きさの受け側（三角形 8,532 枚）の格子を作る時間",
+          "unit": "秒",
+          "stat": "mean",
+          "without": 0.1,
+          "with": 0.31,
+          "ratio": 3.1
+        }
+      ],
+      "headline": "余裕 1.75 mm を指定した布の隙間は 1.01〜2.69 mm から 1.70〜1.75 mm にそろい、コマごとのふるえは約 12 分の 1。円すいの内側の見逃しは 360 万点中 297,456 点から 0 点。胴ほどの格子を作る時間は 1.45 秒から 3.19 秒に延びた。",
+      "limitations": [
+        "合成した形だけの測定。実キャラクターの布の見た目は比べていない。",
+        "閉じた剛体の受け側に限る。開口部のある受け側と、関節で曲がる受け側（skin_step_mm）の近似は変わらない。",
+        "時間は 1 台で 2 回ずつ。格子は --cache で使い回せる。"
+      ],
+      "not_measured": [
+        "実制作の衣装での隙間とふるえ、補正全体の時間の差。",
+        "Windows と macOS での時間。"
+      ],
+      "source": "docs/evaluations.md の「布の隙間と尖った形の見逃し」。"
+    },
+    {
       "id": "eval.daedalus.projected.2026-12-29",
       "date": "2026-12-29",
       "recorded_on": "2026-12-29",

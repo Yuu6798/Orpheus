@@ -14,7 +14,7 @@ from .. import workers
 from ..contract import destination, hashes, write
 from ..preflight_data import Inputs, number, object_field
 from ..rig.skinning import blend
-from .body_distance import Grid, grid_identity, normalize, receiver, smooth_min
+from .body_distance import Grid, grid_identity, normalize, receiver, reliable_clearance, smooth_min
 from .contact_relay import assemble, prepare_jobs
 from .ledger import Ledger
 from .motion_relay import actor, integrate
@@ -370,6 +370,23 @@ def _work(jobs, groups, arrays, settings, backend):
     return sorted(results, key=lambda r: r[0]), count
 
 
+def _margin(config, pitch, clearance):
+    """Say whether an accepted vertex is provably outside. Accepted means at most 1e-5 mm short of the clearance."""
+    needed = reliable_clearance(pitch)
+    # A cut or a skinned carrier adds errors that the size of a cell does not bound.
+    approximate = sorted(
+        name
+        for name, item in config["receivers"].items()
+        if "skin_step_mm" in item or item.get("enclosure", "closed") != "closed"
+    )
+    return dict(
+        clearance_mm=clearance,
+        needed_mm=needed,
+        approximate_receivers=approximate,
+        covered=not approximate and clearance - 1e-5 >= needed,
+    )
+
+
 def contact(
     take, plan, target, *, poses=None, cache=None, jobs=1, motion=None, motion_fps=None, reuse=None, backend="numpy"
 ):
@@ -396,10 +413,11 @@ def contact(
     config = inputs.optional("plan", plan)
     receivers, groups = layout(track, config)
     pitch = number(config.get("grid_mm", 2), "grid_mm", 1)
-    clearance = number(config.get("clearance_mm", 1.5), "clearance_mm")
+    clearance = number(config.get("clearance_mm", max(1.5, 0.875 * pitch)), "clearance_mm")
     join = number(config.get("join_mm", 2), "join_mm")
     if pitch > 2 or clearance + join / 4 > 3 * pitch:
         raise ValueError("spacing or clearance outside the padded volume")
+    margin = _margin(config, pitch, clearance)
     out = Path(target).resolve()
     if out.is_relative_to(inputs.folder) or out in inputs.paths:
         raise ValueError("output must be separate from inputs")
@@ -446,6 +464,7 @@ def contact(
                 accepted=False,
                 inputs=inputs.records,
                 grid_mm=pitch,
+                margin=margin,
                 grids=keys,
                 relay=ledger.report(dynamic, static, motion_hashes),
                 groups=metrics,
@@ -460,6 +479,7 @@ def contact(
         groups=len(groups),
         workers=max(count, integrators),
         backend=backend,
+        margin_covered=margin["covered"],
         reused_chunks=ledger.hits,
         computed_chunks=ledger.work,
     )

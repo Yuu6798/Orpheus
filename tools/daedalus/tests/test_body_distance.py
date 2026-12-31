@@ -8,7 +8,7 @@ import pytest
 
 from daedalus import api, cli, workers
 from daedalus.contract import MANIFEST, digest, hashes, read, write
-from daedalus.physics.body_distance import Grid, smooth_min
+from daedalus.physics.body_distance import BAND, Grid, reliable_clearance, smooth_min
 from daedalus.physics.contact import contact
 from daedalus.preflight import preflight
 from daedalus.preflight_surface import samples
@@ -61,6 +61,66 @@ def test_trilinear_bounded_grid_cache_and_normal(tmp_path, monkeypatch):
         Grid.build(mesh[:, ::-1], 2)
     with pytest.raises(ValueError, match="grid_mm"):
         Grid.build(mesh, 0.1)
+
+
+def horn(turn=0.0, radius=4.0, length=30.0, sides=10):
+    """A closed cone in mm. The last centimetre is thinner than a cell of the grid."""
+    angle = np.arange(sides) * 2 * np.pi / sides
+    points = np.column_stack((radius * np.cos(angle), radius * np.sin(angle), np.zeros(sides)))
+    points = np.vstack((points, [[0, 0, 0], [0, 0, length]]))
+    side = np.arange(sides)
+    after = np.roll(side, -1)
+    cone = np.column_stack((side, after, np.full(sides, sides + 1)))
+    base = np.column_stack((after, side, np.full(sides, sides)))
+    c, s = np.cos(turn), np.sin(turn)
+    rotation = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]) @ np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+    return points[np.vstack((cone, base))] @ rotation.T, rotation
+
+
+@pytest.mark.parametrize("pitch", [1.0, 1.7, 2.0])
+def test_sites_beside_a_closed_surface_keep_the_exact_triangle_distance(pitch):
+    from daedalus.recast.samples import _distance
+
+    box = BOX[FACES] * 1000
+    for tri in (horn(0.4)[0], np.concatenate((box, box * [0.2, 0.2, 1.3]))):
+        grid = Grid.build(tri, pitch)
+        index = np.argwhere(abs(grid.distance) <= (BAND + 1.5) * pitch)
+        points = grid.origin + index * pitch
+        exact = np.min([_distance(points, np.broadcast_to(t, (len(points), 3, 3))) for t in tri], axis=0)
+        value = grid.distance[tuple(index.T)]
+        # Overlapping shells hide some faces. Those may only shorten an exact distance inside.
+        beside = (exact < BAND * pitch - 1e-6) & ((value > 0) | (exact >= -value - 1e-3))
+        assert beside.sum() > 500
+        np.testing.assert_allclose(abs(value[beside]), exact[beside], rtol=0, atol=1e-5)
+        assert (beside | (value <= 0) | (exact >= BAND * pitch - 1e-6)).all()
+
+
+@pytest.mark.parametrize("pitch", [1.0, 1.7, 2.0])
+def test_a_point_inside_a_tip_is_never_reported_as_clear(pitch):
+    from daedalus.physics.contact import _Field, _push
+
+    rng = np.random.default_rng(4)
+    height = rng.uniform(0, 1, 4000)
+    spread, angle = np.sqrt(rng.uniform(0, 0.8, 4000)), rng.uniform(0, 2 * np.pi, 4000)
+    inside = np.column_stack((spread * np.cos(angle), spread * np.sin(angle))) * 4 * (1 - height)[:, None]
+    inside = np.column_stack((inside, 30 * height))
+    limit = reliable_clearance(pitch)
+    for turn in (0.0, 0.4, 0.9):
+        tri, rotation = horn(turn)
+        grid = Grid.build(tri, pitch)
+        points = inside @ rotation.T
+        assert grid.query(points)[0].max() <= limit
+        carrier = _Field(0, np.zeros(3), grid, None, np.eye(4)[None])
+        shift = _push(points / 1000, [carrier], max(1.5, 0.875 * pitch), 0)[0]
+        assert np.linalg.norm(shift, axis=1).min() > 0
+
+
+def test_buried_faces_do_not_make_the_union_of_two_shells_shallow():
+    box = BOX[FACES] * 1000
+    grid = Grid.build(np.concatenate((box, box + [15.0, 0, 0])), 2)
+    # The right face of the first box lies 15 mm deep in the second one.
+    depth, _ = grid.query(np.array([[19.0, 0, 0], [20.0, 0, 0], [21.0, 0, 0]]))
+    assert np.all(depth < -13)
 
 
 def test_join_uses_both_bones_only_in_the_shared_band():
@@ -168,6 +228,29 @@ def test_contact_determinism_and_independent_surface_check(scene, tmp_path, monk
     assert min(pair["samples"] for pair in check["metrics"]["pairs"]) > 100
     assert preflight(root, tmp_path / "other", **options) == after
     assert not list(root.glob("*.png"))
+
+
+def test_report_says_whether_the_clearance_covers_the_grid(scene, tmp_path, capsys):
+    root, plan = scene
+    config = read(plan)
+    args = ["contact", str(root), str(plan)]
+
+    def margin(name, **changes):
+        write(plan, dict(config, **changes))
+        assert cli.main([*args, str(tmp_path / name)]) == 0
+        report = read(tmp_path / name / "contact.json")
+        assert json.loads(capsys.readouterr().out)["margin_covered"] is report["margin"]["covered"]
+        return report["margin"]
+
+    default = margin("default")
+    assert default["covered"] and default["approximate_receivers"] == []
+    assert default["clearance_mm"] == 1.75 and default["needed_mm"] == pytest.approx(3**0.5)
+    assert margin("fine", grid_mm=1)["clearance_mm"] == 1.5
+    assert margin("fine-enough", grid_mm=1.7, clearance_mm=1.5)["covered"]
+    assert not margin("short", grid_mm=2, clearance_mm=1.5)["covered"]
+    receivers = dict(config["receivers"], b=dict(config["receivers"]["b"], skin_step_mm=3))
+    skinned = margin("skinned", receivers=receivers)
+    assert not skinned["covered"] and skinned["approximate_receivers"] == ["b"]
 
 
 @pytest.mark.parametrize("project_keys", [False, True])
