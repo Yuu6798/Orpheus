@@ -58,6 +58,8 @@ class LaplaceRequest:
     against: Path | None = None
     proof: int = 0
     frames: list[int] | None = None
+    cas_dir: Path | None = None
+    cas_max_entries: int = 512
 
 
 def produce(
@@ -167,6 +169,8 @@ def run_laplace(request: LaplaceRequest) -> dict[str, Any]:
         against=Path(request.against) if request.against is not None else None,
         proof=request.proof,
         frames=request.frames,
+        cas_dir=Path(request.cas_dir) if request.cas_dir is not None else None,
+        cas_max_entries=request.cas_max_entries,
     )
 
 

@@ -214,3 +214,87 @@ def test_manual_frame_count_cannot_hide_a_missing_render_report(tmp_path, strict
     _video(video, last=255)
     code, report, _ = run_cli(*args, "--show", part, "--show", tail)
     assert code == 1 and _rows(report)["video_frames"]["status"] == "fail"
+
+
+def test_aether_laplace_and_render_reports_pass_when_complete_and_fail_when_partial(tmp_path):
+    video = _video(tmp_path / "laplace.mp4")
+    evidence = _video_frames(tmp_path / "vf.json", video)
+    digest = "a" * 64
+    laplace_doc = {
+        "schema_version": "aether-laplace-run/0.1",
+        "accepted": False,
+        "summary": {"frames": COUNT, "resolution": list(SIZE), "fps": FPS, "whole": 3, "measured": 0.25},
+        "light": [{"T": T, "asked": 1.0 if T == 1 else 0.0} for T in range(1, COUNT + 1)],
+        "files": {f"frames_beauty/{T:04d}.png": digest for T in range(1, COUNT + 1)},
+    }
+    laplace_path = tmp_path / "laplace.json"
+    atomic_json(laplace_path, laplace_doc)
+    code, report, _ = run_cli("gate", "final", video, "--strict", "--video-frames", evidence, "--show", laplace_path)
+    assert code == 0 and report["status"] == "pass"
+
+    # Missing a recorded output file in laplace.json marks shadow_overflow not_recorded -> incomplete (exit 1).
+    broken = {**laplace_doc, "files": {k: v for k, v in laplace_doc["files"].items() if k != "frames_beauty/0004.png"}}
+    atomic_json(tmp_path / "broken_laplace.json", broken)
+    code, report, _ = run_cli("gate", "final", video, "--strict", "--video-frames", evidence, "--show", tmp_path / "broken_laplace.json")
+    assert code == 1 and report["status"] == "incomplete"
+
+    # Partial --frames subset report also stops with exit code 1.
+    partial_doc = {
+        **laplace_doc,
+        "summary": {**laplace_doc["summary"], "frames": COUNT - 2},
+        "light": laplace_doc["light"][:-2],
+    }
+    atomic_json(tmp_path / "partial_laplace.json", partial_doc)
+    code, report, _ = run_cli("gate", "final", video, "--strict", "--video-frames", evidence, "--show", tmp_path / "partial_laplace.json")
+    assert code == 1 and report["status"] == "fail"
+    code, report, _ = run_cli(
+        "gate", "final", video, "--strict", "--frames", COUNT, "--video-frames", evidence, "--show", tmp_path / "partial_laplace.json"
+    )
+    assert code == 1 and report["status"] == "incomplete"
+
+    # aether-render/0.1 full report passes.
+    render_doc = {
+        "schema_version": "aether-render/0.1",
+        "accepted": False,
+        "frames": COUNT,
+        "resolution": list(SIZE),
+        "fps": FPS,
+        "samples": [{"T": T, "f": T, "file": f"frames_beauty/{T:04d}.png", "sha256": digest, "bytes": 128} for T in range(1, COUNT + 1)],
+    }
+    render_path = tmp_path / "render.json"
+    atomic_json(render_path, render_doc)
+    code, report, _ = run_cli("gate", "final", video, "--strict", "--video-frames", evidence, "--show", render_path)
+    assert code == 0 and report["status"] == "pass"
+    for rows in (render_doc["samples"][:-1], [*render_doc["samples"][:-1], {"T": COUNT}]):
+        atomic_json(render_path, {**render_doc, "samples": rows, "frames": len(rows)})
+        code, report, _ = run_cli("gate", "final", video, "--strict", "--frames", COUNT,
+                                  "--video-frames", evidence, "--show", render_path)
+        assert code == 1 and report["status"] == "incomplete"
+
+
+@pytest.mark.parametrize("laplace", [False, True])
+def test_aether_needs_real_counts_unique_times_and_hashes(tmp_path, laplace):
+    path = tmp_path / "report.json"
+
+    def check(ts=(5, 6), frames=2, digest="f" * 64, accepted=False):
+        info = dict(frames=frames, resolution=list(SIZE), fps=FPS)
+        if laplace:
+            doc = dict(schema_version="aether-laplace-run/0.1", accepted=accepted, summary=info,
+                       light=[dict(T=t) for t in ts], files={f"frames_beauty/{t:04d}.png": digest for t in ts})
+        else:
+            doc = dict(schema_version="aether-render/0.1", accepted=accepted, **info,
+                       samples=[dict(T=t, sha256=digest) for t in ts])
+        atomic_json(path, doc)
+        shadow, timing, parts = final.show_rows([path])
+        assert timing["seconds"] is None
+        if shadow["status"] == "pass":
+            assert parts[0]["shadow_overflow"] == {"lines": 0, "worst": None, "action": "not_applicable"}
+        else:
+            assert shadow["unrecorded"] == [str(path)]
+        return shadow["status"]
+
+    assert check() == "pass"
+    for value in ("", "0" * 63, "z" * 64, None):
+        assert check(digest=value) == "not_recorded"
+    assert check(ts=(1, 1)) == check(ts=(True, 2)) == check(ts=(0, 1)) == "not_recorded"
+    assert check(ts=(1,), frames=True) == check(accepted=True) == "not_recorded"

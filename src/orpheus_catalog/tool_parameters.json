@@ -85,7 +85,9 @@
     {"name": "motion_fps", "options": ["--motion-fps"], "required": false, "nargs": 2, "type": "int", "choices": null, "default": null, "metavar": ["NUM", "DEN"], "action": "_StoreAction"},
     {"name": "reuse", "options": ["--reuse"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PREVIOUS", "action": "_StoreAction"},
     {"name": "cache", "options": ["--cache"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
-    {"name": "jobs", "options": ["--jobs"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 1, "metavar": null, "action": "_StoreAction"}
+    {"name": "jobs", "options": ["--jobs"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 1, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_deg_s", "options": ["--max-deg-s"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_energy", "options": ["--max-energy"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "daedalus.crops": [
     {"name": "kit", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "KIT", "action": "_StoreAction"},

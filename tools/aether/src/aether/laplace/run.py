@@ -6,6 +6,7 @@ had to be measured."""
 
 import json
 import math
+import os
 import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ import numba
 import numpy as np
 from PIL import Image
 
+from .._storage import ContentAddressedStore
 from ..contract import (
     _file,
     canonical,
@@ -32,8 +34,8 @@ from ..contract import (
 from ..deform import _acting
 from ..raster import cameras
 from ..waiting import Pace, publish
+from . import cache, film, light, place
 from . import figure as figures
-from . import film, light, place
 from .between import Moment
 from .scene import Scene
 
@@ -50,9 +52,12 @@ class Job:
     values: dict
     files: dict[str, Path]
     take: Path
-    poses: str
+    poses: Path
     shots: list
-    cloth: str | None = None
+    static_keys: tuple[str, ...]
+    cloth: Path | None = None
+    poses_key: str = ""
+    cloth_key: str | None = None
 
     @classmethod
     def load(cls, spec):
@@ -63,21 +68,38 @@ class Job:
             raise ValueError(f"expected {SPEC} with no acceptance")
         values = {key: place.settled(table, data.get(key, {}), key) for key, table in TABLES.items()}
         base, take = path.parent, relative(data["take"]).as_posix()
-        poses = relative(data.get("poses", "poses.npz")).as_posix()
-        names = [data["cameras"], *(f"{take}/{f}" for f in ("model.npz", "look.json", "skeleton.json", poses))]
-        names.append(f"{take}/materials.json")
-        table = read(_file(base, names[-1]))
-        names += sorted({f"{take}/{relative(row.get('image', 'paint.png')).as_posix()}" for row in table.values()})
+
+        def sidecar(name):
+            rel = relative(data.get(name, "poses.npz")).as_posix()
+            # Keep the take-local convention. Explicit contact outputs may live beside the take.
+            if name not in data or (base / take / rel).is_file():
+                return f"{take}/{rel}"
+            return rel
+
+        poses_key = sidecar("poses")
+        cloth_key = sidecar("cloth") if "cloth" in data else None
+        static = [f"{take}/{f}" for f in ("model.npz", "look.json", "skeleton.json", "materials.json")]
+        table = read(_file(base, static[-1]))
+        static += sorted({f"{take}/{relative(row.get('image', 'paint.png')).as_posix()}" for row in table.values()})
+        names = [*static, data["cameras"], poses_key]
         if (base / take / "acting.npz").is_file():
             names.append(f"{take}/acting.npz")
-        cloth = None
-        if "cloth" in data:
-            cloth = relative(data["cloth"]).as_posix()
-            if f"{take}/{cloth}".casefold() in {n.casefold() for n in names}:
+        if cloth_key is not None:
+            if cloth_key.casefold() in {n.casefold() for n in names}:
                 raise ValueError("expected a separate cloth sidecar")
-            names.append(f"{take}/{cloth}")
+            names.append(cloth_key)
         files = {"spec.json": path, **{name: _file(base, name) for name in names}}
-        return cls(values, files, base / take, poses, cameras(files[data["cameras"]]), cloth)
+        return cls(
+            values=values,
+            files=files,
+            take=base / take,
+            poses=files[poses_key],
+            shots=cameras(files[data["cameras"]]),
+            static_keys=tuple(static),
+            cloth=None if cloth_key is None else files[cloth_key],
+            poses_key=poses_key,
+            cloth_key=cloth_key,
+        )
 
     def inputs(self):
         return {name: digest(path) for name, path in self.files.items()}
@@ -91,6 +113,7 @@ class Track:
         self.eye = np.array([c.position for c in rows], float)
         self.right = np.array([c.basis[:, 0] for c in rows], float)
         self.ahead = np.array([c.basis[:, 2] for c in rows], float)
+        self.yaw = np.unwrap([math.atan2(-a[0], a[1]) for a in self.ahead])
         self.rest = np.array([[c.focal, *c.principal] for c in rows], float)
 
     def __call__(self, at):
@@ -179,11 +202,10 @@ class Film:
     def _moments(self, track):
         """The light from the front goes round with the camera, as far as the spec says."""
         n = len(track.eye)
-        yaw = np.unwrap([math.atan2(-a[0], a[1]) for a in track.ahead])
         follow, turn = self.lamps["follow"], math.radians(self.lamps["turn_deg"])
 
         def moment(k):
-            a = turn + follow * yaw[min(max(k - track.first, 0), n - 1)]
+            a = turn + follow * track.yaw[min(max(k - track.first, 0), n - 1)]
             c, s = math.cos(a), math.sin(a)
             ways = [np.array([c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]]) for v in self.figure.lights]
             face = {}
@@ -261,10 +283,63 @@ def _patient():
         options["THREADING_LAYER"] = "workqueue"
 
 
-def run(spec, target, against=None, proof=0, frames=None):
+def _store(job, target, against, cas_dir, limit):
+    root = cas_dir if cas_dir is not None else os.environ.get("ORPHEUS_CAS_DIR", "").strip() or None
+    if root is None:
+        return None
+    store = ContentAddressedStore(root, namespace="aether-laplace-v1", max_entries=limit)
+    target = Path(target).absolute()
+    protected = [job.take, target, target.with_name(f".{target.name}.laplace-tmp")]
+    if against is not None:
+        protected.append(Path(against))
+    if any(store.base.resolve().is_relative_to(path.resolve()) for path in protected):
+        raise ValueError("keep the Laplace cache outside the take and film outputs")
+    return store
+
+
+def _record(folder, camera, light_row):
+    """Commit a complete PNG before its progress line, whether painted or restored."""
+    T, source = camera.T, camera.source_frame
+    name = f"frames_beauty/{T:04d}.png"
+    path = folder / name
+    publish(path.with_name("half.tmp"), path)
+    row = dict(T=T, f=T if source is None else source, file=name, sha256=digest(path))
+    row.update(bytes=path.stat().st_size, light=light_row)
+    with (folder / NOTES).open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write(canonical(row) + "\n")
+    return row
+
+
+def _paint(job, show, folder, seal, wanted, store):
+    rows = _finished(folder)
+    cameras_by_t = {c.T: c for c in job.shots}
+    half = folder / "frames_beauty/half.tmp"
+    reused = 0
+    if store is not None:
+        for_t = cache.frame_keys(job, show, seal, set(wanted) - rows.keys())
+        for T, key in for_t.items():
+            cached = cache.unpack(store.get_bytes(key, suffix=".bin"), show.size)
+            if cached is not None:
+                png, asked = cached
+                half.write_bytes(png)
+                rows[T] = _record(folder, cameras_by_t[T], asked)
+                reused += 1
+    pace = Pace(len(wanted), len(rows))
+    for T, picture, asked in show.frames(set(wanted) - rows.keys()):
+        Image.fromarray(picture).save(half, format="PNG", compress_level=4)
+        light_row = {key: round(float(v), 5) for key, v in asked.items()}
+        rows[T] = _record(folder, cameras_by_t[T], light_row)
+        if store is not None:
+            payload = cache.pack((folder / rows[T]["file"]).read_bytes(), light_row)
+            store.put_bytes(for_t[T], payload, suffix=".bin")
+        pace.step()
+    return [rows[T] for T in wanted], pace.new, reused
+
+
+def run(spec, target, against=None, proof=0, frames=None, *, cas_dir=None, cas_max_entries=512):
     """Paints the film of a spec. against: an earlier output of the same spec, whose files must come out again.
     proof: at so many frames between measured ones, all light is measured as well and the pictures are compared.
-    frames: only these T, for a quick look."""
+    frames: only these T, for a quick look. cas_dir or ORPHEUS_CAS_DIR enables reuse between runs."""
     _patient()
     job = Job.load(spec)
     every_t = [c.T for c in job.shots]
@@ -276,29 +351,16 @@ def run(spec, target, against=None, proof=0, frames=None):
     reference = None if against is None else (Path(against), read(Path(against) / "laplace.json"))
     if reference and not (isinstance(reference[1], dict) and reference[1].get("schema_version") == RECORD):
         raise ValueError(f"{against} is not an output of aether laplace")
+    if Path(target).resolve().is_relative_to(job.take.resolve()):
+        raise ValueError("keep the film output outside the take")
+    store = _store(job, target, against, cas_dir, cas_max_entries)
     seal = dict(schema_version=RECORD, accepted=False, inputs=job.inputs(), only=None if frames is None else wanted)
     seal = json.loads(canonical(dict(seal, code=engine(), environment=_machine())))
     whole = Pace()
     with continued(target, seal) as folder:
-        rows = _finished(folder)
         show = Film(job)
         some = _some_between(show, proof)
-        first = {c.T: c for c in job.shots}
-        pace = Pace(len(wanted), len(rows))
-        for T, picture, asked in show.frames(set(wanted) - set(rows)):
-            name = f"frames_beauty/{T:04d}.png"
-            half = folder / "frames_beauty/half.tmp"
-            Image.fromarray(picture).save(half, format="PNG", compress_level=4)
-            publish(half, folder / name)
-            source = first[T].source_frame
-            row = dict(T=T, f=T if source is None else source, file=name, sha256=digest(folder / name))
-            row["bytes"] = (folder / name).stat().st_size
-            row["light"] = {key: round(float(v), 5) for key, v in asked.items()}
-            with (folder / NOTES).open("a", encoding="utf-8", newline="\n") as stream:
-                stream.write(canonical(row) + "\n")
-            rows[T] = row
-            pace.step()
-        rows = [rows[T] for T in wanted]
+        rows, painted, reused_count = _paint(job, show, folder, seal, wanted, store)
         beauty = [{k: row[k] for k in ("T", "f", "file", "sha256", "bytes")} for row in rows]
         missing = sorted(set(every_t) - set(wanted))
         record = dict(schema_version="model3d-frames/0.1", accepted=False, directory=".", missing=missing)
@@ -320,7 +382,13 @@ def run(spec, target, against=None, proof=0, frames=None):
         files = {name: value for name, value in hashes(folder).items() if name not in (SEAL, NOTES, "laplace.json")}
         record = dict(seal, values=job.values, summary=summary, light=light_rows, files=files)
         write(folder / "laplace.json", record)
-    result = dict(summary, seconds=whole.seconds(), painted=pace.new, accepted=False)
+    result = dict(
+        summary,
+        seconds=whole.seconds(),
+        painted=painted,
+        **({"reused": reused_count} if store is not None else {}),
+        accepted=False,
+    )
     if reference:
         changed = _changed(*reference, record)
         same = not changed and reference[1]["inputs"] == seal["inputs"]

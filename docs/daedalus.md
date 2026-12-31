@@ -203,6 +203,25 @@ uv run mv gate preflight report/preflight.json --strict --take take --poses corr
   `poses.npz` は補正後の骨行列、`cloth.npz` は頂点番号 `ids` とスキニング後に加える `offsets`（コマ数×頂点数×3、m）。
   `contact.json` の距離は格子と指定した球による補正時の値。布同士の接触、織り目の伸縮と時間方向の滑らかさは別に確認する。
 
+### 主骨格と揺れの角速度・運動エネルギーを制限する
+
+ビルドの設計書では `rig.motion_limits`、接触計画では最上位の `motion_limits` を `true` にします。
+どちらも省略時は無効です。個別の設定は `{"max_deg_s": 2160, "max_energy": 50, "safety": 0.995}` が既定値です。
+接触補正では `--max-deg-s` と `--max-energy` でも有効化・上書きできます。計画で明示的に `false` にしたときは上書きできません。
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus contact take contact.json corrected --max-deg-s 2160 --max-energy 50 --cache fields
+```
+
+親に対する局所回転を測り、関節の速度の二乗平均の半分を J/kg で求めます。上限内の区間は元の行列を使います。
+超えた区間は直前の姿勢から回転量を制限し、必要なら順運動学で関節位置を求めながら進む量を減らします。
+`safety` は補正時にだけ掛ける係数で、0.1〜1 の範囲です。補正した区間数と前後の最大値は
+`playback.json` または `contact.json` の `motion_limits` に記録されます。
+
+接触の計算では制限後の姿勢で面を押し出します。骨を動かして上限を超えた場合は再度制限し、その姿勢に対して頂点変位を解き直します。
+設定を変えると接触の台帳も更新されます。検査の上限は変わりません。補正後の姿勢と布を必ず組にして
+[実表面での検査](#実表面で補正結果を検査する)と `mv gate preflight --strict` に渡し、角速度・エネルギーと食い込みの両方を確認してください。
+
 ### 面補正の計算方法
 
 `--backend numpy` が既定。`--backend numba` を選ぶと、格子の 8 点の値と勾配を一度に読み、

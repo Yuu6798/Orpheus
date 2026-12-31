@@ -42,6 +42,28 @@ def test_the_samples_include_both_ends_and_are_spread():
         video_ops.samples_of([1, 2], [3], 8)
 
 
+def test_aether_frames_use_the_manifest_directory_and_cannot_claim_acceptance(tmp_path, monkeypatch):
+    from model3d import checks
+
+    root = tmp_path / "render"
+    images = _frames(root / "frames_beauty", count=2)
+    source = root / "frames.json"
+    rows = [dict(T=t, f=t, file=png.relative_to(root).as_posix(), bytes=png.stat().st_size, sha256=sha256(png))
+            for t, png in enumerate(sorted(images.glob("*.png")), 1)]
+    doc = dict(schema_version="model3d-frames/0.1", directory=".", accepted=False, resolution=[64, 96],
+               fps=30, frames=rows, missing=[])
+    monkeypatch.chdir(tmp_path)
+    atomic_json(source, doc)
+    assert checks.frame_files("render/frames.json") == {row["T"]: root / row["file"] for row in rows}
+    atomic_json(source, {**doc, "accepted": True})
+    with pytest.raises(ToolError, match="accepted"):
+        checks.frame_files(source)
+    atomic_json(source, doc)
+    (root / rows[0]["file"]).write_bytes(b"changed")
+    with pytest.raises(ToolError, match="今のファイルが違います"):
+        checks.frame_files(source)
+
+
 def _run(tmp_path, video, params):
     from model3d import executor
     atomic_json(tmp_path / "recipe.json", {"schema_version": "model3d-recipe/0.1", "name": "video",

@@ -60,6 +60,7 @@ only-include = [
     "src/aether/keypasses.py",
     "src/aether/laplace/__init__.py",
     "src/aether/laplace/between.py",
+    "src/aether/laplace/cache.py",
     "src/aether/laplace/field.py",
     "src/aether/laplace/figure.py",
     "src/aether/laplace/film.py",

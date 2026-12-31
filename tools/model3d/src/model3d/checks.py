@@ -577,6 +577,8 @@ def frame_files(source):
     from . import contracts
     manifest = contracts.load("frames", source)
     directory = Path(manifest["directory"])
+    if not directory.is_absolute():
+        directory = source.resolve().parent / directory
     found, stale = {}, []
     for fr in manifest["frames"]:
         path = directory / fr["file"]

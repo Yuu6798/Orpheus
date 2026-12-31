@@ -50,6 +50,8 @@ class ContactRequest:
     reuse: Path | None = None
     cache: Path | None = None
     jobs: int = 1
+    max_deg_s: float | None = None
+    max_energy: float | None = None
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,8 @@ def run_contact(request: ContactRequest) -> dict[str, Any]:
         reuse=Path(request.reuse) if request.reuse is not None else None,
         cache=Path(request.cache) if request.cache is not None else None,
         jobs=request.jobs,
+        max_deg_s=request.max_deg_s,
+        max_energy=request.max_energy,
     )
 
 

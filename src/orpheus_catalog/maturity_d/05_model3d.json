@@ -850,12 +850,17 @@
       ],
       "maturity": "verified",
       "reason": "現行操作の実素材による照合記録があり、確認範囲を限定して利用できる。",
-      "scope": "標本画像の同時刻と前後の画素差。",
+      "scope": "標本画像の同時刻と前後の画素差。合成例では一覧ファイルからの相対パスと各画像の SHA-256 も確認した。",
       "evidence": [
         {
           "path": "docs/model3d/finish.md",
           "section": "動画の中身を確かめる（`check.video_frames`）",
           "summary": "3作目909コマ動画の8標本で正しい版が一致、カメラ異なる前半3標本を不合格に。"
+        },
+        {
+          "path": "tools/model3d/tests/test_m3d_video_frames.py",
+          "section": "def test_aether_frames_use_the_manifest_directory_and_cannot_claim_acceptance",
+          "summary": "Aether の相対パスの読み込み、採用済みを示す値の拒否、書き換えた画像の検出。"
         }
       ],
       "limitations": [

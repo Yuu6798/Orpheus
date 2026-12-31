@@ -1115,7 +1115,7 @@ positional arguments:
     timeline            measure a transparent PNG sequence (alpha) into a dance-timeline/0.1 for gate check
     flashes             count whole-frame brightness flashes in a finished video (no timeline); exit code 1 above --max-per-s. Not a compliance judgment
     tail                when the sound of a finished video ends and how long the picture goes on after it (no timeline); warns above --max-tail-s or when the sound is still on at the end. Numbers only
-    final               one table of export checks for a video drawn in 3D: structure (fx probe.check_video), model3d check.video_frames, last frame brightness, render.show shadow overflow lines and render seconds; exit code 1 when a row fails. Numbers only
+    final               one table of export checks for a video drawn in 3D: structure (fx probe.check_video), model3d check.video_frames, last frame brightness, render.show shadow overflow or Aether frame records and render seconds; exit code 1 when a row fails. Numbers only
     voice               numbers only: where the vocal stem has voice (segments and the gaps between them), to find line starts, ends and breaths
     notes               numbers only: sung notes (pYIN, semitones), onsets and level dips in a range
     repeat              numbers only: where the melody of --ref repeats inside --search (offset in seconds, match rate)
@@ -1393,10 +1393,10 @@ options:
   -h, --help            show this help message and exit
   --video-frames VIDEO_FRAMES
                         report of model3d check.video_frames for this video
-  --show SHOW           report of model3d render.show (repeatable: one per chunk)
-  --width WIDTH         expected width (default: from the render.show reports)
-  --height HEIGHT       expected height (default: from the render.show reports)
-  --fps FPS             expected fps (default: from the render.show reports)
+  --show SHOW           report of model3d render.show or aether laplace/render (repeatable: one per chunk)
+  --width WIDTH         expected width (default: from the --show reports)
+  --height HEIGHT       expected height (default: from the --show reports)
+  --fps FPS             expected fps (default: from the --show reports)
   --frames FRAMES       expected frame count (with fps, also the sound length)
   --no-audio            the video is meant to be silent
   --min-last-mean MIN_LAST_MEAN

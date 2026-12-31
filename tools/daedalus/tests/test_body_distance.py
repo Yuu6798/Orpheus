@@ -439,6 +439,37 @@ def test_skinned_two_pass_cache_and_panel_are_order_invariant(scene, tmp_path, m
         contact(take, plan, tmp_path / "invalid")
 
 
+def test_contact_limits_are_in_the_ledger_and_reprojected_bones_get_fresh_cloth(scene, tmp_path):
+    take, plan = scene
+    first, hot = tmp_path / "first", tmp_path / "hot"
+    config = read(plan)
+    write(plan, dict(config, motion_limits=True))
+    initial = api.run_contact(api.ContactRequest(take, plan, first))
+    assert initial["motion_limits"]["clamped_intervals"] == 0
+    repeated = contact(take, plan, hot, reuse=first, max_deg_s=2160)
+    assert repeated["reused_chunks"] == 5 and hashes(first) == hashes(hot)
+    bounded = tmp_path / "bounded"
+    limit = 0.0003  # the uncorrected track fits, the chain pushed out of the receiver does not
+    result = api.run_contact(api.ContactRequest(take, plan, bounded, reuse=hot, max_energy=limit))
+    assert result["reused_chunks"] == 0 and result["computed_chunks"] == 5
+    assert result["motion_limits"]["post_clamped_intervals"] > 0
+    assert read(bounded / "contact.json")["motion_limits"] == result["motion_limits"]
+    report = preflight(
+        take,
+        tmp_path / "checked",
+        poses=bounded / "poses.npz",
+        cloth=bounded / "cloth.npz",
+        surface_plan=plan,
+        max_energy=limit,
+    )
+    checks = {c["check"]: c for c in report["checks"]}
+    assert checks["motion_limits"]["status"] == checks["surface_contacts"]["status"] == "pass"
+    assert checks["motion_limits"]["metrics"]["max_mean_energy_j_kg"] <= limit
+    restored = tmp_path / "restored"
+    contact(take, plan, restored, reuse=bounded, max_energy=limit)
+    assert hashes(restored) == hashes(bounded)
+
+
 def test_reuse_requires_verified_bytes_and_skips_grid_bakes(scene, tmp_path, monkeypatch):
     take, plan = scene
     ref = tmp_path / "first"

@@ -18,6 +18,7 @@ from daedalus.craft.posing import MAIN, SIGN, Poser
 from daedalus.craft.tries import TRIES, tour
 from daedalus.craft.viewing import Viewing, main
 from daedalus.physics.motion import ACTOR
+from daedalus.physics.motion_limits import joint_positions, motion_peaks
 from daedalus.rig.skeleton import humanoid
 from daedalus.verify import verify
 
@@ -177,6 +178,22 @@ def test_the_viewer_offers_the_postures_in_their_order(boxes):
     assert film["marks"] == [[m["label"], m["frame"]] for m in marks]
     assert [m["name"] for m in marks] == list(TRIES)
     assert (boxes / "viewer.html").read_text("utf-8").count('id="marks"') == 1
+
+
+def test_build_records_limits_measured_on_the_published_track(boxes, tmp_path):
+    assert "motion_limits" not in read(boxes / "playback.json")
+    spec = spec_of(tmp_path, rig={"motion_limits": {"max_deg_s": 60}})
+    take = tmp_path / "take"
+    build(spec, take)
+    stats = read(take / "playback.json")["motion_limits"]
+    sk = read(take / "skeleton.json")
+    with np.load(take / "poses.npz", allow_pickle=False) as z:
+        poses = z["matrices"]
+        points = joint_positions(poses, np.asarray(sk["rest"]))
+        peak, energy = motion_peaks(poses, points, sk["parent"], z["fps"])
+    assert stats["clamped_intervals"] > 0 and stats["raw_peak_deg_s"] > 60
+    assert stats["peak_deg_s"] == peak <= 60 and stats["max_mean_energy_j_kg"] == energy <= 50
+    assert verify(take, spec)["technical_pass"]
 
 
 def test_more_motions_go_into_the_viewer_and_nowhere_else(boxes, tmp_path):
