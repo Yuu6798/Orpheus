@@ -227,11 +227,41 @@ def brief_item(item: dict[str, Any], score: float | None = None) -> dict[str, An
     return out
 
 
-def brief_result(result: dict[str, Any]) -> dict[str, Any]:
+def _fold_non_canonical_brief_rows(rows: list[dict[str, Any]], query: str, limit: int) -> list[dict[str, Any]]:
+    """AI 向け --brief 出力から、現行 active 経路が既に上位に入った frozen 重複と *_standin 代役を折りたたむ。"""
+    q_low = query.casefold().strip()
+    wants_frozen = any(k in q_low for k in ("remotion", "frozen", "凍結", "保守凍結"))
+    wants_standin = any(k in q_low for k in ("standin", "代役"))
+    seen_active: set[str] = set()
+    kept: list[dict[str, Any]] = []
+
+    for row in rows:
+        item = row["item"]
+        cid = str(item["id"])
+        is_exact_id = cid.casefold() == q_low
+        if not is_exact_id:
+            if not wants_standin and cid.endswith("_standin"):
+                continue
+            if not wants_frozen and item.get("route_status") == "frozen":
+                alts = {a["id"] for a in item.get("alternatives", ()) if isinstance(a, dict) and "id" in a}
+                if alts & seen_active:
+                    continue
+        kept.append(row)
+        if (item.get("availability") or {}).get("runnable") is not False:
+            seen_active.add(cid)
+        if len(kept) >= limit:
+            break
+    return kept
+
+
+def brief_result(result: dict[str, Any], *, limit: int | None = None) -> dict[str, Any]:
     """search の結果（results の score・item）か workflows の一覧（workflows）を、--brief の形にする。"""
     if "results" in result:
+        rows = result["results"]
+        if limit is not None:
+            rows = _fold_non_canonical_brief_rows(rows, str(result.get("query") or ""), limit)
         out: dict[str, Any] = {"schema_version": BRIEF_SCHEMA, "query": result["query"],
-                               "results": [brief_item(row["item"], row["score"]) for row in result["results"]],
+                               "results": [brief_item(row["item"], row["score"]) for row in rows],
                                "searched": result["searched"]}
         return out
     return {"schema_version": BRIEF_SCHEMA, "count": result["count"], "results": [brief_item(item) for item in result["workflows"]]}
@@ -417,8 +447,11 @@ def _capabilities(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _search(args: argparse.Namespace) -> dict[str, Any]:
+    if not 1 <= args.limit <= 100:
+        raise CatalogError("BAD_LIMIT", "limit は 1〜100 にしてください", limit=args.limit)
     catalog = _build_static_catalog()
     query = " ".join(args.query)
+    fetch_limit = min(100, args.limit + 8) if args.brief else args.limit
     result = _search_with_runtime(
         catalog,
         query,
@@ -428,14 +461,17 @@ def _search(args: argparse.Namespace) -> dict[str, Any]:
         available_only=args.available_only,
         parameter_status=args.parameter_status,
         machine_readable_only=args.machine_readable_only,
-        limit=args.limit,
+        limit=fetch_limit,
     )
-    return brief_result(result) if args.brief else result
+    return brief_result(result, limit=args.limit) if args.brief else result
 
 
 def _workflows(args: argparse.Namespace) -> dict[str, Any]:
+    if not 1 <= args.limit <= 100:
+        raise CatalogError("BAD_LIMIT", "limit は 1〜100 にしてください", limit=args.limit)
     catalog = _build_static_catalog()
     if args.query:
+        fetch_limit = min(100, args.limit + 8) if args.brief else args.limit
         result = _search_with_runtime(
             catalog,
             args.query,
@@ -445,8 +481,9 @@ def _workflows(args: argparse.Namespace) -> dict[str, Any]:
             available_only=args.available_only,
             parameter_status=args.parameter_status,
             machine_readable_only=args.machine_readable_only,
-            limit=args.limit,
+            limit=fetch_limit,
         )
+        return brief_result(result, limit=args.limit) if args.brief else result
     else:
         workflows = filter_items(
             catalog,

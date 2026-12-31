@@ -15,6 +15,7 @@ from .kinematics import (
     fraction,
     leg,
     norm,
+    project_motion_limits,
     smooth_rotation,
     smooth_upper_bound,
     swing,
@@ -379,7 +380,46 @@ def _solve_panels(rig: _RetargetRig, m: Motion, base, panels):
         rig.pivot(name, "Hips", base @ turn(np.cross(-Z, radial), tilt))
 
 
-def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=False, camera=None):
+def retarget_parents(names, followers=(), panels=()):
+    """Parent index array [-1 for Root] matching _RetargetRig's forward kinematics hierarchy."""
+    idx = {str(n): i for i, n in enumerate(names)}
+    parent_name = {
+        "Hips": "Root",
+        "Spine": "Hips",
+        "Chest": "Spine",
+        "Neck": "Chest",
+        "Head": "Neck",
+    }
+    for name in followers:
+        parent_name[str(name)] = "Head"
+    for name in panels:
+        parent_name[str(name)] = "Hips"
+    for side in SIDES:
+        parent_name[f"Thigh.{side}"] = "Hips"
+        parent_name[f"Shin.{side}"] = f"Thigh.{side}"
+        parent_name[f"Foot.{side}"] = f"Shin.{side}"
+        parent_name[f"Toe.{side}"] = f"Foot.{side}"
+        parent_name[f"Clavicle.{side}"] = "Chest"
+        parent_name[f"UpperArm.{side}"] = f"Clavicle.{side}"
+        parent_name[f"Forearm.{side}"] = f"UpperArm.{side}"
+        parent_name[f"Hand.{side}"] = f"Forearm.{side}"
+        for digit in DIGITS:
+            parent_name[f"{digit}1.{side}"] = f"Hand.{side}"
+            parent_name[f"{digit}2.{side}"] = f"{digit}1.{side}"
+    return np.array([idx[parent_name[str(n)]] if str(n) in parent_name else -1 for n in names], dtype=np.int64)
+
+
+def retarget(
+    m: Motion,
+    bind: dict,
+    profile: dict,
+    *,
+    anticipate=True,
+    loop=False,
+    camera=None,
+    max_deg_s=None,
+    max_energy=None,
+):
     """FK for the torso and hands, two-link knee solve with corrected pelvis height."""
     alignment, limit = _validate_retarget_inputs(m, bind, profile, camera)
     room = numeric(m.data, "leg_room", (2,)) if "leg_room" in m.data else LEG_ROOM
@@ -400,6 +440,19 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
     _solve_panels(rig, m, base, panels)
     if not np.isfinite(rig.matrices).all() or not np.isfinite(rig.points).all():
         raise ValueError("non-finite retarget result")
+    limits_report = None
+    if max_deg_s is not None or max_energy is not None:
+        par = np.asarray(bind["parent"], dtype=np.int64) if "parent" in bind else retarget_parents(rig.idx, followers, panels)
+        proj_mat, proj_pts, limits_report = project_motion_limits(
+            rig.matrices,
+            rig.rest,
+            par,
+            float(m.fps),
+            max_deg_s=2160.0 if max_deg_s is None else float(max_deg_s),
+            max_energy=50.0 if max_energy is None else float(max_energy),
+        )
+        rig.matrices = proj_mat
+        rig.points = proj_pts
     result = dict(
         mat=rig.matrices.astype("f"),
         points=rig.points.astype("f"),
@@ -408,6 +461,8 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
         snames=m.data["names"],
     )
     report = {"max_ankle_goal_error_m": float(np.max(miss))}
+    if limits_report is not None:
+        report["motion_limits"] = limits_report
     if wrist_report:
         report["wrist_alignment"] = {"mode": alignment, "from_actor": wrist_report}
         if limit:
