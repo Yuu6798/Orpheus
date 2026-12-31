@@ -68,7 +68,19 @@ def fake_engines(folder, track, case):
             terminal[7] = -.042
         if case == "replay" and replay:
             terminal[0] = .01
-        np.savez(dest / "preview.npz", drive_m=np.zeros(100), position_m=np.zeros((100, 8)), terminal=terminal)
+        drive = np.zeros(100)
+        position, velocity, control = np.zeros((3, 100, 8))
+        if case == "bad-velocity":
+            velocity[2, 6] = np.nan
+        if case == "short-control":
+            control = control[:-1]
+        if case == "lost-control":
+            np.savez(dest / "preview.npz", drive_m=drive, position_m=position, terminal=terminal, velocity_m_s=velocity)
+        else:
+            np.savez(dest / "preview.npz", drive_m=drive, position_m=position, terminal=terminal,
+                     velocity_m_s=velocity, control_m_s2=control)
+        if case == "corrupt-preview":
+            (dest / "preview.npz").write_bytes(b"invalid archive")
         passed = case not in ("failed", "wall")
         files = {n: sha256(dest/n) for n in ("score.json", "preview.npz")}
         check = dict(count=1, rmse_mm=1., max_mm=1., linear_rmse_mm=2., pchip_rmse_mm=3., beats_both=True)
@@ -139,6 +151,7 @@ def test_preserve_source_and_replay_entire_clip_before_publishing(tmp_path, monk
     "wrong-source", "tampered-anchors", "rate", "plan", "track", "changed-preview", "changed-report",
     "replay", "extra", "stale", "stale-files", "accepted", "false-pass", "lying",
     "missed-pin", "missed-wall", "bad-count", "bad-error", "bad-baseline",
+    "lost-control", "bad-velocity", "short-control", "corrupt-preview",
 ])
 def test_mismatched_input_or_replay_leaves_no_partial_output(tmp_path, monkeypatch, case):
     folder, track = ledger(tmp_path)

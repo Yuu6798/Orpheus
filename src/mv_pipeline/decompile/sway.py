@@ -4,10 +4,11 @@ from fractions import Fraction
 from math import isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import BadZipFile
 
 import numpy as np
 
-from ..io import atomic_json, read_json, sha256
+from ..io import PipelineError, atomic_json, read_json, sha256
 from ..validate import require
 from .ledger import new_folder, provenance
 from .recast import run
@@ -97,6 +98,27 @@ def _measure(stats, rows, drive, position):
     return peak
 
 
+def _preview(path, frames):
+    # A second run can reproduce the same incomplete archive. Check the full
+    # 1.0 payload, including the dynamics needed for inspection and editing.
+    shapes = dict(drive_m=(frames,), position_m=(frames, 8), velocity_m_s=(frames, 8),
+                  control_m_s2=(frames, 8), terminal=(16,))
+    try:
+        with np.load(path, allow_pickle=False) as archive:
+            require(sorted(archive.files) == sorted(shapes), "再生した軌道の配列が揃っていません")
+            arrays = {key: archive[key] for key in shapes}
+    except (BadZipFile, OSError, EOFError, ValueError, TypeError, KeyError) as exc:
+        raise PipelineError("再生した軌道を読み取れません") from exc
+    require(
+        all(
+            isinstance(a, np.ndarray) and a.shape == shapes[key] and a.dtype.kind == "f" and np.isfinite(a).all()
+            for key, a in arrays.items()
+        ),
+        "再生した軌道の大きさまたは数値が不正です",
+    )
+    return arrays["drive_m"], arrays["position_m"], arrays["terminal"]
+
+
 def _verify_fit(path, folder, fit, frames):
     plan = read_json(path, finite_floats=True)
     score = read_json(folder / "score.json", finite_floats=True)
@@ -109,13 +131,7 @@ def _verify_fit(path, folder, fit, frames):
         and fit["terms"] == len(score["coefficients"]),
         "譜面の長さまたは条件が変換記録と一致しません",
     )
-    with np.load(folder / "preview.npz", allow_pickle=False) as archive:
-        drive, position, terminal = (archive[key] for key in ("drive_m", "position_m", "terminal"))
-    require(
-        drive.shape == (frames,) and position.shape == (frames, 8) and terminal.shape == (16,)
-        and all(a.dtype.kind == "f" and np.isfinite(a).all() for a in (drive, position, terminal)),
-        "再生した軌道の大きさまたは数値が不正です",
-    )
+    drive, position, terminal = _preview(folder / "preview.npz", frames)
     end = plan["observed_frames"]
     interpolation = [p for p in plan["check"] if p[0] < end]
     future = [p for p in plan["check"] if p[0] >= end]
