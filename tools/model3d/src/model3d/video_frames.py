@@ -51,10 +51,22 @@ def video_size(ffmpeg, path):
     return video_info(ffmpeg, path)[:2]
 
 
+def _selection(wanted):
+    """Sorted, distinct frame numbers. FFmpeg rejects long left-deep sums of eq() terms."""
+    if len(wanted) == 1:
+        return f"eq(n\\,{wanted[0]})"
+    if wanted[-1] - wanted[0] + 1 == len(wanted):
+        return f"between(n\\,{wanted[0]}\\,{wanted[-1]})"
+    middle = len(wanted) // 2
+    return f"({_selection(wanted[:middle])}+{_selection(wanted[middle:])})"
+
+
 def decode(ffmpeg, path, indices, size, timeout=600, matrix="bt709", in_range="tv"):
     """動画の、復号した順のコマ indices（0 から）を、色の式 matrix・範囲 in_range から RGB（uint8、(高さ, 幅, 3)）に戻して {番号: 配列}。"""
     wanted = sorted(set(int(i) for i in indices))
-    chosen = "+".join(f"eq(n\\,{i})" for i in wanted)
+    if not wanted:
+        return {}
+    chosen = _selection(wanted)
     width, height = size
     argv = [str(ffmpeg), "-hide_banner", "-v", "error", "-i", str(path), "-map", "0:v:0", "-fps_mode", "passthrough",
             "-vf", f"select='{chosen}',scale=iw:ih:flags=bicubic+accurate_rnd+full_chroma_int:in_color_matrix={matrix}:"
@@ -71,8 +83,8 @@ def decode(ffmpeg, path, indices, size, timeout=600, matrix="bt709", in_range="t
     if count < len(wanted):
         raise ToolError(f"check.video_frames: 動画から取り出せたコマが {count} 個で、頼んだ {len(wanted)} 個より少ないです"
                         f"（動画のコマの数を超える T: {wanted[count:][:5]}）")
-    return {i: np.frombuffer(run.stdout[k * frame_bytes:(k + 1) * frame_bytes], np.uint8).reshape(height, width, 3)
-            for k, i in enumerate(wanted)}
+    pixels = np.frombuffer(run.stdout, np.uint8, count=len(wanted) * frame_bytes).reshape(-1, height, width, 3)
+    return dict(zip(wanted, pixels, strict=True))
 
 
 def load_rgb(path):
@@ -94,6 +106,8 @@ def compare(video_frames, files, samples, first, offset, ratio=0.5, still=1.0, m
         return cache[T]
 
     for T in samples:
+        # samples_of visits T in order. Keep only the overlapping part of the next reference window.
+        cache = {u: pixels for u, pixels in cache.items() if T - offset <= u <= T + offset}
         shown = video_frames[T - first]
         if shown.shape != frame(T).shape:
             raise ToolError(f"check.video_frames: 動画のコマ（{shown.shape[1]}×{shown.shape[0]}）と、もとのコマ T {T}"
@@ -113,7 +127,7 @@ def compare(video_frames, files, samples, first, offset, ratio=0.5, still=1.0, m
         else:
             status = "mismatched"
         rows.append({"T": T, "video_frame": T - first, "same_mean_abs": diffs[T],
-                     "nearest_other": None if not others else {"T": min(others, key=others.get), "mean_abs": min(others.values())},
+                     "nearest_other": None if not others else {"T": min(others, key=others.__getitem__), "mean_abs": min(others.values())},
                      "offset_mean_abs": {str(u - T): d for u, d in far.items()}, "frames_motion_mean_abs": motion,
                      "best_T": best, "status": status})
     return rows

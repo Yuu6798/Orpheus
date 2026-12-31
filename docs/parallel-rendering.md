@@ -34,7 +34,8 @@ uv run --no-sync --project tools/daedalus daedalus preflight "$p/take" "$p/check
   --camera "$p/cameras.json" --beats "$p/beats.json" --keys "$p/curve/keys.json" --strict-keys --surface-backend numba
 uv run --no-sync mv gate preflight "$p/check/preflight.json" --strict --fail-on-warn \
   --poses "$p/simulation/poses.npz" --cloth "$p/simulation/cloth.npz" \
-  --surface-plan "$p/contact.json" --keys "$p/curve/keys.json"
+  --surface-plan "$p/contact.json" --keys "$p/curve/keys.json" --anchors "$p/curve/anchors.npz" \
+  --take "$p/take" --camera "$p/cameras.json" --beats "$p/beats.json"
 uv run --no-sync --project tools/aether aether keyflow "$p/preview.json" "$p/filled" --jobs 2
 uv run --no-sync --directory "$p/filled" mv dance finish finish.json --out ../movie
 ```
@@ -52,6 +53,9 @@ uv run --no-sync --directory "$p/draw" mv dance finish finish.json --out ../fina
 
 初回の結果を残し、次の試行は別のフォルダーで行います。動作を直したら、上の順序のまま
 使うコマンドに対応する `--reuse` を追加します。原画計画と検査は毎回新しく作ります。
+動作の修正時刻 `t` から揺れの出力候補をコマ単位で拾うときは、**2 秒前〜4 秒後** を取り、先頭・末尾で切ります。
+現行の 1 秒チャンクは [入力の参照区間](daedalus.md#動作の差し替えと時間窓ごとの再計算) で判定します。
+この範囲は揺れ計算に対するものです。原画計画やカメラを変えた際の描画の再利用範囲は、各コマンドで改めて確認します。
 
 | コマンド | 前回の参照先 | 再計算する範囲 |
 |---|---|---|

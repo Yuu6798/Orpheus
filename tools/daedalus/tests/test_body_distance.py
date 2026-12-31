@@ -45,7 +45,7 @@ def test_trilinear_bounded_grid_cache_and_normal(tmp_path, monkeypatch):
     assert distance[1] - distance[0] == pytest.approx(0.25)
     assert np.isinf(distance[-1])
     assert np.allclose(normals[:3], [1, 0, 0]) and not normals[-1].any()
-    second = Grid.build(mesh, 2, tmp_path)
+    second = Grid.build(mesh, 1.8, tmp_path)
     assert field.key != second.key
     monkeypatch.setattr(body_distance, "_bake", lambda *args: pytest.fail("baked twice"))
     restored = Grid.build(mesh, 1, tmp_path)
@@ -56,11 +56,12 @@ def test_trilinear_bounded_grid_cache_and_normal(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="cache"):
         Grid.build(mesh, 1, tmp_path)
     with pytest.raises(ValueError, match="closed"):
-        Grid.build(mesh[:-1], 2)
+        Grid.build(mesh[:-1], 1.8)
     with pytest.raises(ValueError, match="outwards"):
-        Grid.build(mesh[:, ::-1], 2)
-    with pytest.raises(ValueError, match="grid_mm"):
-        Grid.build(mesh, 0.1)
+        Grid.build(mesh[:, ::-1], 1.8)
+    for invalid in (0.1, 1.80001, 2.0, True, float("nan")):
+        with pytest.raises(ValueError, match="grid_mm"):
+            Grid.build(mesh, invalid, tmp_path)
 
 
 def test_join_uses_both_bones_only_in_the_shared_band():
@@ -190,7 +191,8 @@ def test_gate_pipeline_checks_the_corrected_motion(scene, tmp_path, project_keys
         key_request = api.InbetweenPlanRequest(take, project, tmp_path / "schedule")
     result = api.run_motion_gate_pipeline(api.ContactRequest(take, plan, output), gate, inbetween_req=key_request)
     checked = result["preflight"]
-    assert result["technical_pass"] is True and result["accepted"] is False
+    assert checked["status"] == "incomplete"  # No beat or iris measurements.
+    assert result["technical_pass"] is checked["technical_pass"] is False and result["accepted"] is False
     assert checked["checks"][0]["status"] == "pass"
     assert checked["inputs"]["poses"]["sha256"] == digest(output / "poses.npz") != digest(take / "poses.npz")
     assert checked["inputs"]["cloth"]["sha256"] == digest(output / "cloth.npz")
@@ -262,18 +264,18 @@ def test_open_ends_need_explicit_enclosure_and_two_bounded_axes(tmp_path):
     tri = BOX[FACES[4:]] * 1000
     with pytest.raises(ValueError, match="closed"):
         Grid.build(tri)
-    grid = Grid.build(tri, 2, tmp_path, enclosure="two_axes")
+    grid = Grid.build(tri, 1.8, tmp_path, enclosure="two_axes")
     d, _ = grid.query(np.array([[0, 0, 0], [0, 0, 22], [500, 0, 0]]))
     assert d[0] < -17 and d[1] > 0 and np.isinf(d[2])
     # Two parallel planes can bracket only one direction.
     with pytest.raises(ValueError, match="two axes"):
-        Grid.build(BOX[FACES[:4]] * 1000, 2, tmp_path, enclosure="two_axes")
+        Grid.build(BOX[FACES[:4]] * 1000, 1.8, tmp_path, enclosure="two_axes")
 
 
 def test_articulated_support_tracks_a_surface_moving_away_from_its_carrier(tmp_path):
     from daedalus.physics.contact import _Field
 
-    grid = Grid.build(1000 * BOX[FACES], 2, tmp_path)
+    grid = Grid.build(1000 * BOX[FACES], 1.8, tmp_path)
     pose = np.tile(np.eye(4), (2, 1, 1))
     pose[1, 0, 3] = 0.1
     bind = BOX, np.ones((len(BOX), 1), int), np.ones((len(BOX), 1))
@@ -290,7 +292,7 @@ def test_articulated_support_tracks_a_surface_moving_away_from_its_carrier(tmp_p
 def test_panel_witnesses_repel_an_intersecting_face_with_free_corners():
     from daedalus.physics.contact import _Field, _push
 
-    grid = Grid.build(1000 * BOX[FACES], 2)
+    grid = Grid.build(1000 * BOX[FACES], 1.8)
     carrier = _Field(0, np.zeros(3), grid, None, np.eye(4)[None])
     triangles = np.array([[0, 1, 2]])
     x = np.array([[0.015, -0.04, -0.04], [0.015, 0.04, -0.04], [0.015, 0, 0.08]])
@@ -303,12 +305,12 @@ def test_outer_shell_needs_two_finite_crossings(tmp_path):
     tri = BOX[FACES] * 1000
     # A seam between nested shells remains within the same support.
     pair = np.concatenate((tri, tri * 0.8))
-    volume = Grid.build(pair, 2, tmp_path, enclosure="outer_shell")
-    assert volume.key != Grid.build(pair, 2, tmp_path, enclosure="two_axes").key
+    volume = Grid.build(pair, 1.8, tmp_path, enclosure="outer_shell")
+    assert volume.key != Grid.build(pair, 1.8, tmp_path, enclosure="two_axes").key
     d, _ = volume.query(np.array([[17.0, 0, 0], [60.0, 0, 0]]))
     assert d[0] < 0 and np.isinf(d[1])
     with pytest.raises(ValueError, match="bounded"):
-        Grid.build(tri[:2], 2, enclosure="outer_shell")
+        Grid.build(tri[:2], 1.8, enclosure="outer_shell")
 
 
 def test_skinned_two_pass_cache_and_panel_are_order_invariant(scene, tmp_path, monkeypatch):
@@ -333,6 +335,7 @@ def test_reuse_requires_verified_bytes_and_skips_grid_bakes(scene, tmp_path, mon
     ref = tmp_path / "first"
     initial = contact(take, plan, ref)
     assert initial["computed_chunks"] == 5
+    assert read(ref / "contact.json")["grid_mm"] == 1.5
 
     def unexpected(*args, **kw):
         pytest.fail("cache hit baked a receiver")
@@ -342,6 +345,13 @@ def test_reuse_requires_verified_bytes_and_skips_grid_bakes(scene, tmp_path, mon
     result = contact(take, plan, hot, reuse=ref)
     assert result["computed_chunks"] == 0 and result["reused_chunks"] == 5
     assert hashes(hot) == hashes(ref)
+    config = read(plan)
+    write(plan, dict(config, grid_mm=2))
+    with pytest.raises(ValueError, match="grid_mm"):
+        contact(take, plan, tmp_path / "coarse", reuse=ref)
+    with pytest.raises(ValueError, match="grid_mm"):
+        preflight(take, tmp_path / "coarse-report", surface_plan=plan)
+    write(plan, config)
     path = ref / "cloth.npz"
     path.write_bytes(path.read_bytes() + b"stale")
     with pytest.raises(ValueError, match="hash mismatch"):
@@ -367,6 +377,25 @@ def test_resolved_driver_windows_cover_lead_and_preroll_only():
     assert index(2, True) == fixed
     cuts = list(windows(3040, fps, dynamic=True))
     assert (cuts[100].warm, cuts[100].first, cuts[100].stop, cuts[100].end) == (2908, 2998, 3027, 3040)
+
+
+@pytest.mark.parametrize("clock", [(30, 1), (30000, 1001), (24000, 1001), (24, 1)])
+def test_changed_input_envelope_is_safe_at_subsecond_and_end_boundaries(clock):
+    from daedalus.physics.ledger import windows
+
+    rate, den = clock
+    spans = list(windows(371, clock, dynamic=True))
+    for t in range(371):
+        affected = [s for s in spans if s.warm <= t < s.end]
+        # Express the inverse read interval on the rational clock, without frame rounding.
+        starts = [s.first * den // rate for s in affected]
+        assert starts == [s for s in range(len(spans)) if (s - 3) * rate <= t * den < (s + 2) * rate]
+        assert (t - affected[0].first) * den <= 2 * rate
+        assert (affected[-1].stop - 1 - t) * den <= 4 * rate
+    # A change just before 6 s affects the 4 s chunk, earlier than t-1.
+    t = (6 * rate - 1) // den
+    first = min(s.first for s in spans if s.warm <= t < s.end)
+    assert first == (4 * rate + den - 1) // den and (t - first) * den > rate
 
 
 def test_partial_contact_hits_match_clean_output_and_untouched_group(scene, tmp_path, monkeypatch):
@@ -667,7 +696,7 @@ def test_compiled_grid_retains_finite_bounds_and_smooth_union(join):
     from daedalus.physics.contact import _distances, _Field
     from daedalus.physics.contact_kernel import Field, distances, support
 
-    grid = Grid.build(BOX[FACES] * 1000, 2)
+    grid = Grid.build(BOX[FACES] * 1000, 1.8)
     pose = np.tile(np.eye(4), (2, 1, 1))
     c, s = np.cos(0.34), np.sin(0.34)
     pose[1, :2, :2] = [[c, -s], [s, c]]
@@ -688,6 +717,31 @@ def test_compiled_grid_retains_finite_bounds_and_smooth_union(join):
         np.testing.assert_allclose(a, b, rtol=0, atol=1e-10)
 
 
+def test_tip_only_invalidates_users_of_its_bone(scene, tmp_path):
+    root, plan = scene
+    base, changed, clean = (tmp_path / n for n in ("no-tip", "changed", "clean"))
+    contact(root, plan, base)
+    config = read(plan)
+    config["receivers"]["b"]["tip_spheres"] = [dict(center_mm=[21, -18.5, 1.5], radius_mm=1.5)]
+    write(plan, config)
+    result = contact(root, plan, changed, reuse=base)
+    assert result["computed_chunks"] == 2 and result["reused_chunks"] == 3
+    contact(root, plan, clean)
+    assert hashes(changed) == hashes(clean)
+    with np.load(base / "cloth.npz") as a, np.load(clean / "cloth.npz") as b:
+        assert np.any(a["offsets"][:, :8] != b["offsets"][:, :8])
+        np.testing.assert_array_equal(a["offsets"][:, 8:], b["offsets"][:, 8:])
+    for tag, folder in (("old", base), ("new", clean)):
+        report = preflight(
+            root, tmp_path / tag, poses=folder / "poses.npz", cloth=folder / "cloth.npz", surface_plan=plan
+        )
+        pairs = report["checks"][0]["metrics"]["pairs"]
+        sphere = [p for p in pairs if p["receiver"] == "b"]
+        assert (max(p["tip_overlap_mm"] for p in sphere) > 0) == (tag == "old")
+        assert (sum(p["tip_samples"] for p in sphere) > 0) == (tag == "old")
+        assert all("tip_samples" not in p for p in pairs if p["receiver"] == "a")
+
+
 def test_contact_backend_workers_and_reuse_are_isolated(scene, tmp_path, monkeypatch, capsys):
     import numba
 
@@ -695,6 +749,7 @@ def test_contact_backend_workers_and_reuse_are_isolated(scene, tmp_path, monkeyp
     root, plan = scene
     config = read(plan)
     config["receivers"]["a"]["skin_step_mm"] = 3
+    config["receivers"]["a"]["tip_spheres"] = [dict(center_mm=[21, 1.5, 1.5], radius_mm=1.5)]
     config["groups"]["panel1"].update(panel=True, panel_axis=[1, 0, 0])
     write(plan, config)
     monkeypatch.setattr(workers, "available_memory", lambda: 4 * 1024**3)

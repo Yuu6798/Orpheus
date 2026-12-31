@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from .physics import contact_tips
 from .physics.contact import layout
 from .preflight_data import number, row
 from .recast.samples import inside_mm
@@ -42,6 +43,25 @@ def _measure(track, group, targets, step_mm, sampler):
     return peaks, count
 
 
+def _tip_samples(track, group, target, receiver, depths):
+    """Use the sphere to locate additional witnesses. Only the posed mesh decides depth."""
+    bone, _, specs = receiver
+    ids, faces = target
+    local = np.searchsorted(group.ids, group.faces)
+    count = 0
+    overlap = 0.0
+    for f in range(track.frames):
+        vertices = track.vertices(f, group.ids)
+        for sphere in contact_tips.placed(specs, track.rest[bone], track.matrices[f, bone]):
+            for _, d, n in contact_tips.intersections(vertices, local, [sphere], 0.0):
+                points = sphere.center + (d + sphere.radius)[:, None] * 0.001 * n
+                actual = inside_mm(points, track.vertices(f, ids)[faces])
+                depths[f] = max(depths[f], actual.max(initial=0))
+                overlap = max(overlap, float(-d.min()))
+                count += len(points)
+    return count, overlap
+
+
 def surface_contacts(track, plan, step_mm, backend="numpy"):
     if backend not in ("numpy", "numba"):
         raise ValueError("expected surface backend numpy or numba")
@@ -62,20 +82,25 @@ def surface_contacts(track, plan, step_mm, backend="numpy"):
     for group in groups:
         targets = {}
         for name in group.receivers:
-            ids, inverse = np.unique(receivers[name][1], return_inverse=True)
+            ids, inverse = np.unique(receivers[name].faces, return_inverse=True)
             targets[name] = ids, inverse.reshape(-1, 3)
         peaks, count = measure(track, group, targets, step_mm, samples)
         for name, depths in peaks.items():
+            extra, overlap = 0, 0.0
+            if receivers[name].tips:
+                extra, overlap = _tip_samples(track, group, targets[name], receivers[name], depths)
             maximum = float(depths.max())
             failed = np.flatnonzero(depths > 5.0 + 1e-9).tolist()
             record = dict(
                 group=group.name,
                 receiver=name,
-                samples=count,
+                samples=count + extra,
                 max_mm=maximum,
                 worst_frame=int(depths.argmax()),
                 over_limit=failed,
             )
+            if receivers[name].tips:
+                record.update(tip_samples=extra, tip_overlap_mm=overlap)
             pairs.append(record)
             if failed:
                 problems.append(record)

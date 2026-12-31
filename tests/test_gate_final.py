@@ -190,4 +190,27 @@ def test_the_command_exits_1_on_a_failure(tmp_path):
     code, result, _ = run_cli("gate", "final", _video(tmp_path / "m.mp4", audio=False), "--out", tmp_path / "o")
     assert code == 1 and result["status"] == "fail"
     code, result, _ = run_cli("gate", "final", _video(tmp_path / "n.mp4", audio=False), "--no-audio", "--out", tmp_path / "o2")
-    assert code == 0 and result["status"] == "incomplete"
+    assert code == 1 and result["status"] == "incomplete"
+
+
+@pytest.mark.parametrize("strict", [(), ("--strict",)])
+def test_manual_frame_count_cannot_hide_a_missing_render_report(tmp_path, strict):
+    video = _video(tmp_path / "v.mp4")
+    evidence = _video_frames(tmp_path / "vf.json", video)
+    args = ("gate", "final", video, *strict, "--frames", COUNT, "--video-frames", evidence)
+    part = _show(tmp_path / "part.json", rendered=COUNT - 1)
+    code, report, _ = run_cli(*args, "--show", part)
+    assert code == 1 and report["status"] == "incomplete"
+    assert _rows(report)["shadow_overflow"]["status"] == "partial"
+    # The chunks may overlap. A duplicate T cannot make up for a skipped T.
+    tail = _show(tmp_path / "tail.json", rendered=2)
+    data = json.loads(tail.read_text(encoding="utf-8"))
+    atomic_json(tail, {**data, "rendered": [COUNT - 1, COUNT + 1]})
+    code, report, _ = run_cli(*args, "--show", part, "--show", tail)
+    assert code == 1 and report["status"] == "incomplete"
+    atomic_json(tail, {**data, "rendered": [COUNT - 1, COUNT]})
+    code, report, _ = run_cli(*args, "--show", part, "--show", tail)
+    assert code == 0 and report["status"] == "pass"
+    _video(video, last=255)
+    code, report, _ = run_cli(*args, "--show", part, "--show", tail)
+    assert code == 1 and _rows(report)["video_frames"]["status"] == "fail"

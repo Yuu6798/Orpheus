@@ -6,6 +6,7 @@ from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 import numpy as np
 from scipy.spatial import KDTree
@@ -14,7 +15,8 @@ from .. import workers
 from ..contract import destination, hashes, write
 from ..preflight_data import Inputs, number, object_field
 from ..rig.skinning import blend
-from .body_distance import Grid, grid_identity, normalize, receiver, smooth_min
+from . import contact_tips
+from .body_distance import DEFAULT_GRID_MM, Grid, grid_identity, grid_pitch, normalize, receiver, smooth_min
 from .contact_relay import assemble, prepare_jobs
 from .ledger import Ledger
 from .motion_relay import actor, integrate
@@ -45,6 +47,12 @@ def _parts(track, names):
     return np.flatnonzero(selected), faces
 
 
+class Receiver(NamedTuple):
+    bone: int
+    faces: np.ndarray
+    tips: list[tuple[np.ndarray, float]]
+
+
 @dataclass(frozen=True)
 class Group:
     name: str
@@ -66,11 +74,13 @@ def layout(track, plan):
         or set(plan) - {"schema_version", "accepted", "receivers", "groups", "grid_mm", "clearance_mm", "join_mm"}
     ):
         raise ValueError("expected daedalus-contact/0.1")
+    grid_pitch(plan.get("grid_mm", DEFAULT_GRID_MM))
     mesh = track.mesh
     receivers, groups = {}, []
     fixed = np.zeros(len(mesh["vertices"]), bool)
+    allowed = {"parts", "bone", "enclosure", "skin_step_mm", "tip_spheres"}
     for name, item in object_field(plan["receivers"], "receivers").items():
-        if not name or not isinstance(item, dict) or set(item) - {"parts", "bone", "enclosure", "skin_step_mm"}:
+        if not name or not isinstance(item, dict) or set(item) - allowed:
             raise ValueError("each receiver needs parts and a bone")
         bone = track.index[item["bone"]]
         ids, faces = _parts(track, item["parts"])
@@ -78,7 +88,7 @@ def layout(track, plan):
         if "skin_step_mm" in item:
             number(item["skin_step_mm"], "skin_step_mm", 1)
         receiver(mesh["vertices"][faces], item.get("enclosure", "closed"))
-        receivers[name] = (bone, faces)
+        receivers[name] = Receiver(bone, faces, contact_tips.parse(item.get("tip_spheres", [])))
     if not receivers:
         raise ValueError("no contact receivers")
     seen = set()
@@ -99,10 +109,10 @@ def layout(track, plan):
         seen.update(bones)
         bodies = _names(item["receivers"], receivers, "receivers")
         used = mesh["joints"][ids][mesh["weights"][ids] > 0]
-        deps = np.union1d(used, np.array([receivers[n][0] for n in bodies] + bones))
+        deps = np.union1d(used, np.array([receivers[n].bone for n in bodies] + bones))
         for body in bodies:
             if "skin_step_mm" in plan["receivers"][body]:
-                skin = np.unique(receivers[body][1])
+                skin = np.unique(receivers[body].faces)
                 deps = np.union1d(deps, mesh["joints"][skin][mesh["weights"][skin] > 0])
         panel = item.get("panel", False)
         if type(panel) is not bool:
@@ -131,7 +141,7 @@ def layout(track, plan):
             raise ValueError("coupled groups cannot be processed independently")
     if seen:
         attached = (np.isin(mesh["joints"], list(seen)) & (mesh["weights"] > 0)).any(1)
-        if attached[~moving].any() or seen.intersection(b for b, _ in receivers.values()):
+        if attached[~moving].any() or seen.intersection(r.bone for r in receivers.values()):
             raise ValueError("a moving chain drives another part or a receiver")
     return receivers, groups
 
@@ -296,6 +306,36 @@ def _panels(p, faces, carriers, clearance, join, depths, sample):
     return p, float(max(-d.min(initial=0), depths.max(initial=0)))
 
 
+def _surface_push(world, fields, clearance, join, triangles, panel, axis, spheres, sample):
+    """Preserve the original depth when a guide or a tip moves a face first."""
+    faces = triangles if panel else None
+    if axis is None and not spheres:
+        return _push(world, fields, clearance, join, faces, sample)
+
+    def query(points):
+        return sample(points, fields, clearance, join)
+
+    start, before = world, 0.0
+    if axis is not None:
+        start, before = _guide(world, fields, clearance, join, axis, sample)
+    if spheres:
+        hits = list(contact_tips.intersections(start, triangles, spheres, clearance))
+        start = contact_tips.prepare(start, hits, spheres, clearance, query)
+    shift, initial, after = _push(start, fields, clearance, join, faces, sample)
+    if axis is None:
+        before = initial if start is world else float(-query(world)[0].min(initial=0))
+    offset = shift if start is world else start - world + shift
+    if spheres:
+        original = hits if axis is None else contact_tips.intersections(world, triangles, spheres, 0.0)
+        for _, d, _ in original:
+            before = max(before, float(-d.min()))
+        corrected = world + offset
+        remaining = contact_tips.clear_panels(corrected, triangles, spheres, clearance)
+        after = max(after, remaining, float(-query(corrected)[0].min(initial=0)))
+        offset = corrected - world
+    return offset, before, after
+
+
 def solve_group(group, *, arrays, settings, maps, backend="numpy"):
     if backend == "numba":
         try:
@@ -308,8 +348,11 @@ def solve_group(group, *, arrays, settings, maps, backend="numpy"):
     data = workers.reopen(arrays) if maps else arrays
     bodies, clearance, join, pitch = settings
     carriers = []
+    tips = []
     for name in group.receivers:
-        bone, center, origin, key = bodies[name]
+        bone, center, origin, key, specs = bodies[name]
+        if specs:
+            tips.append((specs, center, bone))
         ids = data.get("s:" + name)
         bind = None if ids is None else tuple(data[k][ids] for k in ("vertices", "joints", "weights"))
         if bind is not None and backend == "numba":
@@ -320,25 +363,27 @@ def solve_group(group, *, arrays, settings, maps, backend="numpy"):
     offsets = np.empty((len(group.frames), len(vertices), 3), np.float32)
     translations = np.zeros((len(group.frames), len(group.bones), 3))
     stats = []
-    faces = np.searchsorted(group.ids, group.faces) if group.panel else None
+    triangles = np.searchsorted(group.ids, group.faces) if group.panel or tips else None
     for slot, f in enumerate(group.frames):
         pose = matrices[f]
         fields = [Field(*c, pose) for c in carriers]
+        spheres = [s for specs, rest, bone in tips for s in contact_tips.placed(specs, rest, pose[bone])]
+        sample = contact_tips.guarded(distances, spheres) if spheres else distances
         if len(group.bones):
             pose = pose.copy()
             rest = data["rest"][group.bones]
             chain = pose[group.bones]
             world = np.einsum("nij,nj->ni", chain[:, :3, :3], rest) + chain[:, :3, 3]
-            pose[group.bones, :3, 3] += _push(world, fields, clearance, join, sample=distances)[0]
+            pose[group.bones, :3, 3] += _push(world, fields, clearance, join, sample=sample)[0]
             translations[slot] = pose[group.bones, :3, 3]
         world = skin(vertices, joints, weights, pose)
-        if group.panel_axis is None:
-            offsets[slot], before, after = _push(world, fields, clearance, join, faces, distances)
-        else:
-            axis = pose[carriers[0][0], :3, :3] @ group.panel_axis
-            guided, before = _guide(world, fields, clearance, join, axis, distances)
-            shift, _, after = _push(guided, fields, clearance, join, faces, distances)
-            offsets[slot] = guided - world + shift
+        axis = group.panel_axis
+        if axis is not None:
+            axis = pose[carriers[0][0], :3, :3] @ axis
+        offset, before, after = _surface_push(
+            world, fields, clearance, join, triangles, group.panel, axis, spheres, sample
+        )
+        offsets[slot] = offset
         stats.append(dict(frame=f, before_mm=before, after_mm=after))
     return group.name, offsets, translations, stats
 
@@ -395,10 +440,10 @@ def contact(
         clock = (rate.numerator, rate.denominator)
     config = inputs.optional("plan", plan)
     receivers, groups = layout(track, config)
-    pitch = number(config.get("grid_mm", 2), "grid_mm", 1)
+    pitch = float(config.get("grid_mm", DEFAULT_GRID_MM))  # validated by layout, including full reuse
     clearance = number(config.get("clearance_mm", 1.5), "clearance_mm")
     join = number(config.get("join_mm", 2), "join_mm")
-    if pitch > 2 or clearance + join / 4 > 3 * pitch:
+    if clearance + join / 4 > 3 * pitch:
         raise ValueError("spacing or clearance outside the padded volume")
     out = Path(target).resolve()
     if out.is_relative_to(inputs.folder) or out in inputs.paths:
@@ -420,7 +465,7 @@ def contact(
         pending, cached, static = prepare_jobs(groups, track.matrices, config, ledger, clock)
         needed = {n for g in pending for n in g.receivers}
         keys = {}
-        for name, (bone, faces) in sorted(receivers.items()):
+        for name, (bone, faces, specs) in sorted(receivers.items()):
             center = track.rest[bone]
             triangles = (arrays["vertices"][faces] - center) * 1000
             enclosure = config["receivers"][name].get("enclosure", "closed")
@@ -433,7 +478,7 @@ def contact(
             if "skin_step_mm" in item:
                 used = np.unique(faces)
                 arrays["s:" + name] = used[_bind(arrays["vertices"][used], item["skin_step_mm"])]
-            bodies[name] = (bone, center, grid.origin, grid.key)
+            bodies[name] = (bone, center, grid.origin, grid.key, specs)
         results, count = _work(jobs, pending, arrays, (bodies, clearance, join, pitch), backend)
         ids = np.concatenate([g.ids for g in groups])
         matrices, offsets, metrics = assemble(groups, results, cached, track.matrices)

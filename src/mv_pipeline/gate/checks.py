@@ -15,7 +15,8 @@ gate.json のパスは gate.json のあるフォルダ基準（絶対パスも�
      "faces": "faces.json",                             [{"start", "end", "box": [x0,y0,x1,y1], "role": "main"}]（正規化座標）。"auto" で推定
      "spec": "spec.json",                               "faces": "auto" のときの dance の spec
      "tracks": "tracks.json",                           {"名前": [[t, x, y], …]}（人物に付く要素の位置。画素）
-     "preflight": "preflight.json",                     事前検査の報告。{"report", "poses", "keys"} なら鮮度も照合する
+     "preflight": {"report": "preflight.json",          --strict と、報告の入力一式の照合が必要（docs/gate.md）
+                   "poses": "current.npz", "keys": "keys.json", "take": "take", "camera": "camera.json", "beats": "beats.json"},
      "poses": "poses.json",                             [{"t": 秒, "points": [[x, y], …]}]（骨格。正規化座標）
      "beats": "analysis.json",                          "downbeats"・"beats"・"beats_s" のどれかの配列（無ければ timeline の beats）
      "flash": {"delta": 0.10, "max_per_s": 3},          書いたときだけ、master（無ければ video）の明滅を測る検査を足す（gate/flashes.py）
@@ -933,10 +934,12 @@ def run(config_path, out=None, strict=False, require=None, fail_on_warn=None):
     preflight_summary = None
     if "preflight" in config:
         from . import preflight
-        row, preflight_summary = preflight.configured(config["preflight"], base, out)
+        row, preflight_summary = preflight.configured(config["preflight"], base, out,
+                                                      strict=bool(wanted and wanted["strict"]))
         checks.append(row)
     statuses = {c["status"] for c in checks}
-    overall = ("fail" if "fail" in statuses else "pass_with_skips" if "skip" in statuses
+    failed = "fail" in statuses or (preflight_summary is not None and not preflight_summary["technical_pass"])
+    overall = ("fail" if failed else "pass_with_skips" if "skip" in statuses
                else "pass_with_warnings" if "warn" in statuses else "pass")
     report = {"overall": overall, "timeline": str(path_of("timeline")), "thresholds": th, "checks": checks,
               "coverage": coverage.coverage(checks)}

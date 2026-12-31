@@ -1105,7 +1105,7 @@ usage: mv gate [-h] {check,preflight,lines,demo,faces,track,detect,timeline,flas
 positional arguments:
   {check,preflight,lines,demo,faces,track,detect,timeline,flashes,tail,final,voice,notes,repeat}
     check               run the checks; exit code 1 when any check fails
-    preflight           check a pre-render skeleton and physics report and optional input digests
+    preflight           check a pre-render report against the current motion and recorded inputs
     lines               write the line/second table and lines_measured.json
     demo                write synthetic test material with known answers (vocals stand-in, lyrics, timeline, beats, expected.json)
     faces               project the face boxes of an fx timeline onto every frame without rendering, and count frames where a face box is cut by the frame edge (numbers only; faces.json for gate check)
@@ -1144,20 +1144,25 @@ options:
 {"options": ["--require"], "dest": "require", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
 {"options": ["--fail-on-warn"], "dest": "fail_on_warn", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
 ==== mv gate preflight
-usage: mv gate preflight [-h] [--poses FILE] [--keys FILE] [--cloth FILE] [--surface-plan FILE] [--strict] [--fail-on-warn] [--out DIR] report
+usage: mv gate preflight [-h] [--poses FILE] [--keys FILE] [--cloth FILE] [--surface-plan FILE] [--take DIR] [--camera FILE] [--beats FILE] [--drawing-poses FILE] [--anchors FILE] [--strict] [--fail-on-warn] [--out DIR] report
 
 positional arguments:
-  report               daedalus-preflight JSON
+  report                daedalus-preflight JSON
 
 options:
-  -h, --help           show this help message and exit
-  --poses FILE         compare this pose file with the recorded SHA-256
-  --keys FILE          compare this key plan with the recorded SHA-256
-  --cloth FILE         compare the vertex corrections with the recorded SHA-256
-  --surface-plan FILE  compare the contact plan with the recorded SHA-256
-  --strict             exit code 1 also for an incomplete report
-  --fail-on-warn       treat warnings as failures
-  --out DIR            default: <report stem>_gate_report next to the report
+  -h, --help            show this help message and exit
+  --poses FILE          compare this pose file with the recorded SHA-256
+  --keys FILE           compare this key plan with the recorded SHA-256
+  --cloth FILE          compare the vertex corrections with the recorded SHA-256
+  --surface-plan FILE   compare the contact plan with the recorded SHA-256
+  --take DIR            current take containing manifest.json and its model
+  --camera FILE         current camera if recorded
+  --beats FILE          current timing cues if recorded
+  --drawing-poses FILE  current drawing poses if recorded
+  --anchors FILE        current projected anchors if recorded
+  --strict              required for success, together with --poses, --keys and all recorded inputs
+  --fail-on-warn        treat warnings as failures
+  --out DIR             default: <report stem>_gate_report next to the report
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1165,6 +1170,11 @@ options:
 {"options": ["--keys"], "dest": "keys", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
 {"options": ["--cloth"], "dest": "cloth", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
 {"options": ["--surface-plan"], "dest": "surface_plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
+{"options": ["--take"], "dest": "take", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}
+{"options": ["--camera"], "dest": "camera", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
+{"options": ["--beats"], "dest": "beats", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
+{"options": ["--drawing-poses"], "dest": "drawing_poses", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
+{"options": ["--anchors"], "dest": "anchors", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
 {"options": ["--strict"], "dest": "strict", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--fail-on-warn"], "dest": "fail_on_warn", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}
@@ -1390,7 +1400,7 @@ options:
   --no-audio            the video is meant to be silent
   --min-last-mean MIN_LAST_MEAN
                         the last frame fails below this mean brightness 0-1 (default 0.02; 0 for videos that end in black)
-  --strict              exit code 1 also when the table is incomplete (rows not run, not recorded or partial)
+  --strict              fail on incomplete inspections (now always enforced, retained for scripts)
   --out OUT             default: <video stem>_final_report next to the video
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}

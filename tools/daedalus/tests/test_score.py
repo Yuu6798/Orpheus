@@ -30,7 +30,7 @@ def serial(drive, drag=0.6):
     return states
 
 
-@pytest.mark.parametrize("length", [1, 479, 480, 481, 1037, 14400])
+@pytest.mark.parametrize("length", [1, 479, 480, 481, 959, 960, 961, 1037, 2400, 14400])
 def test_shooting_matches_serial_through_the_last_update(length):
     k = np.arange(length)
     drive = 0.031 * np.cos(0.042 * k) - 0.07 * np.exp(-(((k - 478) / 12) ** 2))
@@ -40,6 +40,44 @@ def test_shooting_matches_serial_through_the_last_update(length):
     np.testing.assert_allclose(result.terminal, expected[-1], atol=1e-9, rtol=0)
     assert result.position_jump_mm <= 1e-7 and result.velocity_jump_mm_s <= 1e-7
     assert (result.passes > 1) == (length > 480)
+
+
+def test_fixed_start_and_free_end_need_no_outer_tangents(monkeypatch):
+    from daedalus.physics import shooting
+
+    def unexpected(*args):
+        pytest.fail("computed an unused tangent")
+
+    # Two windows have one seam and no interior transition. A converged
+    # first pass has no Newton update at all, even with many windows.
+    monkeypatch.setattr(shooting.np, "tile", unexpected)
+    assert shoot(np.full(960, 0.02)).passes == 2
+    assert shoot(np.zeros(2400)).passes == 1
+
+
+def test_forward_stitch_matches_weighted_equations_with_a_closed_prefix():
+    from daedalus.physics.shooting import DT, LINKS, STEP, _stitch
+
+    n, d = 4, 2 * LINKS
+    gaps = np.sin(np.arange(n * d)).reshape(n, d) / 100
+    gaps[0] = 0
+    divisors = np.linspace(1, 1.01, 3 * (n - 1) * LINKS).reshape(3, n - 1, LINKS)
+    # Independent dense reference for three ticks, four seams, non-uniform weights.
+    system = np.eye(n * d)
+    for i in range(n - 1):
+        transition = np.eye(d)
+        for step in divisors[:, i]:
+            velocity = STEP / step[:, None] ** 2
+            linear = np.vstack([np.eye(d)[:LINKS] + DT * velocity, velocity])
+            transition = linear @ transition
+        system[(i + 1) * d : (i + 2) * d, i * d : (i + 1) * d] = -transition
+    weight = np.diag(np.linspace(0.5, 2, n * d))
+    weighted = system.T @ weight
+    expected = np.linalg.solve(weighted @ system, weighted @ gaps.ravel())
+    starts = np.zeros((n + 1, d))
+    _stitch(starts, gaps, divisors)
+    np.testing.assert_array_equal(starts[:2], 0)
+    np.testing.assert_allclose(starts[1:].ravel(), expected, atol=1e-12, rtol=0)
 
 
 def test_dictionary_response_samples_different_links_before_each_tick():

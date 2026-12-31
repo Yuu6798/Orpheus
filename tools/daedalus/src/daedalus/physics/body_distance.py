@@ -20,6 +20,14 @@ from ..recast.samples import _runs
 
 VERSION = b"carrier-distance-v2"
 MAX_VOXELS = 32_000_000
+DEFAULT_GRID_MM = 1.5
+MAX_GRID_MM = 1.8
+
+
+def grid_pitch(value):
+    if type(value) not in (int, float) or not 1.0 <= value <= MAX_GRID_MM:
+        raise ValueError(f"grid_mm must be between 1 and {MAX_GRID_MM}")
+    return float(value)
 
 
 def _hash(*arrays):
@@ -192,11 +200,9 @@ class Grid:
     key: str
 
     @classmethod
-    def build(cls, triangles_mm, pitch_mm=2.0, cache=None, *, enclosure="closed"):
+    def build(cls, triangles_mm, pitch_mm=DEFAULT_GRID_MM, cache=None, *, enclosure="closed"):
+        pitch = grid_pitch(pitch_mm)
         tri = receiver(triangles_mm, enclosure)
-        if type(pitch_mm) not in (int, float) or not 1.0 <= pitch_mm <= 2.0:
-            raise ValueError("grid_mm must be between 1 and 2")
-        pitch = float(pitch_mm)
         key = grid_identity(tri, pitch, enclosure)
         if cache is None:
             return cls(*_bake(tri, pitch, enclosure), pitch, key)

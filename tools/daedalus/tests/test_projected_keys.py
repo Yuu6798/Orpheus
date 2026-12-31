@@ -284,3 +284,23 @@ def test_adjacent_minimum_matches_exhaustive_search_in_short_window(reach, bend)
 
     assert valid(path)
     assert not any(valid(xs) for k in range(len(path)) for xs in combinations(range(1, n - 1), k))
+
+
+def test_drawing_poses_in_a_supplied_seal_must_be_checked(tmp_path):
+    from daedalus.preflight import preflight
+
+    take, plan, _ = case(tmp_path)
+    inbetween(take, plan, tmp_path / "scheduled")
+    filename = tmp_path / "scheduled/keys.json"
+    camera = tmp_path / "cameras.json"
+    drawn = take / "poses.npz"
+    sealed = read(filename)
+    sealed["sha256"]["drawing_poses"] = digest(drawn)
+    write(filename, sealed)
+    opts = dict(camera=camera, keys=filename)
+    with pytest.raises(ValueError, match="--drawing-poses"):
+        preflight(take, tmp_path / "missing", **opts)
+    with pytest.raises(ValueError, match="stale key plan: drawing_poses"):
+        preflight(take, tmp_path / "changed", drawing_poses=camera, **opts)
+    valid = preflight(take, tmp_path / "checked", drawing_poses=drawn, **opts)
+    assert valid["inputs"]["drawing_poses"]["sha256"] == digest(drawn)
