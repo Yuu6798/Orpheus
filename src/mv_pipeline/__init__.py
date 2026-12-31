@@ -5,7 +5,7 @@ import importlib
 import importlib.abc
 import importlib.machinery
 import sys
-from types import ModuleType
+from types import CodeType, ModuleType
 from typing import TYPE_CHECKING
 
 __version__ = "0.1.0"
@@ -93,6 +93,13 @@ class _AliasLoader(importlib.abc.Loader):
     def exec_module(self, module: ModuleType) -> None:
         if self._orig_spec is not None:
             module.__spec__ = self._orig_spec
+
+    def get_code(self, fullname: str) -> CodeType:
+        # python -m は exec_module を使わない。移動先のパッケージを基準に相対 import できるようにする。
+        return compile(
+            f"import runpy\nrunpy.run_module({self._target!r}, run_name=__name__, alter_sys=True)\n",
+            f"<{fullname}>", "exec",
+        )
 
 
 class _AliasFinder(importlib.abc.MetaPathFinder):

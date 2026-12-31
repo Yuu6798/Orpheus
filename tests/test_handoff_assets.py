@@ -1,5 +1,6 @@
 """`mv_pipeline.handoff_assets`（完了済みパケット → `contracts/assets.schema.json` エントリ書き出し）のテスト。"""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -105,6 +106,15 @@ def test_handoff_assets_cli_and_rejects_bad_id_or_path_escape(tmp_path, capsys):
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
     assert out["assets_count"] == 1 and out["entry"]["asset_id"] == "cut_01"
+
+    # レシピに記載された旧モジュール名でも、別プロセスから同じ成果物を書き出せる。
+    completed = subprocess.run(
+        [sys.executable, "-X", "utf8", "-m", "mv_pipeline.handoff_assets", str(pkt),
+         "--asset-id", "cut_01", "--dest-rel", "img/cut_01.png",
+         "--project-dir", str(proj), "--assets-json", str(assets_json), "--replace"],
+        cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=60, check=True,
+    )
+    assert json.loads(completed.stdout) == out
 
     with pytest.raises(PipelineError, match="asset_id"):
         handoff_assets.build_asset_entry(pkt, asset_id="bad id!", dest_rel="a.png", project_dir=proj)
