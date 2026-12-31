@@ -1,2 +1,6 @@
 allowBuilds:
   esbuild: true
+
+# Limit the ws security update to the renderer that pins 8.23.0.
+overrides:
+  '@remotion/renderer@4.0.549>ws': 8.23.4

@@ -76,6 +76,10 @@ Dependabot も通常の更新は 7 日待ちます（`cooldown`）。セキュ�
 `pnpm audit --audit-level=high` は開発用の依存も含みます（2026-12-23 に広げた）。同日の結果は High 以上が 0 件、Moderate が 2 件（どちらも
 Remotion が使う semver の GHSA-rfgr-cjwv-66j6）でした。Remotion は保守凍結の経路なので、Moderate はログに出すだけにしています。
 
+2026-12-31 の監査で High 以上の指摘があったため、`js-yaml` を 4.3.3 に更新し、`@remotion/renderer@4.0.549` が
+8.23.0 に固定している `ws` だけを `pnpm-workspace.yaml` で 8.23.4 に差し替えました。renderer の更新時にはこの指定を見直します。
+更新後は High 以上が 0 件、Moderate が 3 件（semver が 2 件、postcss-selector-parser が 1 件）です。
+
 ## 2026-12-13 更新（Python 配布物のビルド）
 
 本体と model3d のビルドには同じ Hatchling 1.33.0 を使います。
