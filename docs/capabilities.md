@@ -20,6 +20,10 @@ uv run orpheus evaluations --target workflow.one_image
 
 `search` と `workflows` に `--brief` を付けると、`id`・`kind`・`maturity`・`score`（検索のみ）・`summary`・`docs`・登録状態（`available`、欠落時の `reason` と `missing`）・実行前提（`runnable`、検査範囲 `runtime_check`、不足時の `blocked_by`）・workflow の `starters` のコマンドを字下げなしの JSON で返します（`orpheus schema brief`）。必要条件を確認済みの明示代替は `alternative` に 1 件だけ出ます。引数・工程・成熟度の根拠は `uv run orpheus show ID --brief` で読みます。
 
+要約表示では、同じ目的の現行経路が上位にあり、登録済みで実行できる場合にだけ、その経路を代替として指定した凍結経路を省きます。検索語のない `workflows --brief` は、同じページに代替があるかを確認します。テスト用の `script.*_standin` も通常の要約検索では省きます。表示件数の上限はこれらの処理後に適用します。
+
+特定の経路を探すときは ID を直接指定するか、検索語に `Remotion`・「凍結」・「代役」・`standin` などを含めます。MCP の `orpheus_search` も既定の `brief=true` で同じ表示になります。候補を省かずに確認するには、CLI の `--brief` を外すか、MCP で `brief=false` を指定します。
+
 `show ID --brief` は通常の詳細から評価履歴（`evaluations`）だけを省き、1行の JSON にします。表示を省いても記録の検証は行います。履歴の要点は `uv run orpheus evaluations --target ID --brief`、全履歴の見出しも一緒に読むときは `uv run orpheus show ID` を使います。
 
 ```json

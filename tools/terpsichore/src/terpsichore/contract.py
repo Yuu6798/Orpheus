@@ -26,8 +26,9 @@ JOINT_NAME = re.compile(r"[a-zA-Z_][a-zA-Z_0-9.-]{0,95}")
 
 PROFILE = (
     "followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m", "wrist_alignment",
-    "clavicle_limit_deg", "arm_clearance",
+    "clavicle_limit_deg", "arm_clearance", "motion_limits",
 )  # fmt: skip
+MOTION_LIMITS = {"max_deg_s": 2160.0, "max_energy": 50.0, "safety": 0.98}
 PIVOT = ("frames", "y_m")
 ARM_EDIT = ("bone", "axis", "angle", "frames")
 CLEARANCE = ("chest_spheres", "upper_start", "hand_radius_m")
@@ -112,9 +113,22 @@ def check_clearance(data):
         )
 
 
+def check_motion_limits(data):
+    """An explicit object opts in. Omitted fields use the Daedalus limits with a safety margin."""
+    known(data, MOTION_LIMITS, "motion_limits")
+    for key, value in data.items():
+        expect(
+            type(value) in (float, int) and 0 < value < float("inf")
+            and (key != "safety" or 0.1 <= value <= 1),
+            "motion_limits", f"invalid motion_limits.{key}",
+        )
+
+
 def check_profile(profile, frames):
     """Everything about a profile that does not need the bind or the motion. Returns (alignment, limit)."""
     known(profile, PROFILE, "profile")
+    if "motion_limits" in profile:
+        check_motion_limits(profile["motion_limits"])
     followers = profile.get("followers", {})
     expect(
         isinstance(followers, dict) and all(type(v) is int and 0 <= v < frames for v in followers.values()),

@@ -130,6 +130,24 @@ class _Session:
         stage = self.source.at(self.shots[index].T)
         return stage, exposure(self.data, self.shots, index, self.source, stage)
 
+    def fingerprints(self):
+        return FrameInputs(
+            self.data,
+            self.static,
+            self.shots,
+            self.backend,
+            wind=self.scene_motion.wind_data,
+            cloth=self.track.cloth,
+        )
+
+    def frame_inputs(self, index, fingerprints):
+        camera = self.shots[index]
+        stage, shutter = self.environment(index)
+        key = fingerprints.at(
+            camera, self.track, stage, shutter, curve_open=camera.T in self.scene_motion.curves.frames
+        )
+        return key, stage, shutter
+
     def pixels(self, index, stage, shutter):
         """A direct RGB/Z exposure. A surface preview consumes it before any file encoding."""
         camera = self.shots[index]
@@ -189,10 +207,7 @@ def _batch(tasks):
 
 def _render_frames(design, session, previous, jobs, selected=None):
     track, static, shots = session.track, session.static, session.shots
-    motion = session.scene_motion
-    frame_inputs = FrameInputs(
-        session.data, static, shots, session.backend, wind=motion.wind_data, cloth=track.cloth
-    )
+    fingerprints = session.fingerprints()
     # Static arrays are shared. Budget additional space for the interpreter, deformation,
     # sorting, lighting, rasterization and in-flight buffers, including large closeups.
     w, h = shots[0].size
@@ -205,8 +220,7 @@ def _render_frames(design, session, previous, jobs, selected=None):
     for index, camera in enumerate(shots):
         if selected is not None and camera.T not in selected:
             continue
-        stage, shutter = session.environment(index)
-        key = frame_inputs.at(camera, track, stage, shutter, curve_open=camera.T in motion.curves.frames)
+        key, stage, shutter = session.frame_inputs(index, fingerprints)
         if previous is not None and (hit := previous.copy(camera.T, key, session.folder)) is not None:
             rows.append(hit)
         elif count == 1:
@@ -237,19 +251,26 @@ def _render_frames(design, session, previous, jobs, selected=None):
     return rows, count
 
 
+def open_render(design, folder, backend):
+    """Use identical camera validation, motion and frame selection for disk and in-memory output."""
+    if folder is None and "key_layers" in design.data:
+        raise ValueError("stream_render_frames supports direct film exposure without key_layers")
+    static, track, shots = inputs(design)
+    if shots[-1].T - shots[0].T + 1 != len(shots):
+        raise ValueError("render needs contiguous camera frames for dance finish")
+    return _Session(design, folder, static, track, shots, backend), keypasses.selection(design, shots)
+
+
 def render(design, folder, *, previous=None, backend="numpy", jobs=1):
     data = design.data
-    static, track, shots = inputs(design)
+    session, selected = open_render(design, folder, backend)
+    static, track, shots = session.static, session.track, session.shots
     if "closeup25d" in data:
         import numpy as np
 
         np.savez(folder / "splats_closeup_25d.npz", **static)
     first = shots[0]
-    if shots[-1].T - first.T + 1 != len(shots):
-        raise ValueError("render needs contiguous camera frames for dance finish")
-    session = _Session(design, folder, static, track, shots, backend)
     scene_motion = session.scene_motion
-    selected = keypasses.selection(design, shots)
     rows, count = _render_frames(design, session, previous, jobs, selected)
     beauty = [{k: row[k] for k in ("T", "f", "file", "sha256", "bytes")} for row in rows]
     write(

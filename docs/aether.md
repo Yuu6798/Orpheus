@@ -202,6 +202,27 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 
 前回の出力を作ったあと、元の設計書や姿勢を編集して実行します。前回の出力内にある `source` は残しておきます。出力先には別の空のフォルダーを指定します。
 
+### 中間の PNG を作らずにコマを渡す
+
+Python から `aether.api.stream_render_frames` を使うと、各コマの描画バッファーを直接受け取れます。次は本体と Aether を同じ Python 3.13 環境に導入し、合成デモの全16コマを無音の MP4 にする例です。
+
+```python
+from pathlib import Path
+
+from aether.api import stream_render_frames
+from mv_pipeline.encode import write_video
+
+scene = Path("projects/aether-demo")
+packets = stream_render_frames(scene / "spec.json", cas_dir="projects/aether-cache")
+write_video("projects/preview.mp4", (p.rgb for p in packets), (384, 288), 12, 18, 16)
+```
+
+`FramePacket` にはカメラの `T`・`fps`・`size`（幅、高さ）、`rgb`（高さ×幅×3、uint8）、入力の指紋 `input_sha256` と再利用の有無 `reused` が入ります。`include_depth=True` で `depth`（高さ×幅、uint16）も受け取れます。`key_plan` がある場合は選択されたコマだけが返ります。`key_layers` を使う場合や台帳・ビューアーも必要な場合は通常の `aether render` を使います。
+
+`cas_dir` または環境変数 `ORPHEUS_CAS_DIR` で専用の保存先を指定します。両方あれば引数が優先され、両方とも省略するとキャッシュしません。色と深度を非圧縮で別々に保存し、それぞれ直近の `cas_max_entries` 件（既定512件）を残します。深度を後から初めて要求した場合や、サイズ・内容の検査に失敗した場合は再描画します。
+
+`previous=Path("projects/aether-render")` を渡すと、キャッシュにないコマを検証済みの描画結果から読み取れます。保存先は前回の結果の外に置いてください。カメラや姿勢だけでなく、残像やシャッターで参照する近接コマの変更も再計算の対象になります。
+
 ### 描画を並列にする
 
 ```sh
