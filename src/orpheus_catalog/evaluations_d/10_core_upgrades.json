@@ -1,0 +1,266 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.aether.stream_cas.2027-01-01",
+      "date": "2027-01-01",
+      "recorded_on": "2027-01-01",
+      "kind": "static_proxy",
+      "question": "合成シーンを無音の MP4 にするとき、描画バッファーを直接渡すと所要時間と出力はどう変わるか。",
+      "targets": [
+        "aether.render"
+      ],
+      "design": "ベイク済みの合成デモ16コマを384×288、12 fpsで描画。PNG を書いて読み戻す経路と、RGB を直接渡す経路で同じエンコーダーを使った。未保存、変更なし、末尾4コマだけカメラを移動した場合を各3回比較し、入力の指紋、RGB、MP4 と復号結果を照合。",
+      "results": [
+        {
+          "metric": "cold_seconds",
+          "label": "初回の描画開始から MP4 完成まで（保存を含む）",
+          "unit": "s",
+          "stat": "median",
+          "with": 6.917521,
+          "without": 9.742909,
+          "ratio": 0.71,
+          "pairs": [
+            {
+              "with": 6.735868,
+              "without": 9.742909
+            },
+            {
+              "with": 6.917521,
+              "without": 8.793793
+            },
+            {
+              "with": 12.740271,
+              "without": 15.184173
+            }
+          ]
+        },
+        {
+          "metric": "warm_seconds",
+          "label": "変更なしでの再出力",
+          "unit": "s",
+          "stat": "median",
+          "with": 0.351911,
+          "without": 9.742909,
+          "ratio": 0.036,
+          "pairs": [
+            {
+              "with": 0.395557,
+              "without": 9.742909
+            },
+            {
+              "with": 0.341834,
+              "without": 8.793793
+            },
+            {
+              "with": 0.351911,
+              "without": 15.184173
+            }
+          ]
+        },
+        {
+          "metric": "edited_seconds",
+          "label": "末尾4コマのカメラ変更後の再出力",
+          "unit": "s",
+          "stat": "median",
+          "with": 2.257615,
+          "without": 10.880128,
+          "ratio": 0.207,
+          "pairs": [
+            {
+              "with": 1.875986,
+              "without": 9.185216
+            },
+            {
+              "with": 3.074101,
+              "without": 10.880128
+            },
+            {
+              "with": 2.257615,
+              "without": 14.604489
+            }
+          ]
+        },
+        {
+          "metric": "edited_reused",
+          "label": "変更後に再利用したコマ数（各回）",
+          "unit": "frames",
+          "stat": "count",
+          "value": 12,
+          "n": 16
+        },
+        {
+          "metric": "intermediate_png",
+          "label": "色と深度の中間 PNG",
+          "unit": "files",
+          "stat": "count",
+          "with": 0,
+          "without": 32,
+          "ratio": 0
+        },
+        {
+          "metric": "identical_movies",
+          "label": "通常の描画結果と一致した動画（3条件を各3回）",
+          "unit": "videos",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        }
+      ],
+      "headline": "合成16コマの末尾4コマを変更すると12コマを再利用し、出力までの中央値が10.88秒から2.26秒になった。全9本のMP4が各比較先と一致した。",
+      "limitations": [
+        "Windows 1台の短い合成例。通常の経路には深度画像、台帳、ビューアーの作成も含む。直接渡す経路では RGB だけを保存した。"
+      ],
+      "not_measured": [
+        "実制作での短縮率",
+        "長尺や他の機器での性能",
+        "美的評価"
+      ],
+      "source": "docs/evaluations.md の「Aetherの描画とコマの再利用」"
+    },
+    {
+      "id": "eval.terpsichore.motion_limits.2027-01-01",
+      "date": "2027-01-01",
+      "recorded_on": "2027-01-01",
+      "kind": "static_proxy",
+      "question": "移植先の角速度と比運動エネルギーを制限した後、Daedalus の同じ上限で何区間が超過するか。",
+      "targets": [
+        "terpsichore.run",
+        "daedalus.preflight"
+      ],
+      "design": "12関節、60 fpsの合成動作に左右交互の肘の急回転6回と、別条件で全身の平行移動を追加した。さらに追従骨と衣装を含む47関節の合成ジョブで profile に上限を指定した。補正前後の NPZ を別環境の Daedalus で読み、同じ骨格と上限で motion_limits を再計算。",
+      "results": [
+        {
+          "metric": "angular_intervals",
+          "label": "肘の急回転で超過した区間",
+          "unit": "intervals",
+          "stat": "count",
+          "with": 0,
+          "without": 12,
+          "ratio": 0
+        },
+        {
+          "metric": "angular_peak",
+          "label": "肘の急回転での最大角速度",
+          "unit": "deg/s",
+          "stat": "max",
+          "with": 2116.8,
+          "without": 5700,
+          "ratio": 0.371
+        },
+        {
+          "metric": "combined_intervals",
+          "label": "全身の移動も加えて超過した区間",
+          "unit": "intervals",
+          "stat": "count",
+          "with": 0,
+          "without": 13,
+          "ratio": 0
+        },
+        {
+          "metric": "combined_energy",
+          "label": "移動を加えたときの関節平均の最大比運動エネルギー",
+          "unit": "J/kg",
+          "stat": "max",
+          "with": 49,
+          "without": 220.5,
+          "ratio": 0.222
+        },
+        {
+          "metric": "job_intervals",
+          "label": "合成ジョブの移植先で超過した区間",
+          "unit": "intervals",
+          "stat": "count",
+          "with": 0,
+          "without": 76,
+          "ratio": 0
+        },
+        {
+          "metric": "job_peak",
+          "label": "合成ジョブの最大角速度",
+          "unit": "deg/s",
+          "stat": "max",
+          "with": 230.30044,
+          "without": 362.36462,
+          "ratio": 0.636
+        },
+        {
+          "metric": "job_energy",
+          "label": "合成ジョブの関節平均の最大比運動エネルギー",
+          "unit": "J/kg",
+          "stat": "max",
+          "with": 0.343,
+          "without": 0.519737,
+          "ratio": 0.66
+        }
+      ],
+      "headline": "Daedalusの再検査で上限を超えた区間が、肘の急回転で12から0、全身の移動を加えると13から0、合成ジョブでは76から0になった。",
+      "limitations": [
+        "全関節を同じ質量とみなす。大きな補正で手先や接地位置が変わる可能性がある。"
+      ],
+      "not_measured": [
+        "実キャラクターの接地や衣装の見え方",
+        "演技の採否",
+        "実測の関節負荷"
+      ],
+      "source": "docs/evaluations.md の「移植した動きの上限と再検査」"
+    },
+    {
+      "id": "eval.catalog.brief_relevance.2027-01-01",
+      "date": "2027-01-01",
+      "recorded_on": "2027-01-01",
+      "kind": "static_proxy",
+      "question": "短い検索結果で重複を減らし、明示した経路を残せるか。CLI と MCP の候補の順序は一致するか。",
+      "targets": [
+        "orpheus.search",
+        "orpheus.mcp"
+      ],
+      "design": "447能力、18ワークフローがある同一環境で一般語2件、経路指定2件、完全な ID 2件を検索。通常表示と短縮表示それぞれで CLI の ID 列と MCP の2種の通信形式での ID 列を比較した。",
+      "results": [
+        {
+          "metric": "lyric_results",
+          "label": "歌詞付きMVのワークフロー候補（上限3件）",
+          "unit": "results",
+          "stat": "count",
+          "with": 2,
+          "without": 3,
+          "ratio": 0.667
+        },
+        {
+          "metric": "image_results",
+          "label": "画像アダプタの候補（上限5件）",
+          "unit": "results",
+          "stat": "count",
+          "with": 2,
+          "without": 3,
+          "ratio": 0.667
+        },
+        {
+          "metric": "explicit_first",
+          "label": "指定した経路が短縮表示で先頭に残った検索",
+          "unit": "queries",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "same_order",
+          "label": "CLI と MCP で候補と順序が一致した比較",
+          "unit": "cases",
+          "stat": "count",
+          "value": 24,
+          "n": 24
+        }
+      ],
+      "headline": "一般語2件の短縮表示はどちらも3候補から2候補になり、明示した4経路は先頭に残った。CLIとMCPは24比較で順序まで一致した。",
+      "limitations": [
+        "候補は実行環境とカタログの状態に依存する。明示指定は経路名2件と完全な ID 2件に限った。"
+      ],
+      "not_measured": [
+        "エージェントの所要時間",
+        "消費トークン",
+        "選択の正答率"
+      ],
+      "source": "docs/evaluations.md の「検索結果の省略と明示指定」"
+    }
+  ]
+}
