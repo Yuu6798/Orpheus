@@ -328,6 +328,12 @@ uv run orpheus evaluations --coverage          # 記録の無い所を数える
 - `uv run orpheus formats [NAME]`: JSON の形式の版・名乗る欄・書く所・読む所・JSON Schema。古い設定の写しを作るのは `mv formats migrate`（[形式の一覧と移し方](formats.md)）。
 - `uv run orpheus readiness [ID]`: 実制作検証済みの操作を安定契約へ上げる条件のうち、何が残っているか。成熟度は書き換えない（[昇格の準備状況](maturity.md#昇格の準備状況を確かめる)）。
 
+## レシピ雛形・統一実行・ローカル MCP（`orpheus template`・`orpheus exec`・`orpheus mcp`）
+
+- `uv run orpheus template ID [--for PATH …] [--out FILE]`: 能力 ID・workflow ID・JSON 形式名・`model3d` 操作名から、最小動作レシピ JSON と CLI コマンド雛形を合成する。`--for` に手元の `.glb`・`.gltf`・`.obj`・`.npz`・`.json`・`.wav`・画像やフォルダーを渡すと、実在する骨名・材質名・部位名・寸法を読み取って語彙（`vocabulary`）と雛形へ埋め込む。
+- `uv run orpheus exec ID [--timeout SECONDS] [-- ARGS …]`: `mv`・`model3d`・`tools/*`（Terpsichore・Daedalus・Aether）の別仮想環境を含む登録済み能力を、`ORPHEUS_AGENT=1` の構造化 JSON 応答で統一実行する。環境変数 `ORPHEUS_AGENT=1` を設定すると各 CLI 単体でも構造化 JSON 応答と未知フラグの候補提示（`details.candidates`）が有効になる。
+- `uv run orpheus mcp [--print-config]`: 検索・詳細表示・資料の節抜粋・レシピ雛形生成・形式照会・効果記録・環境検査・工程計画をインメモリの stdio JSON-RPC 2.0（JSONL / `Content-Length` 両対応）で提供するローカル MCP サーバーを起動する。`--print-config` はクライアント登録用の `mcpServers` 設定 JSON を出力して終了する。
+
 ## 追加・更新
 
 - 目的別workflowは `src/orpheus_catalog/capability_workflows.py` に追加する。

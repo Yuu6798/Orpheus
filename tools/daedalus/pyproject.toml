@@ -31,6 +31,7 @@ exclude-newer = "7 days"
 only-include = [
     "src/daedalus/__init__.py",
     "src/daedalus/__main__.py",
+    "src/daedalus/agent_sheet.py",
     "src/daedalus/api.py",
     "src/daedalus/blocks.py",
     "src/daedalus/build.py",

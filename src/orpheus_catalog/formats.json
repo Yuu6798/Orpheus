@@ -262,6 +262,21 @@
    "readers": []
   },
   {
+   "name": "daedalus-agent-sheet",
+   "role": "report",
+   "summary": "Daedalus の VLM 向け計器盤つき診断シートの記録（上面図・XOR 差分）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/agent_sheet.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "daedalus-contact",
    "role": "input",
    "summary": "有限な受け側と独立して補正する骨・衣装の組み合わせ",
@@ -1918,6 +1933,21 @@
    "schemas": {},
    "writers": [
     "tools/model3d/src/model3d/ops/finish_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-agent-sheet",
+   "role": "report",
+   "summary": "3D メッシュの VLM 向け計器盤つき診断シートの記録（上面図・XOR 差分）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/agent_sheet.py"
    ],
    "readers": []
   },
@@ -3683,6 +3713,7 @@
     "0.1": "tools/model3d/src/model3d/schemas/recipe.schema.json"
    },
    "writers": [
+    "src/orpheus_catalog/templates.py",
     "tools/daedalus/src/daedalus/exporters/model3d.py",
     "tools/model3d/src/model3d/dance_recipe.py",
     "tools/model3d/src/model3d/demo.py",
@@ -4784,6 +4815,21 @@
    "readers": []
   },
   {
+   "name": "orpheus-exec",
+   "role": "response",
+   "summary": "orpheus exec の統一実行応答",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/agent_mode.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "orpheus-format-migration",
    "role": "response",
    "summary": "形式を移したときの報告",
@@ -4866,6 +4912,21 @@
    "readers": [
     "src/orpheus_catalog/maturity.py"
    ]
+  },
+  {
+   "name": "orpheus-mcp-config",
+   "role": "response",
+   "summary": "ローカル MCP サーバーのクライアント接続設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/mcp_server.py"
+   ],
+   "readers": []
   },
   {
    "name": "orpheus-plan",
@@ -4962,6 +5023,21 @@
    "readers": [
     "src/mv_pipeline/song/history.py"
    ]
+  },
+  {
+   "name": "orpheus-template",
+   "role": "response",
+   "summary": "実ファイル語彙つきの最小レシピ・コマンド雛形",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/templates.py"
+   ],
+   "readers": []
   },
   {
    "name": "orpheus-upload",

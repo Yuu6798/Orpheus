@@ -288,8 +288,14 @@ _READS = {"external": "environment-dependent",
           "external_note": "実行前提を付けるとき、FFmpeg・Node の版と端末内の接続だけを調べる"}
 ORPHEUS_RUNTIME: dict[str, dict[str, Any]] = {
     "capabilities": _READS, "search": _READS, "show": _READS, "workflows": _READS, "validate": _READS,
-    "schema": {}, "docs": {}, "evaluations": {}, "formats": {}, "readiness": {},
-    "doctor": {"external": "always", "external_note": "FFmpeg・Node・ブラウザー・指定した Blender の版を調べる。取得や描画はしない"},
+    "schema": {}, "docs": {}, "evaluations": {}, "formats": {}, "readiness": {}, "template": {},
+    "doctor": {"external": "always", "external_note": "FFmpeg・Node・ブラウザー・指定した Blender・tools/* 仮想環境の版を調べる。取得や描画はしない"},
+    "exec": {"network": "recipe-defined", "external": "always",
+             "network_note": "呼び出す能力の通信条件に従う",
+             "external_note": "指定した能力の入口を ORPHEUS_AGENT=1 付きの子プロセスとして起動する"},
+    "mcp": {"network": "recipe-defined", "external": "opt-in",
+            "network_note": "標準入出力の JSON-RPC 2.0 のみ。呼び出すツールが通信する場合のみその条件に従う",
+            "external_note": "検索・資料・雛形・形式照会は同一プロセス内で即答し、orpheus_workflow 呼び出し時のみ子プロセスを起動する"},
 }
 
 

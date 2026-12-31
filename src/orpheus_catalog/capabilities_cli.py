@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 from importlib import metadata
+from pathlib import Path
 from typing import Any, Never
 
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
@@ -31,14 +32,30 @@ BRIEF_SCHEMA = "orpheus-capability-brief/0.2"
 BRIEF_HELP = ("結果ごとに id・kind・maturity・score・summary・docs・登録状態（available）・実行前提（runnable・blocked_by）・"
               "workflow の starters のコマンドだけを、字下げなしの JSON で出す（詳しくは show ID）")
 # 引数を直せばやり直せる失敗（環境や記録の破損ではない）
-RETRYABLE = {"ARGUMENT_ERROR", "EMPTY_QUERY", "BAD_LIMIT", "NOT_FOUND", "BAD_DOCS_PATH", "AMBIGUOUS_SECTION", "BAD_MAX_CHARS"}
+RETRYABLE = {
+    "ARGUMENT_ERROR",
+    "EMPTY_QUERY",
+    "BAD_LIMIT",
+    "NOT_FOUND",
+    "NOT_EXECUTABLE",
+    "BAD_DOCS_PATH",
+    "AMBIGUOUS_SECTION",
+    "BAD_MAX_CHARS",
+}
 
 
 class JsonArgumentParser(argparse.ArgumentParser):
     """help 以外の構文エラーを、stderr の自由文でなく構造化エラーへ渡す。"""
 
+    def _parse_known_args(self, arg_strings: list[str], namespace: argparse.Namespace, *args: Any, **kwargs: Any):
+        self._raw_argv = tuple(arg_strings)
+        return super()._parse_known_args(arg_strings, namespace, *args, **kwargs)
+
     def error(self, message: str) -> Never:
-        raise CatalogError("ARGUMENT_ERROR", message)
+        from .agent_mode import suggest_cli_tokens
+
+        hints = suggest_cli_tokens(self, getattr(self, "_raw_argv", ()), message)
+        raise CatalogError("ARGUMENT_ERROR", message, **hints)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -123,6 +140,44 @@ def parser() -> argparse.ArgumentParser:
                                     description="実制作で確認済みの操作について、安定契約へ上げる条件の過不足を記録から調べる。成熟度は変えない。")
     readiness.add_argument("id", nargs="?", metavar="ID", help="1 つの操作か workflow を詳しく見る（省くと確認済みの全部）")
     readiness.add_argument("--check", choices=list(PROMOTION_CHECKS), help="この条件で止まっているものだけ")
+
+    template = commands.add_parser(
+        "template",
+        help="能力・workflow・JSON 形式から、手元ファイルの語彙（骨・材質・部位）入り最小レシピ雛形を作る",
+    )
+    template.add_argument("id", help="能力 ID・workflow ID・JSON 形式名・model3d 操作名（例: fx-shot, daedalus.look）")
+    template.add_argument(
+        "--for",
+        dest="for_paths",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="骨名・材質名・部位名・寸法を抽出する手元のファイルまたはフォルダー（複数可）",
+    )
+    template.add_argument("--out", type=Path, help="生成した JSON 雛形をこのパスへ保存する")
+
+    exec_cmd = commands.add_parser(
+        "exec",
+        help="登録済みの能力を、tools/* の別仮想環境も含めて統一応答（ORPHEUS_AGENT=1）で実行する",
+    )
+    exec_cmd.add_argument("id", help="実行する能力 ID（例: terpsichore.dance.words, daedalus.look）")
+    exec_cmd.add_argument("--timeout", type=float, metavar="SECONDS", help="実行時間の上限（秒）")
+    exec_cmd.add_argument(
+        "extra_args",
+        nargs=argparse.REMAINDER,
+        metavar="ARGS",
+        help="能力へそのまま渡す引数（先頭の -- は除かれる）",
+    )
+
+    mcp = commands.add_parser(
+        "mcp",
+        help="検索・資料抜粋・レシピ雛形・環境検査・工程確認を提供するローカル MCP（stdio JSON-RPC）サーバーを起動する",
+    )
+    mcp.add_argument(
+        "--print-config",
+        action="store_true",
+        help="サーバーは起動せず、MCP クライアント登録用の mcpServers JSON 設定を出して終了する",
+    )
     return p
 
 
@@ -418,6 +473,36 @@ def _validate(_args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
+def _template(args: argparse.Namespace) -> dict[str, Any]:
+    from .templates import generate_template
+
+    return generate_template(
+        _build_static_catalog(),
+        args.id,
+        for_paths=args.for_paths,
+        out_path=args.out,
+    )
+
+
+def _exec(args: argparse.Namespace) -> dict[str, Any]:
+    from .agent_mode import exec_capability
+
+    code, result = exec_capability(
+        _build_static_catalog(),
+        args.id,
+        args.extra_args,
+        timeout=args.timeout,
+    )
+    args._exec_exit_code = code
+    return result
+
+
+def _mcp(args: argparse.Namespace) -> dict[str, Any]:
+    from .mcp_server import build_client_config
+
+    return build_client_config()
+
+
 _DISPATCHERS = {
     "schema": lambda args: {"name": args.name, "schema": load_schema(args.name)},
     "docs": _docs,
@@ -430,6 +515,9 @@ _DISPATCHERS = {
     "search": _search,
     "workflows": _workflows,
     "validate": _validate,
+    "template": _template,
+    "exec": _exec,
+    "mcp": _mcp,
 }
 
 
@@ -456,6 +544,10 @@ def main(argv: list[str] | None = None) -> int:
     compact = "--compact" in raw or "--brief" in raw
     try:
         args = parser().parse_args(raw)
+        if args.command == "mcp" and not args.print_config:
+            from .mcp_server import serve_stdio
+
+            return serve_stdio()
         payload = _dispatch(args)
     except CatalogError as error:
         _write(
@@ -494,6 +586,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.command == "doctor" and payload["result"]["availability"]["runnable"] is not True:
         return 1
+    if args.command == "exec":
+        return int(getattr(args, "_exec_exit_code", 0))
     return 0
 
 

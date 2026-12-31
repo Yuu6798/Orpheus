@@ -163,13 +163,13 @@ uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --fra
 
 ### カタログ全体の成熟度
 
-2026-12-30 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **444 操作・18 ワークフロー** があります。個別の範囲と限界は `uv run --no-sync orpheus show <ID>` で確認できます。
+2026-12-30 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **447 操作・18 ワークフロー** があります。個別の範囲と限界は `uv run --no-sync orpheus show <ID>` で確認できます。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 21 | 1 |
 | 実制作検証済み | 220 | 10 |
-| 実験的 | 203 | 6 |
+| 実験的 | 206 | 6 |
 | 外部実装 | 0 | 1 |
 
 ---
