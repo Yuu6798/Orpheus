@@ -8,9 +8,7 @@ https://learn.microsoft.com/windows/win32/api/processsnapshot/ns-processsnapshot
 import ctypes as api
 import sys
 from ctypes import wintypes as win
-
-if sys.platform != "win32":
-    raise ImportError("Windows process jobs are available on Windows only")
+from functools import cache
 
 CREATE_SUSPENDED = 0x00000004
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
@@ -63,70 +61,83 @@ class _Thread(api.Structure):
     ]
 
 
-_kernel = api.WinDLL("kernel32", use_last_error=True)
-_kernel.CreateJobObjectW.restype = win.HANDLE
-_kernel.OpenThread.restype = win.HANDLE
-_kernel.GetProcessIdOfThread.restype = win.DWORD
+@cache
+def _kernel():
+    """Importers can enumerate every engine module on any OS, without loading a Windows DLL."""
+    if sys.platform != "win32":
+        raise _error()
+    kernel = api.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = win.HANDLE
+    kernel.OpenThread.restype = win.HANDLE
+    kernel.GetProcessIdOfThread.restype = win.DWORD
+    return kernel
+
+
+def _error(status=None):
+    if sys.platform == "win32":
+        return api.WinError(api.get_last_error() if status is None else status)
+    return OSError("Windows process jobs are available on Windows only")
 
 
 def _checked(status):
     if status:
-        raise api.WinError(status)
+        raise _error(status)
 
 
-def _thread(process):
+def _thread(kernel, process):
     snapshot, marker, entry = win.HANDLE(), win.HANDLE(), _Thread()
-    _checked(_kernel.PssCaptureSnapshot(process, PSS_CAPTURE_THREADS, 0, api.byref(snapshot)))
+    _checked(kernel.PssCaptureSnapshot(process, PSS_CAPTURE_THREADS, 0, api.byref(snapshot)))
     try:
-        _checked(_kernel.PssWalkMarkerCreate(None, api.byref(marker)))
+        _checked(kernel.PssWalkMarkerCreate(None, api.byref(marker)))
         try:
             _checked(
-                _kernel.PssWalkSnapshot(snapshot, PSS_WALK_THREADS, marker, api.byref(entry), api.sizeof(entry))
+                kernel.PssWalkSnapshot(snapshot, PSS_WALK_THREADS, marker, api.byref(entry), api.sizeof(entry))
             )
             return entry
         finally:
-            _kernel.PssWalkMarkerFree(marker)
+            kernel.PssWalkMarkerFree(marker)
     finally:
-        _kernel.PssFreeSnapshot(win.HANDLE(-1), snapshot)
+        kernel.PssFreeSnapshot(win.HANDLE(-1), snapshot)
 
 
 class Job:
     def __init__(self):
-        self.handle = win.HANDLE(_kernel.CreateJobObjectW(None, None))
+        self._kernel = _kernel()
+        self.handle = win.HANDLE(self._kernel.CreateJobObjectW(None, None))
         self.assigned = False
         if self.handle:
             limits = _ExtendedLimits()
             limits.basic.flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            if not _kernel.SetInformationJobObject(
+            if not self._kernel.SetInformationJobObject(
                 self.handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, api.byref(limits), api.sizeof(limits)
             ):
-                error = api.get_last_error()
+                error = _error()
                 self.close()
-                raise api.WinError(error)
+                raise error
 
     def start(self, child):
         # This handle belongs to Popen. Do not close it or reopen a process by PID.
         process = win.HANDLE(int(child._handle))
         # Some hosts disallow nested jobs. Fall back to taskkill at timeout.
-        self.assigned = bool(self.handle and _kernel.AssignProcessToJobObject(self.handle, process))
-        entry = _thread(process)
+        self.assigned = bool(self.handle and self._kernel.AssignProcessToJobObject(self.handle, process))
+        entry = _thread(self._kernel, process)
         if entry.pid != child.pid:
             raise OSError("起動した処理を確認できません。")
-        thread = win.HANDLE(_kernel.OpenThread(RESUME_AND_QUERY, False, entry.tid))
+        thread = win.HANDLE(self._kernel.OpenThread(RESUME_AND_QUERY, False, entry.tid))
         if not thread:
-            raise api.WinError(api.get_last_error())
+            raise _error()
         try:
-            if _kernel.GetProcessIdOfThread(thread) != child.pid:
+            if self._kernel.GetProcessIdOfThread(thread) != child.pid:
                 raise OSError("起動した処理のスレッドを確認できません。")
-            if _kernel.ResumeThread(thread) == -1:
-                raise api.WinError(api.get_last_error())
+            if self._kernel.ResumeThread(thread) == -1:
+                raise _error()
         finally:
-            _kernel.CloseHandle(thread)
+            self._kernel.CloseHandle(thread)
 
     def terminate(self):
-        return bool(self.assigned and self.handle and _kernel.TerminateJobObject(self.handle, 1))
+        return bool(self.assigned and self.handle and self._kernel.TerminateJobObject(self.handle, 1))
 
     def close(self):
         handle, self.handle = self.handle, None  # 閉じた後の番号を、別の処理の中止に使わない
         if handle:
-            _kernel.CloseHandle(handle)
+            self._kernel.CloseHandle(handle)

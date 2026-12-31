@@ -1,8 +1,11 @@
 """Exercise real, inherited workers through the same launch paths as the tools."""
+import ctypes
 import os
+import runpy
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -34,7 +37,6 @@ def _argv(root):
 def _alive(pid):
     if sys.platform == "win32":
         # Wait on a handle. os.kill(pid, 0) is destructive on Windows.
-        import ctypes
         from ctypes import wintypes
 
         api = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -66,6 +68,15 @@ def _assert_gone(root):
     while any(map(_alive, pids)) and time.monotonic() < until:
         time.sleep(0.025)
     assert not [pid for pid in pids if _alive(pid)]
+
+
+def test_windows_job_can_be_imported_without_a_windows_loader(monkeypatch):
+    module = Path(_process_tree.__file__).with_name("_windows_job.py")
+    monkeypatch.delattr(ctypes, "WinDLL", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    job = runpy.run_path(str(module))["Job"]
+    with pytest.raises(OSError, match="Windows"):
+        job()
 
 
 def test_timeout_terminates_both_generations_and_keeps_partial_output(tmp_path):

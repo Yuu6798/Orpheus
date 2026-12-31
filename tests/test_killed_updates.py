@@ -162,7 +162,8 @@ from mv_pipeline import cli
 if sys.platform == "win32":
     # Job の割り当てが拒否され、親の強制終了後も古い同期器が残る環境を再現する。
     from unittest.mock import patch
-    patch("orpheus_catalog._windows_job._kernel.AssignProcessToJobObject", return_value=False).start()
+    from orpheus_catalog import _windows_job
+    patch.object(_windows_job._kernel(), "AssignProcessToJobObject", return_value=False).start()
 cli.main(sys.argv[1:])
 """
     child = subprocess.Popen([sys.executable, "-c", code, "run-adapter", str(root), str(root / "aligner.json"), "--kind", "alignment"],
