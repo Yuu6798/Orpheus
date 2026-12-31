@@ -1,6 +1,7 @@
 """Render a signed performance ledger with separate, explicitly chosen tool processes."""
 
 import json
+import os
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,7 +19,10 @@ from . import scene
 def run(executable, command, *args):
     binary = resolve_executable(str(executable))
     require(binary.suffix.lower() not in (".cmd", ".bat"), "独立ツールの実行ファイルを指定してください")
-    result = run_captured([binary, command, *args], default_timeout=7200)
+    # Keep the engines' command/accepted contract inside the outer mv response.
+    env = os.environ.copy()
+    env.pop("ORPHEUS_AGENT", None)
+    result = run_captured([binary, command, *args], default_timeout=7200, env=env)
     if result.returncode:
         message = (result.stderr or result.stdout or "")[-1600:]
         raise PipelineError(f"{binary.name} {command} の実行に失敗しました。{message}")

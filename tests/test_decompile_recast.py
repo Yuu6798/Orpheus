@@ -1,10 +1,23 @@
 """Validate per-cut camera data and colour/depth evidence without external tools."""
 
+import os
+import sys
+
 import pytest
 from PIL import Image
 
 from mv_pipeline.decompile import recast, scene
 from mv_pipeline.io import PipelineError, atomic_json, sha256
+
+
+def test_recast_keeps_the_engine_protocol_inside_an_agent_request(monkeypatch):
+    monkeypatch.setenv("ORPHEUS_AGENT", "1")
+    script = (
+        "import json, os; "
+        "print(json.dumps(dict(ok='ORPHEUS_AGENT' not in os.environ, command='-c', accepted=False)))"
+    )
+    assert recast.run(sys.executable, "-c", script)["accepted"] is False
+    assert os.environ["ORPHEUS_AGENT"] == "1"
 
 
 def test_chain_margin_after_cloth_correction_must_match_the_requested_limit():

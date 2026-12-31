@@ -1,6 +1,8 @@
 """Tests for Daedalus VLM diagnostic sheet (`daedalus look --agent-sheet`) and ORPHEUS_AGENT CLI hints."""
 
 import json
+import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +11,14 @@ from PIL import Image
 from daedalus import api, cli
 from daedalus.agent_sheet import _turned_mesh
 from daedalus.coords import Coords
+from daedalus.exporters.model3d import execute
+
+
+def test_nested_model3d_command_keeps_its_native_output(tmp_path, monkeypatch):
+    monkeypatch.setenv("ORPHEUS_AGENT", "1")
+    command = [sys.executable, "-c", "import os; print(os.environ.get('ORPHEUS_AGENT', 'native'))"]
+    assert execute(command, tmp_path).strip() == "native"
+    assert os.environ["ORPHEUS_AGENT"] == "1"
 
 
 def test_overhead_views_fit_the_rotated_geometry_including_off_centre_parts():
