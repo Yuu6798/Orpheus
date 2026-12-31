@@ -1,0 +1,3432 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.docs_excerpt.reading_volume.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "static_proxy",
+      "question": "道具 1 つを調べるとき、資料のファイル全体を開く代わりに orpheus docs で節だけを読むと、読む字数がどれだけ変わるか",
+      "targets": [
+        "orpheus.docs"
+      ],
+      "design": "カタログの全 243 項目で、orpheus docs の既定（--max-chars 8000）の抜粋の字数と、その資料のファイル全体の字数を数えた（Python の len）。エージェントは走らせていない",
+      "results": [
+        {
+          "metric": "chars_per_lookup_model3d",
+          "label": "model3d の操作 1 つ（docs/model3d.md を指す 149 項目）の字数の中央値",
+          "unit": "chars",
+          "stat": "median",
+          "with": 3725,
+          "without": 452497,
+          "ratio": 0.01
+        },
+        {
+          "metric": "chars_per_lookup_mv_main",
+          "label": "MV 本編で引く 21 の道具 1 つあたりの字数の中央値",
+          "unit": "chars",
+          "stat": "median",
+          "with": 4190,
+          "without": 24056,
+          "ratio": 0.17
+        },
+        {
+          "metric": "chars_mv_main_all",
+          "label": "MV 本編で引く 21 の道具の節をすべて読んだ合計（資料を 1 回ずつ開いた合計と比べる）",
+          "unit": "chars",
+          "stat": "total",
+          "with": 87397,
+          "without": 180916,
+          "ratio": 0.48
+        },
+        {
+          "metric": "chars_model3d_all",
+          "label": "model3d の全 152 項目の節をすべて読んだ合計（資料を 1 回ずつ開いた合計と比べる）",
+          "unit": "chars",
+          "stat": "total",
+          "with": 656796,
+          "without": 463524,
+          "ratio": 1.42
+        }
+      ],
+      "headline": "道具 1 つを調べる字数の中央値は、model3d の操作で 452,497 字から 3,725 字（約 120 分の 1）、MV 本編の道具で 24,056 字から 4,190 字（0.17 倍）。全部の道具の節を読み通すと、資料を開くより多くなる（model3d で 1.42 倍）",
+      "limitations": [
+        "エージェントを走らせない代理の指標で、字数はトークン数ではない",
+        "抜粋は上限 8000 字で切る。足りなければ more を引くので、実際に読む量は増えうる",
+        "全部の道具を読み通す使い方では、ファイルを開くより多くなる"
+      ],
+      "not_measured": [
+        "読む字数の差が、エージェントのトークンと時間にどれだけ効くか（同じ日の比較の記録を見る）"
+      ],
+      "source": "orpheus docs の抜粋を、カタログの全 243 項目で数えた（2026-12-01）"
+    },
+    {
+      "id": "eval.docs_excerpt.agent_mv_lookup.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "paired_agent_run",
+      "question": "本編の timeline から縦の Shorts を作り、顔の見切れと字と顔の重なりを数え、片に分けて受け渡す手順を資料から調べる依頼で、資料の節だけを読む入口（orpheus docs と AGENTS.md の決まり）があると、エージェントの重さと正しさがどう変わるか",
+      "targets": [
+        "orpheus.docs"
+      ],
+      "design": "変更前（main の dd47b54）と変更後（316262e）のリポジトリに、同じ依頼文を同じ種類のエージェントで同時に 2 組。比べ方・正しさの採点（6 点満点）・合格の条件は試す前に固定した。コマンドの実行は、どちらも読み取りだけ",
+      "results": [
+        {
+          "metric": "tokens",
+          "label": "トークン（1 回の作業）",
+          "unit": "tokens",
+          "stat": "mean",
+          "with": 155606.5,
+          "without": 164691,
+          "ratio": 0.94,
+          "pairs": [
+            {
+              "with": 146713,
+              "without": 163719
+            },
+            {
+              "with": 164500,
+              "without": 165663
+            }
+          ]
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "mean",
+          "with": 36,
+          "without": 29.5,
+          "ratio": 1.22,
+          "pairs": [
+            {
+              "with": 31,
+              "without": 31
+            },
+            {
+              "with": 41,
+              "without": 28
+            }
+          ]
+        },
+        {
+          "metric": "seconds",
+          "label": "時間",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 346.5,
+          "without": 290.5,
+          "ratio": 1.19,
+          "pairs": [
+            {
+              "with": 326,
+              "without": 293
+            },
+            {
+              "with": 367,
+              "without": 288
+            }
+          ]
+        },
+        {
+          "metric": "correctness",
+          "label": "正しさの採点（6 点満点）",
+          "unit": "points",
+          "stat": "mean",
+          "with": 6,
+          "without": 6,
+          "ratio": 1.0,
+          "pairs": [
+            {
+              "with": 6,
+              "without": 6
+            },
+            {
+              "with": 6,
+              "without": 6
+            }
+          ]
+        }
+      ],
+      "headline": "MV の Shorts と受け渡しを調べる問いで、トークン 0.94 倍（2 組とも少ないが、1 組は 0.7% の差）・ツール呼び出し 1.22 倍・時間 1.19 倍。正しさは両方 6 点満点",
+      "limitations": [
+        "組は 2 回だけで、問いは 1 つ",
+        "トークンはエージェントの合計（呼び出しのたびに読み直す分を含む）",
+        "変更後の側は、節を名指して読む呼び出しが増えた。この結果を受けて、ID をまとめて読む口を同じ日に足した",
+        "4 本とも、Shorts の workflow に gate の段が無いことを資料との食い違いとして挙げた（同じ日に直した）"
+      ],
+      "not_measured": [
+        "実際の制作での、手戻り 1 回あたりの重さ",
+        "ほかの問い・ほかのモデル"
+      ],
+      "source": "2026-12-01 の比較の第 1 回（試す前に固めた比べ方と採点で、4 本を同時に起動）"
+    },
+    {
+      "id": "eval.docs_excerpt.agent_model3d_lookup.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "paired_agent_run",
+      "question": "VRM のキャラのダンスで、長髪が腕と袖を突き抜ける・袖が顔にかかる・足が沈み手がめり込むのを直して検品する、model3d のレシピの並びを資料から調べる依頼で、資料の節だけを読む入口があると、エージェントの重さと正しさがどう変わるか",
+      "targets": [
+        "orpheus.docs"
+      ],
+      "design": "変更前（main の dd47b54）と変更後（ce069f0。ID をまとめて読む口と、一覧の行のリンクを含む）のリポジトリに、同じ依頼文を同じ種類のエージェントで同時に 2 組。比べ方・正しさの採点（6 点満点）・合格の条件は試す前に固定した。コマンドの実行は、どちらも読み取りだけ",
+      "results": [
+        {
+          "metric": "tokens",
+          "label": "トークン（1 回の作業）",
+          "unit": "tokens",
+          "stat": "mean",
+          "with": 181940,
+          "without": 236629.5,
+          "ratio": 0.77,
+          "pairs": [
+            {
+              "with": 184900,
+              "without": 238323
+            },
+            {
+              "with": 178980,
+              "without": 234936
+            }
+          ]
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "mean",
+          "with": 35.5,
+          "without": 42.5,
+          "ratio": 0.84,
+          "pairs": [
+            {
+              "with": 34,
+              "without": 50
+            },
+            {
+              "with": 37,
+              "without": 35
+            }
+          ]
+        },
+        {
+          "metric": "seconds",
+          "label": "時間",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 376,
+          "without": 358,
+          "ratio": 1.05,
+          "pairs": [
+            {
+              "with": 409,
+              "without": 367
+            },
+            {
+              "with": 343,
+              "without": 349
+            }
+          ]
+        },
+        {
+          "metric": "correctness",
+          "label": "正しさの採点（6 点満点）",
+          "unit": "points",
+          "stat": "mean",
+          "with": 6,
+          "without": 6,
+          "ratio": 1.0,
+          "pairs": [
+            {
+              "with": 6,
+              "without": 6
+            },
+            {
+              "with": 6,
+              "without": 6
+            }
+          ]
+        }
+      ],
+      "headline": "3D（model3d）の直し方を調べる問いで、トークン 0.77 倍（2 組とも約 2 割少ない）・ツール呼び出し 0.84 倍・時間 1.05 倍。正しさは両方 6 点満点",
+      "limitations": [
+        "組は 2 回だけで、問いは 1 つ",
+        "変更後は第 1 回より後の版（ID をまとめて読む口と、一覧の行のリンクを含む）",
+        "変更前の 2 本は、実装のファイルも読んで引数を確かめた",
+        "変更前の 1 本は、vrm.drape_sleeves と vrm.avoid_hair_arm が VRM Add-on を既定で有効にしない点と資料の食い違いを見つけた（同じ日に資料を直した）"
+      ],
+      "not_measured": [
+        "実際の制作での、手戻り 1 回あたりの重さ",
+        "ほかの問い・ほかのモデル"
+      ],
+      "source": "2026-12-01 の比較の第 2 回（試す前に固めた比べ方と採点で、4 本を同時に起動）"
+    },
+    {
+      "id": "eval.catalog.entry_volume.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "static_proxy",
+      "question": "履歴を残したまま評価・3D・現在の課題を読み始める量はどう変わるか",
+      "targets": [
+        "orpheus.evaluations",
+        "orpheus.docs"
+      ],
+      "design": "73 件の同じ記録で全件と種類別の最新 3 件、参加者比較に絞った場合を Windows の標準出力（UTF-8）で測定。入口資料は 263a67cc 時点と分冊・整理直後の Git 中のバイト数。with は要約または整理後、without は全件または整理前。",
+      "results": [
+        {
+          "metric": "evaluation_bytes",
+          "label": "全種類の出力",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 4302,
+          "without": 241468,
+          "ratio": 0.02
+        },
+        {
+          "metric": "paired_output_bytes",
+          "label": "参加者比較の出力",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 1522,
+          "without": 24772,
+          "ratio": 0.06
+        },
+        {
+          "metric": "model3d_index_bytes",
+          "label": "3D 入口の本文",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 15058,
+          "without": 978716,
+          "ratio": 0.02
+        },
+        {
+          "metric": "status_bytes",
+          "label": "進行中の課題と直近の記録の入口",
+          "unit": "bytes",
+          "stat": "total",
+          "with": 4081,
+          "without": 32072,
+          "ratio": 0.13
+        },
+        {
+          "metric": "sections_preserved",
+          "label": "引き続き旧パスで参照できる見出し",
+          "unit": "sections",
+          "stat": "count",
+          "value": 156
+        },
+        {
+          "metric": "chapter_count",
+          "label": "目的別ファイル",
+          "unit": "files",
+          "stat": "count",
+          "value": 20
+        },
+        {
+          "metric": "chapter_max_bytes",
+          "label": "分冊で最大のファイル",
+          "unit": "bytes",
+          "stat": "count",
+          "value": 84332
+        },
+        {
+          "metric": "total_3d_bytes",
+          "label": "3D 入口と分冊の合計",
+          "unit": "bytes",
+          "stat": "count",
+          "value": 996660
+        }
+      ],
+      "headline": "既存 73 件の要約は 241,468 → 4,302 バイト。3D の入口を 978,716 → 15,058 バイトに分冊し、旧見出し 156 件を保持。",
+      "limitations": [
+        "評価は当時の 4 件の参加者比較、3 件の代理指標、66 件の検証記録を固定。標準出力のバイト数は改行形式にも依存する。要約から省いた記録は個別に開ける。",
+        "3D は内容を移して導線を足した。合計容量の削減は目的にしていない。状況の詳細は履歴に移動。"
+      ],
+      "not_measured": [
+        "読む時間、エージェントの使用トークン、読んだ人が迷わず操作できる割合"
+      ],
+      "source": "評価 CLI の実行結果、分冊前後の見出しと参照先の照合、Git のファイルサイズ。"
+    },
+    {
+      "id": "eval.orpheus.show_brief.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "static_proxy",
+      "question": "機能の詳細と実行条件だけを調べる際に、表示量はどれだけ変わるか",
+      "targets": [
+        "orpheus.show"
+      ],
+      "design": "7044e61c。評価記録93件の時点で3つの ID を通常、--compact、show ID --brief でそれぞれ実行。標準出力の改行を LF に統一した UTF-8 のバイト数。同一プロセスでは実行条件を反映したカタログを固定し、道具251件と手順13件（履歴あり70件）を全件照合。",
+      "results": [
+        {
+          "metric": "workflow_lyric_mv_draft_normal",
+          "label": "workflow.lyric_mv_draft の履歴省略と通常表示",
+          "unit": "bytes",
+          "stat": "1回の表示",
+          "with": 3296,
+          "without": 12317,
+          "ratio": 0.27
+        },
+        {
+          "metric": "workflow_lyric_mv_draft_compact",
+          "label": "workflow.lyric_mv_draft の履歴省略と改行なし表示",
+          "unit": "bytes",
+          "stat": "1回の表示",
+          "with": 3296,
+          "without": 9761,
+          "ratio": 0.34
+        },
+        {
+          "metric": "mv_fx_draft_normal",
+          "label": "mv.fx.draft の履歴省略と通常表示",
+          "unit": "bytes",
+          "stat": "1回の表示",
+          "with": 7211,
+          "without": 20690,
+          "ratio": 0.35
+        },
+        {
+          "metric": "mv_fx_draft_compact",
+          "label": "mv.fx.draft の履歴省略と改行なし表示",
+          "unit": "bytes",
+          "stat": "1回の表示",
+          "with": 7211,
+          "without": 13676,
+          "ratio": 0.53
+        },
+        {
+          "metric": "mv_fx_draft_copy_normal",
+          "label": "mv.fx.draft-copy の履歴省略と通常表示",
+          "unit": "bytes",
+          "stat": "1回の表示",
+          "with": 1782,
+          "without": 3087,
+          "ratio": 0.58
+        },
+        {
+          "metric": "mv_fx_draft_copy_compact",
+          "label": "mv.fx.draft-copy の履歴省略と改行なし表示",
+          "unit": "bytes",
+          "stat": "1回の表示",
+          "with": 1782,
+          "without": 1782,
+          "ratio": 1.0
+        },
+        {
+          "metric": "retained",
+          "label": "評価履歴以外の全項目が一致",
+          "unit": "件",
+          "stat": "全登録項目",
+          "value": 264,
+          "n": 264
+        }
+      ],
+      "headline": "下書き手順で12,317から3,296バイト、書き出しの引数を含む説明で20,690から7,211バイト。全264件で評価履歴以外の項目は一致。",
+      "limitations": [
+        "履歴がない項目では改行なしの --compact と同じ。入力した文脈の再利用、制作の時間や総トークン、料金は測っていない。",
+        "履歴の件数や実行環境により通常の表示量は変わる。非表示にした記録も読み込みと検証は行う。"
+      ],
+      "not_measured": [
+        "制作の時間や総トークン、費用、使いやすさ"
+      ],
+      "source": "ローカルの CLI 応答と同じカタログでの全件比較。"
+    },
+    {
+      "id": "eval.terpsichore.transfer.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "踏み替えの腰高と観測品質の扱いを変えると、合成例の必要外力と手首推定の乱れはどう変わるか",
+      "targets": [
+        "workflow.terpsichore"
+      ],
+      "design": "60 kg、130 BPM、16拍、60 fpsでstudyの新旧を比較。別途30 fpsの旧版3拍を投影し、左手首を6コマだけ右へ85 pxずらして品質0を設定。元の無補正推定に対する両手首の最大距離をquality_weightの1と0で比較。",
+      "results": [
+        {
+          "metric": "negative_vertical",
+          "label": "鉛直成分が負のコマ",
+          "unit": "frames",
+          "stat": "count",
+          "with": 0,
+          "without": 8
+        },
+        {
+          "metric": "wrist_delta",
+          "label": "手首の推定位置の最大変化",
+          "unit": "mm",
+          "stat": "max",
+          "with": 4.529,
+          "without": 5.43
+        }
+      ],
+      "headline": "130 BPMの合成例で負の鉛直力が8コマから0コマに減り、別の合成例で手首推定の最大変化が5.43 mmから4.53 mmに減った。",
+      "limitations": [
+        "単一の体格と合成観測。必要外力は質量モデルによる推定。手首の比較基準も推定位置。"
+      ],
+      "not_measured": [
+        "実演の床反力、実写の奥行き精度、踊りの印象"
+      ],
+      "source": "tools/terpsichore/tests/test_phrasing.py の test_grounded_transfer と test_wrist_outlier_has_less_influence_on_same_synthetic_track。"
+    },
+    {
+      "id": "eval.terpsichore.support.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "脚の長さの違いを前後のコマから補うと、膝の急な伸びと必要な鉛直成分はどう変わるか",
+      "targets": [
+        "workflow.terpsichore"
+      ],
+      "design": "130 BPM、16拍、60 fpsの同一の合成振付を大腿と下腿が各0.37 mの骨格に移植。60 kgで鉛直成分を計算し、左右の膝位置の2階差分を秒単位に換算して大きさの最大値を比較。",
+      "results": [
+        {
+          "metric": "negative_target",
+          "label": "移植後の鉛直成分が負のコマ",
+          "unit": "frames",
+          "stat": "count",
+          "with": 0,
+          "without": 6
+        },
+        {
+          "metric": "knee_acceleration",
+          "label": "膝の最大加速度",
+          "unit": "m/s²",
+          "stat": "max",
+          "with": 51.1,
+          "without": 148.7
+        }
+      ],
+      "headline": "脚を短くした合成骨格で、移植後に下向きの外力が必要なコマが6から0に減った。",
+      "limitations": [
+        "足首が届く合成条件での比較。元の骨格の質量配分、接地区間を仮定。"
+      ],
+      "not_measured": [
+        "実測の床反力、衣装の変形、着地の印象"
+      ],
+      "source": "tools/terpsichore/tests/test_support_transfer.py の test_support_reaches_shorter_legs_without_knee_snap。"
+    },
+    {
+      "id": "eval.terpsichore.fast_arc.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "速く動く点と突然ずれた点がともに低品質の場合、速度の変化も使うと補正はどう変わるか",
+      "targets": [
+        "workflow.terpsichore"
+      ],
+      "design": "画像幅540 px、60 fpsの41コマ。片手を半径130 pxで1コマ0.2 rad動かし、もう一方は静止させる。14～24コマは両方の品質を0にして、静止側を80 px横にずらし、discontinuityとflowの座標補正後の最大誤差を比較。",
+      "results": [
+        {
+          "metric": "arc_shift",
+          "label": "円弧の最大変位",
+          "unit": "px",
+          "stat": "max",
+          "with": 0,
+          "without": 82.89349
+        },
+        {
+          "metric": "offset_error",
+          "label": "意図的なずれの残り",
+          "unit": "px",
+          "stat": "max",
+          "with": 0,
+          "without": 0
+        }
+      ],
+      "headline": "合成した手首の円弧で補間による最大変位が82.89 pxから0 pxになり、別の手首の80 pxのずれは両方式とも解消した。",
+      "limitations": [
+        "合成した画像上の点のみ。両端とも速度の変化が小さい誤検出は見落とし得る。"
+      ],
+      "not_measured": [
+        "実写での精度、奥行き、骨格転写後の誤差"
+      ],
+      "source": "tools/terpsichore/tests/test_reach_and_flow.py の test_fast_continuous_arc_and_mistracked_wrist。"
+    },
+    {
+      "id": "eval.terpsichore.visibility.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "static_proxy",
+      "question": "速度変化が小さい誤検出でも、手動で遮蔽を指定した点だけを弱い手掛かりにできるか",
+      "targets": [
+        "workflow.terpsichore"
+      ],
+      "design": "30 fps の静止点列 11 コマの中央で左右の手首を 2 px 横にずらし、両方の品質を 0 にした。discontinuity の入力補正を、手動指定なしと左手首のみ遮蔽の 2 条件で比較した。",
+      "results": [
+        {
+          "metric": "hidden_residual",
+          "label": "左手首の最大残差",
+          "unit": "px",
+          "stat": "max",
+          "with": 0,
+          "without": 2
+        },
+        {
+          "metric": "control_residual",
+          "label": "指定外の右手首の最大残差",
+          "unit": "px",
+          "stat": "max",
+          "with": 2,
+          "without": 2
+        }
+      ],
+      "headline": "合成例で遮蔽を指定した左手首は前後から補間され、残差が 2 px から 0 px になった。指定外の座標と重みは変わらなかった。",
+      "limitations": [
+        "静止した合成点の短い欠落。前後に十分な観測がない区間の復元は確認していない。"
+      ],
+      "not_measured": [
+        "実写での遮蔽判定、奥行き、骨格全体の精度"
+      ],
+      "source": "tools/terpsichore/tests/test_comparison.py の test_manual_occlusion_overrides_smooth_flow_only_at_the_reviewed_sample。"
+    },
+    {
+      "id": "eval.terpsichore.wrist.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "肩の位置と移植先の骨長を保ったまま、原本の手首の位置にどこまで近づけられるか",
+      "targets": [
+        "workflow.terpsichore"
+      ],
+      "design": "120 BPM、16拍、60 fpsの合成振付を上腕0.22 m、前腕0.18 mの骨格に移植。360×640の固定画角で撮影。左右の手首と原本の同じ手首の距離を全480コマで集計。cameraとworldをそれぞれnoneと比較。",
+      "results": [
+        {
+          "metric": "camera_shift",
+          "label": "cameraでの投影位置の差",
+          "unit": "px",
+          "stat": "median",
+          "with": 0.6175,
+          "without": 15.5663
+        },
+        {
+          "metric": "world_shift",
+          "label": "worldでの三次元位置の差",
+          "unit": "mm",
+          "stat": "median",
+          "with": 6.519,
+          "without": 79.6224
+        }
+      ],
+      "headline": "腕を短くした合成例で、手首のずれの中央値が撮影画角優先で15.57 pxから0.62 px、三次元位置優先で79.62 mmから6.52 mmに減った。",
+      "limitations": [
+        "単一の体格と固定カメラの合成例。撮影画角での一致と三次元位置の一致は別の目標。"
+      ],
+      "not_measured": [
+        "実演者との一致、手指の接触、衣装との干渉、見た目の自然さ"
+      ],
+      "source": "tools/terpsichore/tests/test_wrist_alignment.py の test_different_arm_lengths_in_world_and_image。"
+    },
+    {
+      "id": "eval.terpsichore.garment.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "試写を間引くと見落とす1コマの交差を、全コマ検査で拾えるか",
+      "targets": [
+        "workflow.terpsichore"
+      ],
+      "design": "24コマの合成列で左右各2回、指先を表す三角形と開いた布の三角形を交差させた。1コマ目から4コマごとの抽出と全コマで同じ検査を行った。",
+      "results": [
+        {
+          "metric": "crossing_frames",
+          "label": "交差を検出したコマ",
+          "unit": "frames",
+          "stat": "count",
+          "with": 4,
+          "without": 0
+        }
+      ],
+      "headline": "合成した24コマ中の交差4コマを全コマ検査で検出した。4コマごとの抽出ではすべて見落とした。",
+      "limitations": [
+        "特定の間隔で抽出を避けるように配置した合成例。実際の映像における検出率を示さない。"
+      ],
+      "not_measured": [
+        "実衣装での検出率、コマ間だけの通過、見た目や演技の良し悪し"
+      ],
+      "source": "tools/terpsichore/tests/test_garment.py の test_brief_intersections_between_preview_frames。"
+    },
+    {
+      "id": "eval.terpsichore.dance.2026-12-24",
+      "date": "2026-12-24",
+      "recorded_on": "2026-12-24",
+      "kind": "records_review",
+      "question": "足の運びを変えずに、腕を蝶番の肘と重さのある 2 本の骨として解き直すと、動きの数値は人の踊りに近づくか。",
+      "targets": [
+        "workflow.terpsichore_dance"
+      ],
+      "design": "実制作の 1 曲（25.96 秒、60 拍、60 fps、1,558 コマ、1 体）。同じ譜面の足の運びで、前の版（手の道を描いてから肘を決める）と、この計算（トルクの変化が最小の腕、形ごとの手首、背骨の連成、体の後から揺れる頭）を比べた。手首の曲げと一部の手の形も直した。人の値は、同じ定義で測った踊りの記録から。",
+      "results": [
+        {
+          "metric": "hinge_right",
+          "label": "肘の曲がる向きの幅（右）",
+          "unit": "度",
+          "stat": "p5_p95",
+          "without": 106,
+          "with": 42
+        },
+        {
+          "metric": "hinge_left",
+          "label": "肘の曲がる向きの幅（左）",
+          "unit": "度",
+          "stat": "p5_p95",
+          "without": 139,
+          "with": 52
+        },
+        {
+          "metric": "tremor",
+          "label": "肘の速さのうち毎秒 4 回より速い成分",
+          "unit": "%",
+          "stat": "share",
+          "without": 7.4,
+          "with": 4.2
+        },
+        {
+          "metric": "lag",
+          "label": "肩と肘が動く時間差の幅",
+          "unit": "ms",
+          "stat": "spread",
+          "without": 108,
+          "with": 250
+        },
+        {
+          "metric": "head",
+          "label": "頭が胸の横の傾きを繰り返す割合",
+          "unit": "倍",
+          "stat": "slope",
+          "without": 0.94,
+          "with": 0.59
+        },
+        {
+          "metric": "wrist",
+          "label": "手首の曲がり",
+          "unit": "度",
+          "stat": "median",
+          "without": 13,
+          "with": 17
+        },
+        {
+          "metric": "lively",
+          "label": "全身が大きく動く時間",
+          "unit": "%",
+          "stat": "share",
+          "without": 35,
+          "with": 33
+        },
+        {
+          "metric": "stages",
+          "label": "この道具へ移した後、元の計算と違った途中の段階",
+          "unit": "段階",
+          "stat": "count",
+          "value": 0,
+          "n": 77
+        }
+      ],
+      "headline": "実制作の 1 曲で、肘の曲がる向きの幅は右 106°・左 139° から 42°・52° に、頭が胸の傾きを繰り返す割合は 0.94 から 0.59 に減った。全身が大きく動く時間は 35% から 33% で、人の踊りの 48〜51% に届かない。",
+      "limitations": [
+        "1 曲・1 体・1 台の PC の結果。人の踊りは、震えが 1.5〜4.6%、時間差の幅が 233〜267 ms、頭が中央 0.39 倍、手首が 20〜44 度、全身が大きく動く時間が 48〜51%。",
+        "比べた 2 版は、手首の曲げと一部の手の形も違う。1 つの変更だけの効果は分けていない。",
+        "移した計算との一致は、完成版に後から重ねた約 2 秒の腕と、靴に合わせる腰の補正（最大 5.4 mm）を外して比べた。"
+      ],
+      "not_measured": [
+        "踊りの気持ちよさ、見た目の採否、別のキャラでの値、かかる手間。"
+      ],
+      "source": "docs/evaluations.md の「譜面から作る踊りの腕と頭」。"
+    },
+    {
+      "id": "eval.terpsichore.dance_balance_speed.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "static_proxy",
+      "question": "踊り全体の釣り合いの計算で、姿勢を使い回し、重さのある骨だけを組み立てると、結果を変えずにどれだけ速くなるか。",
+      "targets": [
+        "workflow.terpsichore_dance"
+      ],
+      "design": "見本の踊り（dance demo、18 拍、437 コマ）を 2 組と、実制作の 1 曲（60 拍、1,558 コマ、1 体）を 1 組、見本の下書き（dance draft）を 2 組。各組で、前（without）と後（with）の計算を、1 台の Windows 11 PC で別々のプロセスとして同時に始めた（それぞれ 3 スレッド）。ほかの処理も動いていた。",
+      "results": [
+        {
+          "metric": "demo_clock",
+          "label": "見本の踊りの、始めから終わりまでの時間",
+          "unit": "秒",
+          "stat": "mean_of_2",
+          "without": 250.6,
+          "with": 124.0,
+          "ratio": 0.495
+        },
+        {
+          "metric": "demo_cpu",
+          "label": "見本の踊りの CPU の時間",
+          "unit": "秒",
+          "stat": "mean_of_2",
+          "without": 260.2,
+          "with": 90.0,
+          "ratio": 0.346
+        },
+        {
+          "metric": "song_clock",
+          "label": "実制作の 1 曲の計算時間",
+          "unit": "秒",
+          "stat": "single",
+          "without": 842.5,
+          "with": 442.5,
+          "ratio": 0.525
+        },
+        {
+          "metric": "song_cpu",
+          "label": "実制作の 1 曲の CPU の時間",
+          "unit": "秒",
+          "stat": "single",
+          "without": 1190.5,
+          "with": 430.2,
+          "ratio": 0.361
+        },
+        {
+          "metric": "draft_clock",
+          "label": "見本の踊りの下書きの時間",
+          "unit": "秒",
+          "stat": "mean_of_2",
+          "without": 14.6,
+          "with": 9.8,
+          "ratio": 0.671
+        },
+        {
+          "metric": "arrays",
+          "label": "仕上げで書き出した 18 個の配列のうち、前と 1 ビットでも違った数",
+          "unit": "個",
+          "stat": "count",
+          "value": 0,
+          "n": 54
+        }
+      ],
+      "headline": "見本の踊り（437 コマ）を仕上げる時間は 251 秒から 124 秒、実制作の 1 曲（1,558 コマ）は 843 秒から 443 秒になった。CPU の時間は約 3 分の 1。書き出す配列は、前の計算とビット単位で同じ。",
+      "limitations": [
+        "踊り 2 本・1 台の PC の結果。同じ PC でほかの処理も動いていたので、秒には揺れがある。",
+        "後の計算が先に終わるので、前の計算の残りは、その分だけ空いた PC で動いた。"
+      ],
+      "not_measured": [
+        "別の PC・Linux・macOS での時間、メモリーの量。"
+      ],
+      "source": "docs/evaluations.md の「踊り全体の釣り合いの計算時間」。"
+    },
+    {
+      "id": "eval.terpsichore.dance_again.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "仕上げた踊りの譜面を直すとき、変わった所の前後だけを解くと、計算の時間はどれだけ減り、動きは何が変わるか。",
+      "targets": [
+        "workflow.terpsichore_dance"
+      ],
+      "design": "実制作の踊り 1 本（96 拍、50.5 秒、60 fps、3,030 コマ、1 体）を、見た人の指摘で 2 度作り直したときの 7 つの版。without は、作った日に譜面を直すたびに全編を解いた時間の記録。with は、同じ譜面を同じ順に、前の版から続けて解いた時間（dance new --after と run の始めから終わりまで。前後 1.5 秒ずつ、3 プロセス、1 回）。同じ PC でほかの処理も動いていた。",
+      "results": [
+        {
+          "metric": "solve_total",
+          "label": "7 つの版の計算時間の合計",
+          "unit": "分",
+          "stat": "sum",
+          "without": 228.3,
+          "with": 28.9,
+          "ratio": 0.127
+        },
+        {
+          "metric": "small_edit",
+          "label": "腕の 2 行だけを直した版の計算時間",
+          "unit": "分",
+          "stat": "single",
+          "without": 43.7,
+          "with": 1.7
+        },
+        {
+          "metric": "whole_first",
+          "label": "速くした釣り合いの計算で全編を解いた時間（1 つ目の踊り）",
+          "unit": "分",
+          "stat": "max",
+          "without": 35.0,
+          "with": 11.5
+        },
+        {
+          "metric": "whole_last",
+          "label": "速くした釣り合いの計算で全編を解いた時間（最後の版）",
+          "unit": "分",
+          "stat": "max",
+          "without": 43.7,
+          "with": 13.4
+        },
+        {
+          "metric": "outside",
+          "label": "解いた範囲の外で、骨の位置か向きが前の版と違ったコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 0
+        },
+        {
+          "metric": "conditions",
+          "label": "作る前に決めた条件のうち、成り立たなかった数",
+          "unit": "条件",
+          "stat": "count",
+          "value": 0,
+          "n": 806
+        },
+        {
+          "metric": "support",
+          "label": "最後の版で、靴底の上に体を支えられなかったコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 0,
+          "n": 3030
+        },
+        {
+          "metric": "kick_twist",
+          "label": "蹴り足の足首が、すねに対してねじれた角度（足どうしがすれ違う所を除く）",
+          "unit": "度",
+          "stat": "max",
+          "without": 19,
+          "with": 4
+        },
+        {
+          "metric": "facing",
+          "label": "全編を解いた最後の版との、体の向きの違い",
+          "unit": "度",
+          "stat": "max",
+          "value": 17
+        }
+      ],
+      "headline": "実制作の踊り 1 本を 7 回直した計算の合計は 228.3 分から 28.9 分になった。腕の 2 行だけの直しは 43.7 分から 1.7 分。解いた範囲の外の骨の位置と向きは、前の版とビット単位で同じ。",
+      "limitations": [
+        "踊り 1 本・1 体・1 台の PC の結果。時間は、同じ PC で動いていたほかの処理の重さで変わる。全編を解いた日の重さは記録していない（続けて解いた合計は、触れた手の欠陥を直す前の計算でも 3 回で 21.7〜28.5 分とばらついた）。",
+        "8 倍のうち約 3 倍は、釣り合いの計算そのものを速くした分。今の計算で毎回全編を解いた場合との比（約 3 倍の見込み）は測っていない。",
+        "1 版目は全コマが変わっていたので、全編を区切って解いた。テンポや長さを変える直しは、前の版から続けられない。"
+      ],
+      "not_measured": [
+        "何十回も続けて直したときの違いの積もり方、別のキャラと別の踊り、足の 1 歩の置き場だけを変えた直しの条件と見た目（支えと腰の動きの急さだけを見た）、見た目の採否、譜面を書く時間。"
+      ],
+      "source": "docs/evaluations.md の「踊りの一部を直したときの計算時間」。"
+    },
+    {
+      "id": "eval.daedalus.with_without.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "設定画（三面図・斜め・頭と上半身の拡大、計 10 枚）と層分けのマスク 18 枚だけを渡したとき、Daedalus のあり・なしで、輪郭の合い方・トークン・時間がどう変わるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "同じモデル（gemini-4-neon-xhigh）・同じ指示・まっさらな文脈の 2 人を同時に走らせた 1 組。作る版は 3 つまで。あり側は tools/daedalus と docs/daedalus*.md を使い、なし側は numpy・scipy・PIL・cv2 で一から書いた。過去の制作の参照は禁じ、操作の記録を全部調べて 0 件と確かめた。指標は走らせる前に決め、両方の絵を同じ道具で測った",
+      "results": [
+        {
+          "metric": "front_iou",
+          "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.9027,
+          "without": 0.8243,
+          "ratio": 1.095
+        },
+        {
+          "metric": "left_iou",
+          "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.9008,
+          "without": 0.867,
+          "ratio": 1.039
+        },
+        {
+          "metric": "back_iou",
+          "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.9001,
+          "without": 0.8622,
+          "ratio": 1.044
+        },
+        {
+          "metric": "front_contour_max",
+          "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 4.035,
+          "without": 3.827,
+          "ratio": 1.054
+        },
+        {
+          "metric": "left_contour_max",
+          "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 7.447,
+          "without": 8.196,
+          "ratio": 0.909
+        },
+        {
+          "metric": "back_contour_max",
+          "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 4.294,
+          "without": 3.204,
+          "ratio": 1.34
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 10016347,
+          "without": 4014249,
+          "ratio": 2.495
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 579656,
+          "without": 453490,
+          "ratio": 1.278
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 169971,
+          "without": 186619,
+          "ratio": 0.911
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 102,
+          "without": 55,
+          "ratio": 1.855
+        },
+        {
+          "metric": "commands",
+          "label": "コマンドの実行",
+          "unit": "calls",
+          "stat": "total",
+          "with": 21,
+          "without": 11,
+          "ratio": 1.909
+        },
+        {
+          "metric": "source_reads",
+          "label": "部品のソースを開いた回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 27,
+          "without": 0
+        },
+        {
+          "metric": "minutes",
+          "label": "頼んでから終わるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 25.82,
+          "without": 22.12,
+          "ratio": 1.167
+        },
+        {
+          "metric": "minutes_to_v1",
+          "label": "最初の絵が出るまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 15.58,
+          "without": 13.76,
+          "ratio": 1.132
+        },
+        {
+          "metric": "triangles",
+          "label": "三角形の数（あり側は骨・重み・ビューアー付き、なし側は動かない GLB）",
+          "unit": "triangles",
+          "stat": "count",
+          "with": 441044,
+          "without": 107982,
+          "ratio": 4.084
+        }
+      ],
+      "headline": "同じモデルの 2 人を同時に走らせた 1 組で、輪郭の重なりは Daedalus ありが正面 0.903・左 0.901・背面 0.900、なしが 0.824・0.867・0.862。骨とビューアーまで届いたのはありの側だけ。出力トークンは 0.91 倍だが、部品のソースを 27 ファイル開いたため、総トークンは 2.50 倍、時間は 1.17 倍（25.8 分と 22.1 分）。",
+      "limitations": [
+        "1 キャラ・1 組だけ。対象は、部品を取り出した元と同じキャラで、初めて見るキャラでは試していない。",
+        "斜めの設定画は約 35 度の姿で、45 度の描画と重ねた値は角度の差を含むので、記録に入れていない。",
+        "作り手を伏せた判定と、人による採否はしていない。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v2_cheatsheet_and_helpers.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "1 ページの早見表と新しい 6 つの関数を足すと、最初の版（v1）と比べて、トークン・時間・輪郭の合い方がどう変わるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v2、without が v1。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {
+          "metric": "front_iou",
+          "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8819,
+          "without": 0.9027,
+          "ratio": 0.977
+        },
+        {
+          "metric": "left_iou",
+          "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8542,
+          "without": 0.9008,
+          "ratio": 0.948
+        },
+        {
+          "metric": "back_iou",
+          "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8962,
+          "without": 0.9001,
+          "ratio": 0.996
+        },
+        {
+          "metric": "front_contour_max",
+          "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 4.986,
+          "without": 4.035,
+          "ratio": 1.236
+        },
+        {
+          "metric": "left_contour_max",
+          "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 3.211,
+          "without": 7.447,
+          "ratio": 0.431
+        },
+        {
+          "metric": "back_contour_max",
+          "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 5.045,
+          "without": 4.294,
+          "ratio": 1.175
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 16106297,
+          "without": 10016347,
+          "ratio": 1.608
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 623106,
+          "without": 579656,
+          "ratio": 1.075
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 195429,
+          "without": 169971,
+          "ratio": 1.15
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 138,
+          "without": 102,
+          "ratio": 1.353
+        },
+        {
+          "metric": "commands",
+          "label": "コマンドの実行",
+          "unit": "calls",
+          "stat": "total",
+          "with": 62,
+          "without": 21,
+          "ratio": 2.952
+        },
+        {
+          "metric": "source_reads",
+          "label": "部品のソースを開いた回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 2,
+          "without": 27,
+          "ratio": 0.074
+        },
+        {
+          "metric": "minutes",
+          "label": "頼んでから終わるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 42.78,
+          "without": 25.82,
+          "ratio": 1.657
+        },
+        {
+          "metric": "minutes_to_v1",
+          "label": "最初の絵が出るまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 27.01,
+          "without": 15.58,
+          "ratio": 1.734
+        }
+      ],
+      "headline": "早見表を足した v2 では、部品のソースを開く回数が 27 から 2 に減った。ところが早見表に材質の欄と骨の名前が無く、それをコマンドで調べる回数が 21 から 62 に増え、総トークンは 1.61 倍、時間は 1.66 倍。輪郭の重なりも、正面 0.903 から 0.882、左 0.901 から 0.854 に下がった。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "指示に「要らないソースを開かない」と書いたので、早見表に無い事を、短いコマンドで探す動きが増えた。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v3_eye_horn_schema.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "早見表に設計書の全部の欄と骨の名前を足し、目・角・前髪の部品を直した版（v3）は、v2 より良くなるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v3、without が v2。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {
+          "metric": "front_iou",
+          "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.861,
+          "without": 0.8819,
+          "ratio": 0.976
+        },
+        {
+          "metric": "left_iou",
+          "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8337,
+          "without": 0.8542,
+          "ratio": 0.976
+        },
+        {
+          "metric": "back_iou",
+          "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8783,
+          "without": 0.8962,
+          "ratio": 0.98
+        },
+        {
+          "metric": "front_contour_max",
+          "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 3.29,
+          "without": 4.986,
+          "ratio": 0.66
+        },
+        {
+          "metric": "left_contour_max",
+          "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 3.268,
+          "without": 3.211,
+          "ratio": 1.018
+        },
+        {
+          "metric": "back_contour_max",
+          "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 3.448,
+          "without": 5.045,
+          "ratio": 0.683
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 12173375,
+          "without": 16106297,
+          "ratio": 0.756
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 702710,
+          "without": 623106,
+          "ratio": 1.128
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 192059,
+          "without": 195429,
+          "ratio": 0.983
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 111,
+          "without": 138,
+          "ratio": 0.804
+        },
+        {
+          "metric": "commands",
+          "label": "コマンドの実行",
+          "unit": "calls",
+          "stat": "total",
+          "with": 43,
+          "without": 62,
+          "ratio": 0.694
+        },
+        {
+          "metric": "source_reads",
+          "label": "部品のソースを開いた回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 2,
+          "without": 2,
+          "ratio": 1.0
+        },
+        {
+          "metric": "minutes",
+          "label": "頼んでから終わるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 37.3,
+          "without": 42.78,
+          "ratio": 0.872
+        },
+        {
+          "metric": "minutes_to_v1",
+          "label": "最初の絵が出るまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 24.71,
+          "without": 27.01,
+          "ratio": 0.915
+        }
+      ],
+      "headline": "早見表の抜けを埋めた v3 では、v2 と比べて総トークンが 0.76 倍、コマンドが 0.69 倍、時間が 0.87 倍（37.3 分）に減った。一方で、大きさの違う目の切り抜きを関数が確かめずに受け取り、目が小さく離れて、顔は失敗と判定した。この後、関数に形の検査を足し、縮尺を白目の幅で決める関数を加えた。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "布・骨・線の書き方を調べるコマンドが、まだ 12 回残った。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v4_fit_masks_and_schema.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "目の縮尺を白目の幅で決める関数（eyes.fit_masks）と、顎先・前髪の指針を足した版（v4）で、顔が直り、トークンも減るか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v4、without が v3。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {
+          "metric": "gap_to_eye_ratio",
+          "label": "目の間隔 ÷ 白目の幅（原画の目安は 0.90〜1.25）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.927,
+          "without": 1.55,
+          "ratio": 0.598
+        },
+        {
+          "metric": "chin_half_width_px",
+          "label": "顎先の半幅",
+          "unit": "pixels",
+          "stat": "value",
+          "with": 1.2,
+          "without": 5.2,
+          "ratio": 0.231
+        },
+        {
+          "metric": "front_iou",
+          "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8737,
+          "without": 0.861,
+          "ratio": 1.015
+        },
+        {
+          "metric": "left_iou",
+          "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8239,
+          "without": 0.8337,
+          "ratio": 0.988
+        },
+        {
+          "metric": "back_iou",
+          "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8801,
+          "without": 0.8783,
+          "ratio": 1.002
+        },
+        {
+          "metric": "front_contour_max",
+          "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 4.26,
+          "without": 3.29,
+          "ratio": 1.295
+        },
+        {
+          "metric": "left_contour_max",
+          "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 7.052,
+          "without": 3.268,
+          "ratio": 2.158
+        },
+        {
+          "metric": "back_contour_max",
+          "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 4.546,
+          "without": 3.448,
+          "ratio": 1.318
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 8453059,
+          "without": 12173375,
+          "ratio": 0.694
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 479805,
+          "without": 702710,
+          "ratio": 0.683
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 165449,
+          "without": 192059,
+          "ratio": 0.861
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 88,
+          "without": 111,
+          "ratio": 0.793
+        },
+        {
+          "metric": "commands",
+          "label": "コマンドの実行",
+          "unit": "calls",
+          "stat": "total",
+          "with": 30,
+          "without": 43,
+          "ratio": 0.698
+        },
+        {
+          "metric": "source_reads",
+          "label": "部品のソースを開いた回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 7,
+          "without": 2,
+          "ratio": 3.5
+        },
+        {
+          "metric": "minutes",
+          "label": "頼んでから終わるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 30.82,
+          "without": 37.3,
+          "ratio": 0.826
+        },
+        {
+          "metric": "minutes_to_v1",
+          "label": "最初の絵が出るまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 18.55,
+          "without": 24.71,
+          "ratio": 0.751
+        }
+      ],
+      "headline": "顔が崩れた v3 を直した v4 では、目の間隔の比が 1.55 から 0.93（原画の目安は 0.90〜1.25）、顎先の半幅が 5.2 から 1.2 画素になった。総トークンは 0.69 倍（845 万。Daedalus を使った中で最少）、時間は 0.83 倍（30.8 分）。左の輪郭の重なりは 0.824 で、v1 の 0.901 より低い。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "目の間隔の目安は、v3 の時の記録では 1.29、v4 からは 0.90〜1.25 と書かれていて、そろっていない。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v5_aspect_bangs_horns_pose.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "目の縦横比を保つ直しと、前髪・角・靴の部品の直しを入れた版（v5）で、顔の出来と 3 面の輪郭を両立できるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v5、without が v4。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {
+          "metric": "eye_aspect_ratio",
+          "label": "白目の縦横比（原画は 3.017）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 3.043,
+          "without": 2.558,
+          "ratio": 1.19
+        },
+        {
+          "metric": "front_iou",
+          "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8961,
+          "without": 0.8737,
+          "ratio": 1.026
+        },
+        {
+          "metric": "left_iou",
+          "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8973,
+          "without": 0.8239,
+          "ratio": 1.089
+        },
+        {
+          "metric": "back_iou",
+          "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8981,
+          "without": 0.8801,
+          "ratio": 1.02
+        },
+        {
+          "metric": "front_contour_max",
+          "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 3.562,
+          "without": 4.26,
+          "ratio": 0.836
+        },
+        {
+          "metric": "left_contour_max",
+          "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 7.562,
+          "without": 7.052,
+          "ratio": 1.072
+        },
+        {
+          "metric": "back_contour_max",
+          "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 3.408,
+          "without": 4.546,
+          "ratio": 0.75
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 14170908,
+          "without": 8453059,
+          "ratio": 1.676
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 572075,
+          "without": 479805,
+          "ratio": 1.192
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 176217,
+          "without": 165449,
+          "ratio": 1.065
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 102,
+          "without": 88,
+          "ratio": 1.159
+        },
+        {
+          "metric": "commands",
+          "label": "コマンドの実行",
+          "unit": "calls",
+          "stat": "total",
+          "with": 41,
+          "without": 30,
+          "ratio": 1.367
+        },
+        {
+          "metric": "source_reads",
+          "label": "部品のソースを開いた回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 2,
+          "without": 7,
+          "ratio": 0.286
+        },
+        {
+          "metric": "minutes",
+          "label": "頼んでから終わるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 34.0,
+          "without": 30.82,
+          "ratio": 1.103
+        },
+        {
+          "metric": "minutes_to_v1",
+          "label": "最初の絵が出るまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 20.87,
+          "without": 18.55,
+          "ratio": 1.125
+        }
+      ],
+      "headline": "目・前髪・角・靴の部品を直した v5 では、輪郭の重なりが正面 0.896・左 0.897・背面 0.898 と、3 面とも 0.90 に近づいた（v4 は 0.874・0.824・0.880）。白目の縦横比は 3.04（原画 3.02）。一方で、引数を調べるコマンドが 30 から 41 に増え、総トークンは 1.68 倍、時間は 1.10 倍。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "斜め 45 度の奥の目の見え方、輪郭の線の濃さ、髪飾りの大きさは、制作時の完成版との差が残る。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v7_examiner_fineink_jewel_hair.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "線の太さ・瞳・前髪の部品を足し、絵を見て不合格にした版を直してから追試した版（v7）は、v5 からどれだけ変わるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v7、without が v5。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた。間の v6 は、追試を進めた AI が絵を見て、こめかみの地肌の見え方と、まつ毛のはみ出しで不合格にした",
+      "results": [
+        {
+          "metric": "eye_aspect_ratio",
+          "label": "白目の縦横比（原画は 3.017）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 3.017,
+          "without": 3.043,
+          "ratio": 0.991
+        },
+        {
+          "metric": "front_iou",
+          "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8977,
+          "without": 0.8961,
+          "ratio": 1.002
+        },
+        {
+          "metric": "left_iou",
+          "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.9162,
+          "without": 0.8973,
+          "ratio": 1.021
+        },
+        {
+          "metric": "back_iou",
+          "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.9118,
+          "without": 0.8981,
+          "ratio": 1.015
+        },
+        {
+          "metric": "front_contour_max",
+          "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 2.601,
+          "without": 3.562,
+          "ratio": 0.73
+        },
+        {
+          "metric": "left_contour_max",
+          "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 8.116,
+          "without": 7.562,
+          "ratio": 1.073
+        },
+        {
+          "metric": "back_contour_max",
+          "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 2.622,
+          "without": 3.408,
+          "ratio": 0.769
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 14879049,
+          "without": 14170908,
+          "ratio": 1.05
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 584320,
+          "without": 572075,
+          "ratio": 1.021
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 192052,
+          "without": 176217,
+          "ratio": 1.09
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 130,
+          "without": 102,
+          "ratio": 1.275
+        },
+        {
+          "metric": "commands",
+          "label": "コマンドの実行",
+          "unit": "calls",
+          "stat": "total",
+          "with": 48,
+          "without": 41,
+          "ratio": 1.171
+        },
+        {
+          "metric": "source_reads",
+          "label": "部品のソースを開いた回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 2,
+          "without": 2,
+          "ratio": 1.0
+        },
+        {
+          "metric": "minutes",
+          "label": "頼んでから終わるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 42.87,
+          "without": 34.0,
+          "ratio": 1.261
+        },
+        {
+          "metric": "minutes_to_v1",
+          "label": "最初の絵が出るまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 24.42,
+          "without": 20.87,
+          "ratio": 1.17
+        }
+      ],
+      "headline": "線・瞳・前髪の部品を足した v7 では、輪郭の重なりが左 0.897 から 0.916、背面 0.898 から 0.912 に上がり、正面は 0.896 と 0.898 でほぼ同じ。正面のいちばん大きい離れは、身長の 3.56% から 2.60% に減った。総トークンは 1.05 倍、時間は 1.26 倍（42.9 分）。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "前髪の真ん中の束、外ハネの広がり、頭頂の小さな透け、スカートの柄の濃さは、制作時の完成版（13 回の作り直し、530 個あまりの部品）との差が残る。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v10_examiner_maskhair_brow_silk_pleats.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "前髪をマスクから作る関数、眉の実測、立体のひだなどを足した版（v10）は、v7 と比べて、出来と軽さがどう変わるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v10、without が v7。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた。間の v8（前髪が小さく、眉が高い）と v9（頭頂のこぶと、前髪の先の白い荒れ）は、追試を進めた AI が絵を見て不合格にし、部品を直した",
+      "results": [
+        {
+          "metric": "eye_aspect_ratio",
+          "label": "白目の縦横比（原画は 3.017）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 3.017,
+          "without": 3.017,
+          "ratio": 1.0
+        },
+        {
+          "metric": "gap_to_eye_ratio",
+          "label": "目の間隔 ÷ 白目の幅（原画の目安は 0.90〜1.25）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 1.036,
+          "without": 1.074,
+          "ratio": 0.965
+        },
+        {
+          "metric": "front_iou",
+          "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8895,
+          "without": 0.8977,
+          "ratio": 0.991
+        },
+        {
+          "metric": "left_iou",
+          "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.8905,
+          "without": 0.9162,
+          "ratio": 0.972
+        },
+        {
+          "metric": "back_iou",
+          "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）",
+          "unit": "ratio",
+          "stat": "value",
+          "with": 0.9014,
+          "without": 0.9118,
+          "ratio": 0.989
+        },
+        {
+          "metric": "front_contour_max",
+          "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 2.906,
+          "without": 2.601,
+          "ratio": 1.117
+        },
+        {
+          "metric": "left_contour_max",
+          "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 4.453,
+          "without": 8.116,
+          "ratio": 0.549
+        },
+        {
+          "metric": "back_contour_max",
+          "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 2.595,
+          "without": 2.622,
+          "ratio": 0.99
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 11568827,
+          "without": 14879049,
+          "ratio": 0.778
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 550247,
+          "without": 584320,
+          "ratio": 0.942
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 175371,
+          "without": 192052,
+          "ratio": 0.913
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 117,
+          "without": 130,
+          "ratio": 0.9
+        },
+        {
+          "metric": "commands",
+          "label": "コマンドの実行",
+          "unit": "calls",
+          "stat": "total",
+          "with": 38,
+          "without": 48,
+          "ratio": 0.792
+        },
+        {
+          "metric": "source_reads",
+          "label": "部品のソースを開いた回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 8,
+          "without": 2,
+          "ratio": 4.0
+        },
+        {
+          "metric": "minutes",
+          "label": "頼んでから終わるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 32.38,
+          "without": 42.87,
+          "ratio": 0.755
+        },
+        {
+          "metric": "minutes_to_v1",
+          "label": "最初の絵が出るまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 19.45,
+          "without": 24.42,
+          "ratio": 0.796
+        }
+      ],
+      "headline": "前髪をマスクから作る関数などを足した v10 では、v7 と比べて総トークンが 0.78 倍（1,157 万）、時間が 0.76 倍（32.4 分）に減り、左のいちばん大きい離れは身長の 8.12% から 4.45% になった。輪郭の重なりは正面 0.890・左 0.891・背面 0.901 で、v7 の 0.898・0.916・0.912 より少し低い。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "外ハネの広がりと毛量、頭頂の分け目、角の後ろにのぞく後ろ髪、袖の広がりは、制作時の完成版との差が残る。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.manual_readers.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "records_review",
+      "question": "作り方の部品（craft）の手引き・早見表・見本だけを渡した、作った本人でない AI は、どこまで作れるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "部品と文書だけを別の AI に渡し、毎回べつの読み手で、間に文書と部品を直した。頭の試しは 3 回で、別のキャラの設定画から頭を作る。表情の試しは 2 回で、線の答えが分かっている手本 5 枚から、粗い作りの別の頭に表情を付ける。同じ条件で走らせた比べではない",
+      "results": [
+        {
+          "metric": "expression_builds",
+          "label": "表情を付けるまでの組み立て（with は文書を直した後の 2 回目、without は 1 回目）",
+          "unit": "builds",
+          "stat": "count",
+          "with": 4,
+          "without": 9,
+          "ratio": 0.444
+        },
+        {
+          "metric": "expression_minutes",
+          "label": "表情を付けるまでの時間（同じ）",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 9,
+          "without": 12,
+          "ratio": 0.75
+        },
+        {
+          "metric": "lid_line_error",
+          "label": "2 回目のまぶたの線と答えの離れ（線ごとの平均のうち最大。まつ毛の帯の長さは 96 画素）",
+          "unit": "pixels",
+          "stat": "mean",
+          "value": 1.3
+        },
+        {
+          "metric": "lid_line_error_max",
+          "label": "同じ線の、いちばん離れた所",
+          "unit": "pixels",
+          "stat": "max",
+          "value": 3.0
+        },
+        {
+          "metric": "head_points",
+          "label": "頭の試しで設定画から読んだ点の数（3 回のうち最大）",
+          "unit": "points",
+          "stat": "max",
+          "value": 300
+        }
+      ],
+      "headline": "表情は、1 回目の読み手が 9 回の組み立てと 12 分、文書を直した後の 2 回目が 4 回と 9 分で付けられ、まぶたの線は答えから平均 0.3〜1.3 画素。頭は 3 回目で、だれの頭か分かる所まで来た。読んだ点は制作の 4 分の 1 以下で、髪の束が太く、制作の出来には届かない。",
+      "limitations": [
+        "回ごとに文書が違うので、減った分が文書の直しのせいか、読み手の違いかは分けられない。",
+        "表情の手本は、線のはっきりした絵だけ。ぼけた絵では試していない。"
+      ],
+      "not_measured": [
+        "2 回目の後に文書へ足した所。",
+        "人による採否。"
+      ],
+      "source": "docs/daedalus-craft.md の「確かめたことと、まだ無い物」。手本と成果物は非公開。"
+    },
+    {
+      "id": "eval.daedalus.method_doc.2026-12-26",
+      "date": "2026-12-26",
+      "recorded_on": "2026-12-26",
+      "kind": "paired_agent_run",
+      "question": "見方の文書（daedalus-method）のあり・なしで、仕込んだ間違いを見つけて直せる数と、トークン・時間がどう変わるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "見本の歩く人形に、目の位置・裾の厚み・髪を上から見た形・裾を支える棒の太さ・帯の重み・腕の下に塗った影の 6 つの間違いを仕込んだ。同じモデル（claude-sonnet-5-6）・同じ指示・まっさらな文脈の 2 人を同時に走らせた 1 組。数と場所は知らせず、正面・左・後ろの設定画を渡した。どちらも作り方の部品の手引き（daedalus-craft）と早見表は読めて、なし側からは見方の文書だけを抜いた。見方は走らせる前に決め、直した台本を組み直して、仕込む前の人形と同じ道具で比べた",
+      "results": [
+        {
+          "metric": "faults_found",
+          "label": "見つけた間違い（6 つのうち）",
+          "unit": "faults",
+          "stat": "count",
+          "with": 5,
+          "without": 5,
+          "ratio": 1.0
+        },
+        {
+          "metric": "faults_fixed",
+          "label": "直した間違い（6 つのうち）",
+          "unit": "faults",
+          "stat": "count",
+          "with": 5,
+          "without": 4,
+          "ratio": 1.25
+        },
+        {
+          "metric": "needless_changes",
+          "label": "間違いでない所を変えた数",
+          "unit": "changes",
+          "stat": "count",
+          "with": 1,
+          "without": 0
+        },
+        {
+          "metric": "leg_through_skirt",
+          "label": "直した後に、脚が裾から出る深さ（13 の姿勢の最大。直す前は 41.5 mm）",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.0,
+          "without": 0.0
+        },
+        {
+          "metric": "builds",
+          "label": "組み立ての回数",
+          "unit": "builds",
+          "stat": "count",
+          "with": 4,
+          "without": 3,
+          "ratio": 1.333
+        },
+        {
+          "metric": "viewings",
+          "label": "姿勢や向きを変えて描く道具を使った回数",
+          "unit": "calls",
+          "stat": "count",
+          "with": 51,
+          "without": 7,
+          "ratio": 7.286
+        },
+        {
+          "metric": "tokens",
+          "label": "総トークン（キャッシュの読み取りを含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 4015573,
+          "without": 2644646,
+          "ratio": 1.518
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（新しい入力と出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 233068,
+          "without": 198689,
+          "ratio": 1.173
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力トークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 30404,
+          "without": 21846,
+          "ratio": 1.392
+        },
+        {
+          "metric": "minutes",
+          "label": "始めから報告までの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 7.68,
+          "without": 4.87,
+          "ratio": 1.577
+        }
+      ],
+      "headline": "間違いを 6 つ仕込んだ見本の人形を、同じモデルの 2 人に直させた 1 組。見つけた数はどちらも 5 つで、直した数は、見方の文書ありが 5 つ、なしが 4 つ。差は、腕の下に塗った影を消したかどうかだけ。髪を上から見た形の間違いは、どちらも見つけられなかった。総トークンは 1.52 倍、時間は 1.58 倍（7.7 分と 4.9 分）。",
+      "limitations": [
+        "1 組だけ。直した数の差 1 つが、文書のせいか偶然かは分からない。",
+        "髪の間違いは設定画に写っていない。間違いと言い切る手掛かりが、ほとんど無かった。",
+        "見本の人形は形が単純。髪の束や飾りが重なるキャラでは、別の結果になりうる。"
+      ],
+      "not_measured": [
+        "この結果を見て、文書に書き足した所。",
+        "人による採否と、別のモデル。"
+      ],
+      "source": "docs/evaluations.md の「Daedalus の見方の文書のあり・なし」。操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.layers_to_head.2026-12-26",
+      "date": "2026-12-26",
+      "recorded_on": "2026-12-26",
+      "kind": "records_review",
+      "question": "レイヤー分解図だけを渡して daedalus head と build を 1 回ずつ回した一作目の頭は、設定画にどこまで近づくか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "髪型と飾りの違う非公開のキャラクター 3 体を、同じコードで読み、値の手直しをせずに組んで、設定画と同じ枠で重ねた。形と色の答えが分かる架空の頭 1 つでは、読んだ表を答えと照らした。その頭の髪型・色・飾りを描き変えた 7 種も同じコードで読み、見つかった読み違いを直してから組み直した。3 体のうち 1 体は、同じ設定画と切り抜きを渡された AI が 3 回直した前の汎用版とも、顎の幅を同じ測り方で比べた。",
+      "results": [
+        {
+          "metric": "front_overlap_min",
+          "label": "設定画と組んだ頭の、正面の重なり（3 体のいちばん低い値）",
+          "unit": "ratio",
+          "stat": "min",
+          "value": 0.909
+        },
+        {
+          "metric": "side_overlap_min",
+          "label": "同じく、横の重なり（3 体のいちばん低い値）",
+          "unit": "ratio",
+          "stat": "min",
+          "value": 0.927
+        },
+        {
+          "metric": "locks_read_min",
+          "label": "読み取った髪の束（いちばん少ない 1 体）",
+          "unit": "count",
+          "stat": "min",
+          "value": 56
+        },
+        {
+          "metric": "locks_read_max",
+          "label": "読み取った髪の束（いちばん多い 1 体）",
+          "unit": "count",
+          "stat": "max",
+          "value": 123
+        },
+        {
+          "metric": "jaw_half_width_drawing",
+          "label": "顔の半幅 ÷ 目から顎までの長さ（目から 8 割下がった所。設定画）",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 0.337
+        },
+        {
+          "metric": "jaw_half_width_previous",
+          "label": "同じ所（前の汎用版）",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 0.491
+        },
+        {
+          "metric": "jaw_half_width_now",
+          "label": "同じ所（今回の一作目）",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 0.364
+        },
+        {
+          "metric": "known_eye_error",
+          "label": "答えの分かる頭での、瞳の中心の差（顔の高さを 400 としたとき）",
+          "unit": "pixels",
+          "stat": "max",
+          "value": 1.4
+        },
+        {
+          "metric": "known_profile_error",
+          "label": "答えの分かる頭での、横顔の線の差（顔の高さを 400 としたとき）",
+          "unit": "pixels",
+          "stat": "median",
+          "value": 2.0
+        },
+        {
+          "metric": "redrawn_built_at_first",
+          "label": "髪型・色・飾りを描き変えた架空の 7 種のうち、最初に組めた数",
+          "unit": "count",
+          "stat": "single",
+          "value": 5
+        },
+        {
+          "metric": "redrawn_built_after_fixes",
+          "label": "同じく、結果を見てコードを直したあとに組めた数",
+          "unit": "count",
+          "stat": "single",
+          "value": 7
+        },
+        {
+          "metric": "redrawn_front_overlap_min",
+          "label": "直したあとの架空の頭の、正面の重なり（二つ結びを除く 6 種のいちばん低い値）",
+          "unit": "ratio",
+          "stat": "min",
+          "value": 0.914
+        },
+        {
+          "metric": "redrawn_side_overlap_min",
+          "label": "同じく、横の重なり（6 種のいちばん低い値）",
+          "unit": "ratio",
+          "stat": "min",
+          "value": 0.939
+        },
+        {
+          "metric": "twin_tails_front_overlap",
+          "label": "二つ結びの正面の重なり（釣り鐘の形になる）",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 0.776
+        },
+        {
+          "metric": "read_seconds_max",
+          "label": "読む時間（3 体のいちばん長いもの）",
+          "unit": "seconds",
+          "stat": "max",
+          "value": 109
+        },
+        {
+          "metric": "build_seconds_max",
+          "label": "組む時間（3 体のいちばん長いもの）",
+          "unit": "seconds",
+          "stat": "max",
+          "value": 116
+        }
+      ],
+      "headline": "3 体の頭を手直しなしで組み、設定画との重なりは正面 0.909 以上・横 0.927 以上。前の汎用版で設定画より 46 % 広かった顎は、8 % 広い所まで縮んだ。",
+      "limitations": [
+        "3 体とも、道具を作る間にも見ていた絵で、初めて読む絵ではない。架空の 7 種の重なりも、結果を見て直したあとの数。1 台の PC だけで回した",
+        "重なりは外形だけの数で、作っていない肩の分も含む。束の向きや顔立ちの良し悪しは表さない",
+        "前の汎用版は AI が判断しながら作った物、今回はコマンドだけで作った物で、作り方が違う。あり・なしの対の試験ではない",
+        "レイヤー分解図を画像モデルに頼む手間と費用は、時間に入れていない"
+      ],
+      "not_measured": [
+        "初めて読む実キャラクターの絵での結果",
+        "初見の AI や人が、この一作目から完成まで持っていく時間とトークン",
+        "人の目での採否"
+      ],
+      "source": "docs/daedalus-drawn.md の「確かめたことと、まだ無い物」"
+    },
+    {
+      "id": "eval.daedalus.fitted_parts.2026-12-26",
+      "date": "2026-12-26",
+      "recorded_on": "2026-12-26",
+      "kind": "records_review",
+      "question": "着ける物と口もとを、組み上がった面を測って合わせると、同じ絵から手直しなしで組んだ頭の、隠れていた飾りと切れていた鎖がどれだけ直るか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "同じレイヤーの絵から、合わせる前の版（without）と後の版（with）で頭を組み、出来上がった形から同じ台本で測った。非公開のキャラクター 3 体と、形の答えが分かる架空の頭 10 種（髪型・色・飾りを描き変えた物）。隠れる割合は、飾りが描かれている絵の方から見て、見える側の面のうち髪などの後ろに入る面積の割合。",
+      "results": [
+        {
+          "metric": "earring_hidden",
+          "label": "耳飾りが髪に隠れる割合（隠れていた 1 つ）",
+          "unit": "ratio",
+          "stat": "single",
+          "with": 0.261,
+          "without": 0.967,
+          "ratio": 0.27
+        },
+        {
+          "metric": "flower_hidden_max",
+          "label": "花が髪に隠れる割合（架空の頭 8 種のいちばん高い値）",
+          "unit": "ratio",
+          "stat": "max",
+          "with": 0.04,
+          "without": 0.26,
+          "ratio": 0.154
+        },
+        {
+          "metric": "twin_tails_flower_hidden",
+          "label": "二つ結びの頭で、花が髪に隠れる割合",
+          "unit": "ratio",
+          "stat": "single",
+          "with": 0.046,
+          "without": 0.775,
+          "ratio": 0.059
+        },
+        {
+          "metric": "chain_parts",
+          "label": "額の細い鎖が、いくつに切れているか",
+          "unit": "count",
+          "stat": "single",
+          "with": 1,
+          "without": 5,
+          "ratio": 0.2
+        },
+        {
+          "metric": "chain_around",
+          "label": "その鎖が通る向きの割合（1 周で 1。花の下に潜る所は数えない）",
+          "unit": "ratio",
+          "stat": "single",
+          "with": 0.91,
+          "without": 0.57,
+          "ratio": 1.596
+        },
+        {
+          "metric": "chain_sunk",
+          "label": "その鎖のうち、髪に沈む割合",
+          "unit": "ratio",
+          "stat": "single",
+          "with": 0,
+          "without": 0.46
+        },
+        {
+          "metric": "mouth_corner_min",
+          "label": "口角の深さ ÷ 横顔に描かれた口の線の長さ（4 つの頭のいちばん低い値。合わせた後の 0.4 は決めた値）",
+          "unit": "ratio",
+          "stat": "min",
+          "with": 0.4,
+          "without": 0.11,
+          "ratio": 3.636
+        },
+        {
+          "metric": "front_overlap_min",
+          "label": "設定画と組んだ頭の、正面の重なり（3 体のいちばん低い値）",
+          "unit": "ratio",
+          "stat": "min",
+          "with": 0.908,
+          "without": 0.909,
+          "ratio": 0.999
+        },
+        {
+          "metric": "side_overlap_min",
+          "label": "同じく、横の重なり（3 体のいちばん低い値）",
+          "unit": "ratio",
+          "stat": "min",
+          "with": 0.926,
+          "without": 0.927,
+          "ratio": 0.999
+        }
+      ],
+      "headline": "同じ絵から手直しなしで組んだ頭で、髪に隠れていた耳飾りは 97 % から 26 % に、花は最大 26 % から 4 % に減った。5 本に切れていた額の鎖は 1 本の輪になり、口角は、横顔に描かれた口の線の 11〜28 % から 40 % の深さになった。",
+      "limitations": [
+        "13 の頭とも、道具を作る間に見ていた絵。初めて読む絵ではない。1 台の PC だけで回した",
+        "口角の 0.4 は、絵から読んだ深さではなく、頬がえぐれない所で決めた値",
+        "隠れる割合は、場所の正しさを表さない。正面と横の絵で髪の厚みが食い違う所では、花は正面の絵より外に出る"
+      ],
+      "not_measured": [
+        "初めて読む実キャラクターの絵での結果",
+        "斜めの設定画との一致",
+        "人の目での採否"
+      ],
+      "source": "docs/evaluations.md の「着ける物と口もとを、組み上がった面に合わせる」"
+    },
+    {
+      "id": "eval.daedalus.worn_rings.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "輪の続きをたどり、上に載った物を太さと色で分けると、石や花の付いた輪と、片方の絵にしか無い飾りを、どれだけ正しく読めるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "描いた物の答えが分かる架空の頭 10 種（細い輪、幅のある帯、太い帯、輪の真ん中の石と花、耳飾り、片方の絵だけの花）のレイヤーの絵を、直す前の版（without）と後の版（with）で読み、飾りの数と種類を、描いた物と照らした。首に巻いた物は数えない。直し終えてから、帯の太さと模様・花の大きさと場所・散った葉を乱数で決めた絵を新しく 90 枚作り、同じ 2 つの版で読んだ。",
+      "results": [
+        {
+          "metric": "ornaments_read",
+          "label": "飾りの数と種類を正しく読めた題材（10 種のうち）",
+          "unit": "count",
+          "stat": "single",
+          "with": 10,
+          "without": 4,
+          "ratio": 2.5
+        },
+        {
+          "metric": "rings_whole",
+          "label": "輪や帯を、途中で切れない 1 本として読めた題材（それがある 8 種のうち）",
+          "unit": "count",
+          "stat": "single",
+          "with": 8,
+          "without": 5,
+          "ratio": 1.6
+        },
+        {
+          "metric": "random_ornaments_read",
+          "label": "輪 1 本と、その上の花とに読めた枚数（乱数で描いた、初めて読む 90 枚のうち）",
+          "unit": "count",
+          "stat": "single",
+          "with": 87,
+          "without": 19,
+          "ratio": 4.579
+        },
+        {
+          "metric": "random_ornaments_whole",
+          "label": "そのうち、花が描いたとおりの大きさで、帯の側に花びらも葉も残らなかった枚数",
+          "unit": "count",
+          "stat": "single",
+          "with": 80,
+          "without": 11,
+          "ratio": 7.273
+        }
+      ],
+      "headline": "描いた物の答えが分かる架空の 10 種で、飾りの数と種類を正しく読めたのは、4 種から 10 種になった。帯と花を乱数で描き、直し終えてから初めて読んだ 90 枚では、輪 1 本とその上の花に読めたのは、19 枚から 87 枚になった。",
+      "limitations": [
+        "10 種とも、直しながら見ていた架空の絵。初めて読む絵ではない。乱数の 90 枚は、単純な帯と花だけの絵。1 台の PC だけで回した",
+        "10 種の判定は飾りの数と種類だけ。輪郭の細かさは測っていない",
+        "輪と石が同じ色のときは、境目の切れ端を分けられない"
+      ],
+      "not_measured": [
+        "初めて読む実キャラクターの絵での結果",
+        "人の目での採否"
+      ],
+      "source": "docs/evaluations.md の「石や花の付いた輪を、1 本の輪と飾りに読み分ける」"
+    },
+    {
+      "id": "eval.daedalus.oblique_drawing.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "斜めの設定画から頬の丸みを読むと、正面と横の絵だけで決めた頭の、奥の頬の線のずれがどれだけ縮むか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "形の答えが分かる架空の頭の、頬の丸みだけを変えて（張った頬と、こけた頬の 2 種）45 度から描き、その絵を読んで、もとの丸みに戻るかを見た。非公開のキャラクター 2 体では、左右の斜めの設定画を 1 枚ずつ渡した。どちらも、渡さないときの頭（without）と渡したときの頭（with）の縁を、描かれた頬の線と比べた。長さは、頭のてっぺんから顎までを 400 とした数。読んだ線そのものは、4 枚の線を目で読んだ点とも照らした。斜めの設定画でない絵も渡して、止まるかを見た。",
+      "results": [
+        {
+          "metric": "full_cheek_miss",
+          "label": "張った頬の架空の頭: 斜めの設定画に描かれた頬の線と、頭の縁との平均の差（左右 2 枚の大きい方）",
+          "unit": "pixels",
+          "stat": "mean",
+          "with": 0.25,
+          "without": 4.84,
+          "ratio": 0.052
+        },
+        {
+          "metric": "lean_cheek_miss",
+          "label": "こけた頬の架空の頭: 同じ差（左右 2 枚の大きい方）",
+          "unit": "pixels",
+          "stat": "mean",
+          "with": 0.48,
+          "without": 1.75,
+          "ratio": 0.274
+        },
+        {
+          "metric": "character_worst_miss",
+          "label": "実キャラクター 2 体の 4 枚のうち、いちばん合っていなかった 1 枚: 同じ差",
+          "unit": "pixels",
+          "stat": "mean",
+          "with": 1.18,
+          "without": 3.59,
+          "ratio": 0.329
+        },
+        {
+          "metric": "character_other_miss",
+          "label": "残る 3 枚: 同じ差のいちばん大きい値",
+          "unit": "pixels",
+          "stat": "max",
+          "with": 1.64,
+          "without": 1.74,
+          "ratio": 0.943
+        },
+        {
+          "metric": "angle_error",
+          "label": "描いた向きと、読んだ向きの差（架空の頭の 4 枚と、組んだ頭を 27 度と 33 度から描いた 4 枚）",
+          "unit": "degrees",
+          "stat": "max",
+          "value": 1.5
+        },
+        {
+          "metric": "line_against_eye",
+          "label": "道具が読んだ頬の線と、目で読んだ線の差（設定画 4 枚それぞれの平均のうち、いちばん大きい値）",
+          "unit": "pixels",
+          "stat": "max",
+          "value": 1.7
+        },
+        {
+          "metric": "wrong_pictures",
+          "label": "渡した、斜めの設定画でない絵（正面・真横・後ろ・18 度と 72 度・別人・左右の取り違え・全身・頬が髪で隠れた絵）",
+          "unit": "count",
+          "stat": "count",
+          "value": 17
+        },
+        {
+          "metric": "wrong_pictures_stopped",
+          "label": "そのうち、理由を出して止まった数",
+          "unit": "count",
+          "stat": "count",
+          "value": 17
+        }
+      ],
+      "headline": "頬を張らせた架空の頭では、斜めの絵を渡すと、頬の線のずれが 4.8 から 0.25 に縮んだ（頭のてっぺんから顎までを 400 としたとき）。実キャラクター 2 体・4 枚では、合っていなかった 1 枚が 3.6 から 1.2 になり、もともと合っていた 3 枚はほぼ変わらない。斜めの設定画でない 17 枚は、どれも理由を出して止まった。",
+      "limitations": [
+        "実キャラクター 2 体とも、道具を作る間に見ていた絵。初めて読む絵ではない。1 台の PC だけで回した",
+        "with のずれは、直すのに使った同じ絵の線と比べた数。別の角度の絵との一致は測っていない",
+        "こけた側へは、わざと控えめに直す。髪が頬に掛かっている絵を、こけた頬と読み違えないため。細い束が奥の頬を横切る絵は止まらずに読み、頬がやや細くなった",
+        "合わせるのは、目の下から顎までの頬の丸みだけ。目の奥行き、鼻、髪、飾りは変わらない"
+      ],
+      "not_measured": [
+        "初めて読む実キャラクターの絵での結果",
+        "人の目での採否",
+        "20 度台前半や 70 度を超える向きの絵"
+      ],
+      "source": "docs/evaluations.md の「斜めの設定画から頬の丸みを読む」"
+    },
+    {
+      "id": "eval.daedalus.blink_and_sway.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "daedalus head で組んだ頭に、手を入れずに付くまばたきと髪の揺れが、髪型や目の描き方が違っても崩れないか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "架空の頭 11 種（見本と、髪型・色・飾りの描き変え。髪型は 7 通り）と、非公開の実キャラクター 3 体を、手直しをせずに組んだ。目は、開いた形・半分・閉じた形を 5 方向から描き、目の板だけを目立つ色に塗り替えて、見えている画素を数えた。髪は、首を左右 45 度・うなずき 35 度・見上げ 25 度・かしげ 22 度と続けて速く振る 9 秒の動きを付け、立ち姿で外にあった髪の点が、肌から 1.5 mm より深く沈んだ割合を、0.2 秒おきに測った。立ち姿は、実キャラクター 2 体の点と 6 方向の絵を、前の版と比べた。",
+      "results": [
+        {
+          "metric": "eye_left_when_closed",
+          "label": "目を閉じて残る目の画素（14 の頭と 5 方向のうち、いちばん多い所。開いた目は 800〜45,000）",
+          "unit": "pixels",
+          "stat": "max",
+          "value": 0
+        },
+        {
+          "metric": "hair_in_face_drawn",
+          "label": "速い首振りで、顔と首の前側の肌に入る髪の点の割合（架空の 11 種の、いちばん多いコマ）",
+          "unit": "percent",
+          "stat": "max",
+          "value": 0.42
+        },
+        {
+          "metric": "hair_in_face_characters",
+          "label": "同じ割合（実キャラクター 3 体の、いちばん多いコマ）",
+          "unit": "percent",
+          "stat": "max",
+          "value": 0.52
+        },
+        {
+          "metric": "hair_in_face_held",
+          "label": "同じ割合（うなずく・見上げる・かしげた姿勢のまま止まった所。14 の頭のうち、いちばん多い所）",
+          "unit": "percent",
+          "stat": "max",
+          "value": 0.37
+        },
+        {
+          "metric": "deepest_mm",
+          "label": "前側の肌に、いちばん深く入った点（14 の頭）",
+          "unit": "mm",
+          "stat": "max",
+          "value": 13.5
+        },
+        {
+          "metric": "stretch",
+          "label": "髪の面の伸び（上位 0.1% の辺が、立ち姿の何倍か。14 の頭）",
+          "unit": "ratio",
+          "stat": "max",
+          "value": 2.79
+        },
+        {
+          "metric": "standing_points_moved",
+          "label": "立ち姿で、前の版と位置が違う髪・肌・角・飾りの点（実キャラクター 2 体）",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "viewer_bytes",
+          "label": "ビューアーの大きさ（実キャラクター 2 体の大きい方）",
+          "unit": "bytes",
+          "stat": "single",
+          "with": 91931213,
+          "without": 88533331,
+          "ratio": 1.038
+        }
+      ],
+      "headline": "架空の頭 11 種と実キャラクター 3 体を、手直しをせずに組んだ。目を閉じると、どの向きからも目は 1 画素も見えなかった。首を大きく速く振っても、顔と首の前側の肌に入る髪の点は、いちばん多いコマで 0.5% だった。短く内へ巻く髪では、うなずいたまま止まっても、毛先が 10 mm ほど残る。",
+      "limitations": [
+        "実キャラクター 3 体とも、道具を作る間に見ていた絵。初めて読む絵ではない。1 台の PC だけで回した",
+        "閉じた目の形と揺れ方は、どの絵にも描かれていないので、決めた式で作る。設定画とは照らせない",
+        "髪が避けるのは頭と首だけ。首に巻いた物と肩には、毛先が入る",
+        "短く内へ巻く髪は、うなずいたまま止まっても、毛先が頬の縁に少し入る"
+      ],
+      "not_measured": [
+        "人の目での採否",
+        "初めて読む実キャラクターの絵での結果",
+        "踊りや歩きと組み合わせたとき"
+      ],
+      "source": "docs/evaluations.md の「一作目の頭をまばたきさせ、髪を揺らす」"
+    },
+    {
+      "id": "eval.daedalus.sway_lookahead.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "危険な区間の設定だけを変え、めり込みと再計算の範囲をどこまで減らせるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "例題の人形の毛糸の髪と衣装など計153本の骨、30 fps、12秒の合成動作。3倍速で歩き出す箇所を2つ置いた。240 Hz、助走3秒と本体1秒で区切り、めり込みを測る。設定変更の前（without）と後（with）を比較。元の動作から穏やかな1秒を変えた場合と、歩き出す1秒を止めた場合を別々に試した。",
+      "results": [
+        {
+          "metric": "inside_mm",
+          "label": "髪と衝突形状のめり込み",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.181172,
+          "without": 6.469027,
+          "ratio": 0.028006
+        },
+        {
+          "metric": "quiet_edit",
+          "label": "穏やかな1秒を変更して行列が変わったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 119
+        },
+        {
+          "metric": "burst_edit",
+          "label": "歩き出す1秒を変更して行列が変わったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 174
+        },
+        {
+          "metric": "burst_inside",
+          "label": "歩き出す1秒を変更し、再度補正したあとのめり込み",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.411253
+        },
+        {
+          "metric": "outside_span",
+          "label": "各区間の外で行列が変わったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "chunk_displacement",
+          "label": "補正を切り、通し計算と比較した鎖の先端の位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.112778
+        },
+        {
+          "metric": "chunk_rms",
+          "label": "同じ比較での位置差の二乗平均平方根",
+          "unit": "mm",
+          "stat": "rms",
+          "value": 0.00314
+        }
+      ],
+      "headline": "最大のめり込みが 6.469 mm から 0.181 mm に減った。1 秒の編集で変わった行列は穏やかな区間で 119 コマ、歩き出しで 174 コマ。各 4 秒、6 秒の範囲の外で一致した。",
+      "limitations": [
+        "比較した値は衝突形状に対する測定値で、布の面全体や見た目の採否を表さない。",
+        "有限の助走と通し計算には差が残る。編集の影響範囲は試した2種類の結果。"
+      ],
+      "not_measured": [
+        "ループや蓄積する物理への適用",
+        "全ての動作でのめり込み解消や編集範囲の上限"
+      ],
+      "source": "docs/evaluations.md の「急な歩き出しの手前で髪と布の揺れを直す」"
+    },
+    {
+      "id": "eval.aether.shared_wind.2026-12-27",
+      "date": "2026-12-27",
+      "recorded_on": "2026-12-27",
+      "kind": "records_review",
+      "question": "2つの独立環境で同じ風速を読み、物理と演出を再生成できるか",
+      "targets": [
+        "workflow.daedalus",
+        "aether.render"
+      ],
+      "design": "同じ定常風、移動する突風、3つの波を別環境の2つのツールで計算した。合成の例題の急な歩き出しで揺れの補正前（without）と後（with）を比較。",
+      "results": [
+        {
+          "metric": "wind_values",
+          "label": "2環境で同じ値になった風速成分",
+          "unit": "count",
+          "stat": "single",
+          "value": 12963
+        },
+        {
+          "metric": "integral_error",
+          "label": "固定点での変位の数値積分との差",
+          "unit": "m",
+          "stat": "max",
+          "value": 4.440892098500626e-16
+        },
+        {
+          "metric": "wind_inside",
+          "label": "同じ人形の別の93コマで共有の風を入れたときのめり込み",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.178382,
+          "without": 6.597429,
+          "ratio": 0.027038
+        }
+      ],
+      "headline": "2 環境で風速の全 12,963 成分がバイト一致した。風を受けた例題の最大のめり込みは補正で 6.5974 mm から 0.1784 mm に減った。",
+      "limitations": [
+        "同じWindows PCでPython環境を分けた。例題は合成素材。"
+      ],
+      "not_measured": [
+        "異なるOSや機材でのビット単位の一致",
+        "実際の風の再現性"
+      ],
+      "source": "docs/evaluations.md の「同じ風を髪と演出に与えて照合する」"
+    },
+    {
+      "id": "eval.aether.petals_film.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "髪と花びらが同じ風で動く5カットの映像で、花びらの到達位置と瞳の前景を検算し、高速版でも標準版と同じ画像を得られるか",
+      "targets": [
+        "workflow.daedalus",
+        "aether.render"
+      ],
+      "design": "実キャラクターと演出用の背景を使った12秒の技術試験。1920×1080・30 fpsで人物の曲線ぶれ、薄レンズ、霧、光粒、花びらを併用し、NumPy（without）と4スレッドのNumba（with）で全コマを描画。両方のPNGを照合し、瞳に重なる前景を保護の前後で比較した。 髪の物理計算は240 Hzで行った。別の簡易モデルで4.5秒続く干渉も調べた。",
+      "results": [
+        {
+          "metric": "film_time",
+          "label": "全360コマの描画と保存の時間",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 2347.7529,
+          "without": 6924.1966,
+          "ratio": 0.339065
+        },
+        {
+          "metric": "equal_png",
+          "label": "色と16bit深度のSHA-256が一致したPNG",
+          "unit": "count",
+          "stat": "single",
+          "value": 720
+        },
+        {
+          "metric": "goal_count",
+          "label": "到達位置を検算した花びらの数",
+          "unit": "count",
+          "stat": "single",
+          "value": 13
+        },
+        {
+          "metric": "goal_error",
+          "label": "描画と別刻みの検算を含む到達誤差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 8.758900650634325e-06
+        },
+        {
+          "metric": "guarded_iris",
+          "label": "瞳を囲む画素に手前の光粒または花びらが重なるコマ。保護ありと保護なしの比較",
+          "unit": "frames",
+          "stat": "single",
+          "with": 0,
+          "without": 34,
+          "ratio": 0
+        },
+        {
+          "metric": "wind_components",
+          "label": "基準点・関節・花びらの位置で両ツールの値が一致した風速成分",
+          "unit": "count",
+          "stat": "single",
+          "value": 21681
+        },
+        {
+          "metric": "film_hair_contact",
+          "label": "映像の髪と髪飾りの鎖で測っためり込み",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.015967191232660327
+        },
+        {
+          "metric": "persistent_contact",
+          "label": "別の簡易モデルで4.5秒続く干渉の補正後と補正前",
+          "unit": "mm",
+          "stat": "max",
+          "with": 10.924183336989287,
+          "without": 10.924183336989287,
+          "ratio": 1
+        }
+      ],
+      "headline": "人物約286万粒の全360コマで色と深度のPNG計720枚が一致した。花びら13枚の到達誤差は最大0.00000876 mm未満。",
+      "limitations": [
+        "同じWindows PCで各1回。他の処理も並行し、実行時の負荷が異なる。",
+        "瞳の検算は前景の光粒と花びらに限定した。作品の採否は人が判断する。"
+      ],
+      "not_measured": [
+        "異なるCPUやOS間での画像の一致",
+        "髪、袖、霧による遮蔽"
+      ],
+      "source": "docs/evaluations.md の「実キャラクターと花びらを同時に描いた全コマで色と深度を照合する」"
+    },
+    {
+      "id": "eval.daedalus.hair_rim.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "回転中の髪を広げる補正が体への衝突を深くせず、暗転で虹彩だけを発光できるか",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "5束がある合成の体を60コマで一回転させた。別に合成デモで虹彩の倍率を1と3.5に切り替え、通常と仕上げの両方でWebGL2の画素を比較した。",
+      "results": [
+        {
+          "metric": "locks",
+          "label": "髪の束",
+          "unit": "count",
+          "stat": "single",
+          "value": 5
+        },
+        {
+          "metric": "area_ratio",
+          "label": "画面に投影した凸包の面積比",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 1.0085946680668452
+        },
+        {
+          "metric": "bar_mm",
+          "label": "胴の棒に対する最大深さ",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "iris_changes",
+          "label": "発光倍率で変化した画素",
+          "unit": "count",
+          "stat": "single",
+          "value": 5652
+        },
+        {
+          "metric": "outside_irises",
+          "label": "左右の虹彩周辺の外の変化",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "5束の投影面積は0.86%増え、胴の棒との衝突深さは0 mm。2種類の表示で虹彩付近だけが5,652画素変化した。",
+      "limitations": [
+        "測ったのは合成の鎖と胴体の棒。面全体の衝突や別GPUでの再現は含まない。"
+      ],
+      "not_measured": [
+        "外部レンダラーへの移植後の色"
+      ],
+      "source": "docs/evaluations.md の「回転時の髪の広がりと暗転時の虹彩を測る」"
+    },
+    {
+      "id": "eval.daedalus.sway_search.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "髪と衣装の先読みで上位に入れない候補を途中で打ち切っても、全区間の選択結果と出力行列が一致するか。",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "骨499本（揺れ物373本・94鎖）の5秒150コマを30 fpsで処理した。候補を全て最後まで解く版と、順位が確定したら計算を切り上げて各物理ステップ内で衝突バーの座標変換を共有する版を同じPCで各1回実行した。",
+      "results": [
+        {
+          "metric": "event_count",
+          "label": "先読み区間",
+          "unit": "windows",
+          "stat": "single",
+          "value": 13
+        },
+        {
+          "metric": "candidates",
+          "label": "比較した候補",
+          "unit": "candidates",
+          "stat": "single",
+          "value": 490
+        },
+        {
+          "metric": "shortened",
+          "label": "実際に短くなった候補",
+          "unit": "candidates",
+          "stat": "single",
+          "value": 335
+        },
+        {
+          "metric": "trial_steps",
+          "label": "候補を比較した物理ステップ",
+          "unit": "steps",
+          "stat": "single",
+          "with": 91064,
+          "without": 130588,
+          "ratio": 0.697338
+        },
+        {
+          "metric": "all_steps",
+          "label": "助走と再計算を含む物理ステップ",
+          "unit": "steps",
+          "stat": "single",
+          "with": 122372,
+          "without": 161896,
+          "ratio": 0.755868
+        },
+        {
+          "metric": "identical_frames",
+          "label": "姿勢行列の全バイトが一致したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 150
+        },
+        {
+          "metric": "wall_seconds",
+          "label": "実時間",
+          "unit": "s",
+          "stat": "single",
+          "with": 5806.967,
+          "without": 13186.624,
+          "ratio": 0.440368
+        },
+        {
+          "metric": "cpu_seconds",
+          "label": "プロセスのCPU時間",
+          "unit": "s",
+          "stat": "single",
+          "with": 4939.094,
+          "without": 9304.188,
+          "ratio": 0.530846
+        }
+      ],
+      "headline": "13区間で採用した設定と150コマの姿勢行列が一致し、候補評価は130,588から91,064ステップに減った。",
+      "limitations": [
+        "候補を単独で評価しており、最大値と同点時の候補順を使った場合に限る。",
+        "同一のWindows機で別の処理と並行した各1回の測定。実時間とCPU時間には計測処理も含む。"
+      ],
+      "not_measured": [
+        "別のモデル、機種、並列度での速度や一致",
+        "局所補正、描画、動画の合成を含む全工程の短縮率"
+      ],
+      "source": "docs/evaluations.md の「先読みの比較を途中で切り上げたときの一致と計算量」"
+    },
+    {
+      "id": "eval.daedalus.local_clearance.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "体と靴底の動きを固定し、姿勢ごとに裾・袖・髪・瞳を別々に検査すると、他部位の違反を悪化させずにどこまで直せるか。",
+      "targets": [
+        "workflow.daedalus"
+      ],
+      "design": "5秒150コマの旋回を含む1カットで、通常の先読み後と局所補正後を比較した。撮影条件と原画の位置を固定し、身体126本と揺れ物373本のうち揺れ物だけを動かした。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "対象コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 150
+        },
+        {
+          "metric": "signals",
+          "label": "独立の検査項目",
+          "unit": "checks",
+          "stat": "single",
+          "value": 383
+        },
+        {
+          "metric": "changed_frames",
+          "label": "補正で姿勢の変わったコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 145
+        },
+        {
+          "metric": "iris_occlusion",
+          "label": "カメラ側を向き瞳に重なりのあるコマ",
+          "unit": "frames",
+          "stat": "single",
+          "with": 0,
+          "without": 59,
+          "ratio": 0
+        },
+        {
+          "metric": "iris_observable",
+          "label": "カメラ側を向いたコマで測れた瞳の格子点",
+          "unit": "samples",
+          "stat": "single",
+          "value": 571696
+        },
+        {
+          "metric": "iris_samples",
+          "label": "同じコマで瞳に重なる点の延べ数",
+          "unit": "samples",
+          "stat": "single",
+          "with": 0,
+          "without": 9299,
+          "ratio": 0
+        },
+        {
+          "metric": "beat_occlusion",
+          "label": "最後の指定位置で左右の瞳に重なる点",
+          "unit": "samples",
+          "stat": "single",
+          "with": 0,
+          "without": 197,
+          "ratio": 0
+        },
+        {
+          "metric": "hem_points",
+          "label": "旋回中の裾の追加貫入が許容を超えた点",
+          "unit": "samples",
+          "stat": "single",
+          "with": 0,
+          "without": 132,
+          "ratio": 0
+        },
+        {
+          "metric": "hem_leg_depth",
+          "label": "裾と脚の追加貫入の最大",
+          "unit": "mm",
+          "stat": "single",
+          "with": 0,
+          "without": 19.240085,
+          "ratio": 0
+        },
+        {
+          "metric": "longhair_trunk_obi_depth",
+          "label": "長髪と胴・帯の追加貫入の最大",
+          "unit": "mm",
+          "stat": "single",
+          "with": 23.333066,
+          "without": 38.04381,
+          "ratio": 0.613321
+        },
+        {
+          "metric": "sleeve_arm_depth",
+          "label": "袖と腕の追加貫入の最大",
+          "unit": "mm",
+          "stat": "single",
+          "with": 23.658945,
+          "without": 24.171907,
+          "ratio": 0.978779
+        },
+        {
+          "metric": "sleeve_torso_depth",
+          "label": "袖と胴・帯の追加貫入の最大",
+          "unit": "mm",
+          "stat": "single",
+          "with": 42.639488,
+          "without": 42.865283,
+          "ratio": 0.994732
+        },
+        {
+          "metric": "hem_leg_frames",
+          "label": "裾と脚の許容超過コマ",
+          "unit": "frames",
+          "stat": "single",
+          "with": 0,
+          "without": 1,
+          "ratio": 0
+        },
+        {
+          "metric": "longhair_trunk_obi_frames",
+          "label": "長髪と胴・帯の許容超過コマ",
+          "unit": "frames",
+          "stat": "single",
+          "with": 119,
+          "without": 120,
+          "ratio": 0.991667
+        },
+        {
+          "metric": "sleeve_arm_frames",
+          "label": "袖と腕の許容超過コマ",
+          "unit": "frames",
+          "stat": "single",
+          "with": 139,
+          "without": 139,
+          "ratio": 1
+        },
+        {
+          "metric": "sleeve_torso_frames",
+          "label": "袖と胴・帯の許容超過コマ",
+          "unit": "frames",
+          "stat": "single",
+          "with": 150,
+          "without": 150,
+          "ratio": 1
+        },
+        {
+          "metric": "new_seam_errors",
+          "label": "縫い目の新規超過と既存超過の悪化",
+          "unit": "edges",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "new_bend_errors",
+          "label": "関節の新規超過と既存超過の悪化",
+          "unit": "joints",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "depth_error",
+          "label": "別計算での最大深度差",
+          "unit": "mm",
+          "stat": "single",
+          "value": 3.552713678800501e-15
+        },
+        {
+          "metric": "peak_tip_offset",
+          "label": "補正による最大変位",
+          "unit": "mm",
+          "stat": "single",
+          "value": 82.711968
+        },
+        {
+          "metric": "forehead_samples",
+          "label": "指定コマで前髪が額飾りに重なる検査点",
+          "unit": "samples",
+          "stat": "single",
+          "with": 135,
+          "without": 135,
+          "ratio": 1
+        },
+        {
+          "metric": "solver_s",
+          "label": "検査と補正の実時間",
+          "unit": "s",
+          "stat": "single",
+          "value": 1207.051
+        }
+      ],
+      "headline": "裾の追加貫入が許容を超えた132点は0点になり、カメラ側を向く148コマで瞳に重なりがあるコマは59から0に減った。袖と長髪には貫入が残った。",
+      "limitations": [
+        "試験カットの形状に合わせて事前に候補を絞り込んだ。同じカットでの調整結果である。",
+        "開いたメッシュには三方向のうち二方向で内外を判定する規則を用いた。頂点と重心の間の交差は見逃し得る。",
+        "カメラ側を向く判定には頭部の向きを使った。瞳の測定に光の透過やレンズ効果は含めていない。"
+      ],
+      "not_measured": [
+        "コマの間の貫通や指定していない部品の組み合わせ",
+        "別のキャラクターに同じ補正を適用した場合の成績",
+        "見た目の自然さや作品としての採否"
+      ],
+      "source": "docs/evaluations.md の「旋回中の衣装と左右の瞳の局所検査」"
+    },
+    {
+      "id": "eval.daedalus.fitted_sleeves.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "前髪と袖を別々に先読みしたカットで、布の接触と旋回後の原画を補うと、表面の貫入と試写の誤差はどれだけ残るか。",
+      "targets": [
+        "workflow.daedalus",
+        "aether.render"
+      ],
+      "design": "実キャラクター1体、固定カメラ、640×816、30 fps、5秒。振付で支持脚と腕を調整し、240 Hzの物理と表面補正を適用した。直接描画150枚を参照に、48枚からの中割りと、画像を開く前に動きで原画を追加した72枚からの中割りを比較した。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "対象コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 150
+        },
+        {
+          "metric": "bar_violations",
+          "label": "衝突バーで0.5 mmを超えたコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "probes",
+          "label": "実表面7組で検査した延べ点数",
+          "unit": "samples",
+          "stat": "single",
+          "value": 224012114
+        },
+        {
+          "metric": "large_depth",
+          "label": "追加格子を含め5 mmを超えた組とコマの数",
+          "unit": "pairs",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "sleeve_arm",
+          "label": "袖と腕の最大貫入",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.442671
+        },
+        {
+          "metric": "sleeve_torso",
+          "label": "袖と胴の最大貫入",
+          "unit": "mm",
+          "stat": "single",
+          "value": 2.201547
+        },
+        {
+          "metric": "hair_torso",
+          "label": "後ろ髪と胴・帯の最大貫入",
+          "unit": "mm",
+          "stat": "single",
+          "value": 1.372996
+        },
+        {
+          "metric": "pivot",
+          "label": "旋回中に支持足の靴底がこすれた距離",
+          "unit": "mm",
+          "stat": "single",
+          "value": 68.131724
+        },
+        {
+          "metric": "landings",
+          "label": "指定時点での接地",
+          "unit": "events",
+          "stat": "single",
+          "value": 8
+        },
+        {
+          "metric": "unsupported",
+          "label": "支持がないコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "iris",
+          "label": "指定した3コマで遮られた瞳の検査点",
+          "unit": "samples",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "initial",
+          "label": "初めに指定した原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 48
+        },
+        {
+          "metric": "selected",
+          "label": "動きの検算後の原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 72
+        },
+        {
+          "metric": "baseline_outside_turn",
+          "label": "48枚での回転外の平均誤差率",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.124934
+        },
+        {
+          "metric": "selected_outside_turn",
+          "label": "72枚での回転外の平均誤差率",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.05924
+        },
+        {
+          "metric": "selected_max_fg",
+          "label": "72枚での前景内最大誤差率",
+          "unit": "%",
+          "stat": "single",
+          "value": 1.338454
+        },
+        {
+          "metric": "heldout",
+          "label": "72枚の条件で中割りしたコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 78
+        },
+        {
+          "metric": "raw8",
+          "label": "中割りで前景の色差が8を超えた割合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 21.872939
+        },
+        {
+          "metric": "raw24",
+          "label": "中割りで前景の色差が24を超えた割合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 9.276384
+        },
+        {
+          "metric": "rgb",
+          "label": "独立版と一致したカラーのコマ数の合計",
+          "unit": "frames",
+          "stat": "single",
+          "value": 450
+        },
+        {
+          "metric": "z16",
+          "label": "独立版と一致した直接描画の16bit深度の合計",
+          "unit": "frames",
+          "stat": "single",
+          "value": 270
+        },
+        {
+          "metric": "physics",
+          "label": "共通の物理と表面補正",
+          "unit": "s",
+          "stat": "single",
+          "value": 195.494
+        },
+        {
+          "metric": "full",
+          "label": "直接描画150枚",
+          "unit": "s",
+          "stat": "single",
+          "value": 501.257
+        },
+        {
+          "metric": "plan",
+          "label": "原画の計画と投影点の準備",
+          "unit": "s",
+          "stat": "single",
+          "value": 12.353
+        },
+        {
+          "metric": "direct",
+          "label": "選んだ72枚の直接描画",
+          "unit": "s",
+          "stat": "single",
+          "value": 233.264
+        },
+        {
+          "metric": "between",
+          "label": "78枚の中割りを含む試写の組立",
+          "unit": "s",
+          "stat": "single",
+          "value": 12.745
+        },
+        {
+          "metric": "end_to_end",
+          "label": "共通の物理から描画までの時間の比（全コマ直接描画を試写で割る）",
+          "unit": "ratio",
+          "stat": "single",
+          "value": 1.535183
+        }
+      ],
+      "headline": "7組の最大貫入は2.443 mm。72枚から作った中割りは、回転外でぼかした全画面の誤差が平均0.059%でも、中割りだけの前景で生の色差が8を超えた割合は平均21.87%だった。",
+      "limitations": [
+        "動きとカメラが同じ1カットで調整し、同じ素材で評価した。衣装の形、骨の配列と肌の配色に制約がある。",
+        "実表面は各コマの離散点で調べた。貫入が完全に消えたわけではない。",
+        "所要時間は数値ループを手元でコンパイルしたWindows機での1回分。検査専用の格子、動画の圧縮、配布の時間は含めない。"
+      ],
+      "not_measured": [
+        "別の衣装での成績とカットをまたぐ連続性",
+        "他環境での計算速度と再生成",
+        "試写の中割りの深度や作品としての採否"
+      ],
+      "source": "docs/evaluations.md の「両袖の接触と旋回後の原画の追加」"
+    }
+  ]
+}

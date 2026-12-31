@@ -62,10 +62,10 @@ def check_wheel(path):
     with zipfile.ZipFile(path) as wheel:
         check_license(wheel)
         pages = {
-            "mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs",
-            "mv_pipeline/cue_editor.html", "mv_pipeline/cue_editor.mjs",
-            "mv_pipeline/page_keep.mjs", "mv_pipeline/page_timeline.mjs",
-            "mv_pipeline/workbench.html", "mv_pipeline/workbench.mjs",
+            "mv_pipeline/ui/song_review.html", "mv_pipeline/ui/song_review.mjs",
+            "mv_pipeline/ui/cue_editor.html", "mv_pipeline/ui/cue_editor.mjs",
+            "mv_pipeline/ui/page_keep.mjs", "mv_pipeline/ui/page_timeline.mjs",
+            "mv_pipeline/ui/workbench.html", "mv_pipeline/ui/workbench.mjs",
             "mv_pipeline/story/review.html", "mv_pipeline/story/kanji.html", "mv_pipeline/story/page.mjs",
         }
         # Check the required resources even if the build omitted a page entirely.

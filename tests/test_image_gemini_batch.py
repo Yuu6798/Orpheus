@@ -54,7 +54,7 @@ def test_webp_result_dimensions(mode, color, lossless):
     {"usage_metadata": {"prompt_token_count": 52, "candidates_token_count": 100, "thoughts_token_count": 0, "total_token_count": 152}},
 ])
 def test_result_usage_survives_asset_registration(response):
-    from mv_pipeline.handoff_assets import _flatten_generation_params
+    from mv_pipeline.handoff.assets import _flatten_generation_params
 
     result = {"request_sha256": "a" * 64, "usage": _load_batch_mod()._extract_gc_usage(response)}
     params = _flatten_generation_params({}, result, "b" * 64)

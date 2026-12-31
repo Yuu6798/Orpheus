@@ -84,7 +84,7 @@ def test_composed_messages(english):
 
 @pytest.mark.parametrize("name", PAGES)
 def test_pages_have_no_japanese_left_and_no_dead_entries(english, name):
-    sources = page.script(name) + (SRC / f"{name}.html").read_text(encoding="utf-8")
+    sources = page.script(name) + (page.HERE / f"{name}.html").read_text(encoding="utf-8")
     dead = [text for text in CATALOG["pages"][name] if text not in sources]
     assert not dead
     built = page.build(name, {"text": "歌詞はそのまま"})

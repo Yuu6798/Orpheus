@@ -283,7 +283,7 @@ def main(argv=None):
         Window(root)
         if args.check:
             from .cli_commands import _require_fx
-            from .song_runtime import require_ffmpeg
+            from .song.runtime import require_ffmpeg
             _require_fx()
             require_ffmpeg(finishing=True, strict=True)
             root.update_idletasks()

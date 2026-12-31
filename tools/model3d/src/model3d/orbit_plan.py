@@ -233,7 +233,7 @@ class Orbit(Keyed):
         self.shots = p["shots"]
         self.spans = spans(self.shots, self.clock, "shots", start=self.offset)   # 最初の区間の頭は T = 1 の時刻（u をそこから数える）
         self.form = p["handheld"]["form"]
-        for n, (shot, (start, end)) in enumerate(zip(self.shots, self.spans)):
+        for n, (shot, (_start, end)) in enumerate(zip(self.shots, self.spans, strict=True)):
             check_keys(n, shot["keys"], end)
             _check_modes(n, shot, self.form)
         self._read_dance(p)

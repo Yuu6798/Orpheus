@@ -140,7 +140,7 @@ def main(argv=None):
         try:
             image = color_image(source, settings.get("image"))
         except ValueError as error:
-            raise SystemExit(str(error))
+            raise SystemExit(str(error)) from error
         image_name = image.name
         uv = np.empty(len(mesh.loops) * 2, dtype=np.float32)
         mesh.uv_layers.active.data.foreach_get("uv", uv)

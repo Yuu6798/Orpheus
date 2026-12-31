@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {addMora, adopt, heldVowel, history, joinMora, move, position, readTime, removeMora, renameMora, resume, retext, section, splitMora, units} from "../../src/mv_pipeline/cue_editor.mjs";
+import {addMora, adopt, heldVowel, history, joinMora, move, position, readTime, removeMora, renameMora, resume, retext, section, splitMora, units} from "../../src/mv_pipeline/ui/cue_editor.mjs";
 
 const original = JSON.parse(readFileSync(new URL("../../examples/lyric-motion/timing.json", import.meta.url), "utf8"));
 const ra = {line: 1, kind: "mora", index: 1, end: false};

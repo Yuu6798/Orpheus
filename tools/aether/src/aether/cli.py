@@ -2,7 +2,6 @@
 
 import argparse
 import sys
-from functools import partial
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -56,86 +55,29 @@ def parser():
 
 
 def produce(command, design, folder, *, previous=None, backend="numpy", jobs=1):
-    if command == "preview":
-        from .preview import produce_preview
+    from .api import produce as _produce
 
-        return produce_preview(design, folder)
-    if command == "render":
-        from .render import render
-
-        return render(design, folder, previous=previous, backend=backend, jobs=jobs)
-    if command == "bake":
-        from .bake import bake
-
-        return bake(design, folder)
-    if command == "stage":
-        from .stage import stage
-
-        return stage(design, folder)
-    raise ValueError(f"unknown operation: {command}")
+    return _produce(command, design, folder, previous=previous, backend=backend, jobs=jobs)
 
 
 def dispatch(command, **options):
-    from . import contract
+    from .api import dispatch as _dispatch
 
-    if command == "demo":
-        from .demo import demo
-
-        return demo(produce=produce, **options)
-    if command == "shot":
-        from .shot import compile_shot
-
-        return compile_shot(**options)
-    if command == "keyflow":
-        contract.backend_info("numba")
-        from .keyframes import interpolate
-
-        return interpolate(**options)
-    if command == "laplace":
-        from .contract import backend_info
-
-        backend_info("numba")
-        from .laplace.run import run
-
-        return run(**options)
-    if command == "preview":
-        from .preview import preview
-
-        return preview(produce=produce, **options)
-    if command in contract.COMMANDS:
-        make = produce
-        if command == "render":
-            from .reuse import Previous
-
-            ref = options.pop("reuse", None)
-            previous = None if ref is None else Previous(ref, options["target"])
-            make = partial(produce, previous=previous, jobs=options.pop("jobs", 1))
-        return contract.build(command, produce=make, **options)
-    if command == "verify":
-        return contract.verify(**options)
-    if command == "replay":
-        return contract.replay(produce=produce, **options)
-    if command == "freeze":
-        return contract.freeze(produce=produce, **options)
-    raise ValueError(f"unknown operation: {command}")
+    return _dispatch(command, produce_fn=produce, **options)
 
 
 def main(argv=None):
     opts = vars(parser().parse_args(argv))
-    if opts["command"] in ("keyflow", "render", "verify", "freeze", "replay"):
-        from .workers import single_thread
-
-        with single_thread():
-            return _execute(opts)
     return _execute(opts)
 
 
 def _execute(opts):
+    from .api import execute
     from .contract import canonical
 
     command = opts.pop("command")
     try:
-        result = dispatch(command, **opts)
+        result = execute(command, produce_fn=produce, **opts)
         ok = result.get("technical_pass", True)
         print(canonical(dict(command=command, ok=ok, **result)))
         return 0 if ok else 1

@@ -1,0 +1,1209 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.daedalus.block_ledger.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "変わった部位だけを作り直しても一度に作った物と同じになるか、どれだけ速くなるか。粗い殻で決めた揺れと重みは、細かい部品に替えてもそのまま使えるか",
+      "targets": [
+        "daedalus.look",
+        "workflow.daedalus"
+      ],
+      "design": "見本の人形（ブロック 8、部品 38、三角形 25 万、揺れる骨 150 本）で、台帳を使った場合（with）と使わない場合（without）を比べた。一致はファイルごとの SHA-256。秒数は命令の開始から終了までで、1 台の PC で他の処理も動く中、1 つずつ回した。揺れは、裾・両袖・長い髪の 4 つの殻で棒と鎖を決め、殻の中へひだ・裏地・フリル・髪の束を入れて、13 の姿勢と歩きの 91 コマで測った。",
+      "results": [
+        {
+          "metric": "files_different",
+          "label": "台帳から重ねた絵と一度に描いた絵で、違うファイル（1 か所ずつ変えた 10 通りと変えない 1 通り。3 方向、動かした姿勢を含む 490 ファイル）",
+          "unit": "files",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "build_files_different",
+          "label": "組み立て一式で、違うファイル（35 ファイルを 2 通り）",
+          "unit": "files",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "fringe_rest_s",
+          "label": "前髪だけを変えて、立ち姿を 5 方向から描く時間（台帳なしは 8 回の平均）",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 11.1,
+          "without": 34.02,
+          "ratio": 0.33
+        },
+        {
+          "metric": "mane_rest_s",
+          "label": "同じ条件で、いちばん重い部位（長い髪）を変えたとき",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 19.57,
+          "without": 34.02,
+          "ratio": 0.58
+        },
+        {
+          "metric": "fringe_moved_s",
+          "label": "前髪だけを変えて、14 の姿勢を 2 方向から描く時間",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 22.91,
+          "without": 95.12,
+          "ratio": 0.24
+        },
+        {
+          "metric": "fringe_build_s",
+          "label": "前髪だけを変えて、組み立て一式を作る時間",
+          "unit": "seconds",
+          "stat": "single",
+          "with": 13.4,
+          "without": 121.16,
+          "ratio": 0.11
+        },
+        {
+          "metric": "motion_different",
+          "label": "粗い殻と細かい部品で、違う骨の行列（姿勢を回る動きと歩き）",
+          "unit": "count",
+          "stat": "single",
+          "value": 0
+        },
+        {
+          "metric": "skirt_leg_mm",
+          "label": "裾に脚が入った深さ（粗い殻のまま直す前と、直して細かい部品に替えた後。91 コマ）",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0,
+          "without": 11.67,
+          "ratio": 0.0
+        },
+        {
+          "metric": "sleeve_elbow_mm",
+          "label": "ひじを 120 度曲げた姿勢で、袖が腕に入った深さ（細かい部品。91 コマのうち 4 コマ）",
+          "unit": "mm",
+          "stat": "max",
+          "value": 23.28
+        },
+        {
+          "metric": "outside_shell_mm",
+          "label": "動いた姿勢で、細かい部品が粗い殻の網目からはみ出した量",
+          "unit": "mm",
+          "stat": "max",
+          "value": 10.07
+        }
+      ],
+      "headline": "1 か所だけ変えた 10 通りの絵が、動かした姿勢でも、一度に描いた物と 1 バイトも違わなかった。前髪だけを変えたときの時間は、立ち姿の絵が 34.0 秒から 11.1 秒、組み立て一式が 121 秒から 13.4 秒。粗い殻で決めた揺れと重みは、点が 1.6 万から 8.1 万に増えても直さずに使え、裾と長い髪に手足は出なかった。",
+      "limitations": [
+        "合成の見本の人形で測った。実キャラクターの全身を、ブロックに分けて作ってはいない",
+        "いちばん重い部位を変えたときは、時間は 6 割までしか減らない。鎖や棒を変えたときは、揺れを初めから解き直す",
+        "ブロックに分けていない組立コードでは、部品は毎回作り直す。daedalus head が作る頭も、まだ分けていない",
+        "ひじを深く曲げた姿勢では、袖の内側の折り目が腕に入る。4 方向の絵では見えなかった"
+      ],
+      "not_measured": [
+        "1 人のキャラクターを作り終えるまでの時間",
+        "直す回数と考える時間の変化",
+        "別の PC と OS での一致"
+      ],
+      "source": "docs/evaluations.md の「変わった部位だけを作り直し、粗い殻で先に動かす」"
+    },
+    {
+      "id": "eval.daedalus.lock_tiles.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "髪の束の絵を 1 枚ずつ控えると、たくさんの束を 1 つのブロックにまとめた実キャラクターで、直してから絵を見るまでの時間はどれだけ縮むか。絵は同じか",
+      "targets": [
+        "daedalus.look",
+        "workflow.daedalus"
+      ],
+      "design": "非公開の実キャラクター 1 体（16 ブロック。前髪は 102 束で 1 ブロック）で、前髪の 1 束の点を 1 つだけ動かした 3 通りを、束ごとの控えを足した後（with）と足す前（without。ブロックごとの台帳だけ）で、交互に 1 回ずつ描いた。立ち姿の 4 方向、高さ 900 画素、DAEDALUS_CORES=4。秒数は命令の開始から終了まで。1 台の PC で、他の処理も動いている中の値。",
+      "results": [
+        {
+          "metric": "one_lock_s",
+          "label": "前髪の 1 束を直して 4 方向を描く時間（3 通りの平均。足す前 54・44・45 秒、足した後 28・27・29 秒）",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 28.0,
+          "without": 47.7,
+          "ratio": 0.59
+        },
+        {
+          "metric": "locks_painted",
+          "label": "塗り直した束（102 束のうち）",
+          "unit": "count",
+          "stat": "single",
+          "with": 14,
+          "without": 102,
+          "ratio": 0.14
+        },
+        {
+          "metric": "pictures_different",
+          "label": "足す前と後で、違う絵と部品の番号（3 通り × 9 ファイル）",
+          "unit": "files",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "実キャラクターの前髪（102 束で 1 ブロック）の 1 束を直して 4 方向を描く時間が、平均 47.7 秒から 28 秒になった。塗り直したのは 102 束のうち 14 束で、絵と部品の番号は 3 通りとも 1 画素も違わなかった。",
+      "limitations": [
+        "1 体の前髪だけで測った。束の数と描き方で変わる",
+        "新しい Daedalus の版では、控えが全部作り直しになる。最初の 1 回は速くならない",
+        "1 束を直すと、その束の影がかかる束も塗り直す"
+      ],
+      "not_measured": [
+        "1 人のキャラクターを作り終えるまでの時間",
+        "後ろ髪や服の模様など、ほかのブロックでの短縮"
+      ],
+      "source": "docs/evaluations.md の「実キャラクターの前髪を、直した束だけ塗り直す」"
+    },
+    {
+      "id": "eval.daedalus.inbetween.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "固定した斜めの投影で原画だけから歩行の中間を描くと、原画を固定したときや混ぜたときとどれだけ違うか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "合成人形を30 fpsで20〜84コマまで描画し、8コマごとの9枚以外は照合時だけ使用。解析の対象は56コマ。",
+      "results": [
+        {
+          "metric": "key_drawings",
+          "label": "原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 9
+        },
+        {
+          "metric": "generated_frames",
+          "label": "中割り",
+          "unit": "frames",
+          "stat": "single",
+          "value": 56
+        },
+        {
+          "metric": "warped_mean",
+          "label": "中割りの差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 2.809
+        },
+        {
+          "metric": "warped_median",
+          "label": "中割りの差分面積の中央値",
+          "unit": "%",
+          "stat": "single",
+          "value": 2.519
+        },
+        {
+          "metric": "hold_mean",
+          "label": "最近傍固定の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.179
+        },
+        {
+          "metric": "cross_mean",
+          "label": "単純な混合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.648
+        },
+        {
+          "metric": "matching_files",
+          "label": "再生成で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 76
+        }
+      ],
+      "headline": "歩行の中間56コマで差分面積は平均2.81%。最近傍固定は4.18%、単純混合は4.65%。",
+      "limitations": [
+        "合成人形の固定カメラ1件。足の運びや新たに見える部位の誤差が残る。"
+      ],
+      "not_measured": [
+        "実制作での採用率",
+        "高密度の立体描画との速度比"
+      ],
+      "source": "docs/evaluations.md の「歩行の原画と中間の画素差」"
+    },
+    {
+      "id": "eval.daedalus.inbetween_gaps.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "原画の要るコマを写っていない面の検算で決め、途中の姿勢を使って描くと、枚数と全コマの3D描画との差はどうなるか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "市松模様を塗った合成人形の歩行65コマ、一回転65コマ、二回転228コマと、描き込んだ見本の人形の一回転61コマ。原画以外のコマを全コマの3D描画と比べる。",
+      "results": [
+        {
+          "metric": "walk_drawings",
+          "label": "歩行で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 3
+        },
+        {
+          "metric": "walk_mean",
+          "label": "歩行の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.065
+        },
+        {
+          "metric": "walk_max",
+          "label": "歩行の差分面積の最大",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.266
+        },
+        {
+          "metric": "previous_mean",
+          "label": "0.1（原画9枚）の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.317
+        },
+        {
+          "metric": "unknown_pose_mean",
+          "label": "途中の姿勢を原画から補間したときの平均（原画9枚）",
+          "unit": "%",
+          "stat": "single",
+          "value": 4.193
+        },
+        {
+          "metric": "turn_drawings",
+          "label": "一回転で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "turn_mean",
+          "label": "一回転の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.097
+        },
+        {
+          "metric": "two_turns_drawings",
+          "label": "二回転228コマで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "two_turns_mean",
+          "label": "二回転の差分面積の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.107
+        },
+        {
+          "metric": "detailed_drawings",
+          "label": "描き込んだ見本の一回転で頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 10
+        },
+        {
+          "metric": "detailed_mean",
+          "label": "描き込んだ見本の一回転の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.011
+        },
+        {
+          "metric": "fixed_turn_drawings",
+          "label": "一回転で同じ検算を通す固定間隔の原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 7
+        },
+        {
+          "metric": "detailed_wrong_layer",
+          "label": "描き込んだ見本で、隠れた面に同じ部品の手前の面の色を使った点",
+          "unit": "%",
+          "stat": "single",
+          "value": 0.78
+        },
+        {
+          "metric": "walk_seconds",
+          "label": "歩行65コマの処理時間",
+          "unit": "s",
+          "stat": "single",
+          "value": 28.3
+        },
+        {
+          "metric": "matching_files",
+          "label": "再生成で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 69
+        }
+      ],
+      "headline": "3枚の原画で歩行の差分面積は平均0.065%（従来の経路は9枚で4.317%）。差の大半は途中の姿勢を使う効果で、姿勢を知らなければ4.193%。一回転は6枚。",
+      "limitations": [
+        "合成人形の正投影だけ。動きの速さがほぼ一定で、固定間隔との枚数の差は小さい。",
+        "軽い人形では全コマを3Dで描く方が速い。減るのは原画の枚数。",
+        "同じ部品が約2画素の隙間で折り重なる所は見分けられず、手前の面の色を拾うことがある。"
+      ],
+      "not_measured": [
+        "人が描いた絵や画像生成の絵を渡したときの出来",
+        "緩急のある振付と実際のキャラクター",
+        "遠近の付いたカメラ"
+      ],
+      "source": "docs/evaluations.md の「原画を頼むコマをエンジンが決めたときの枚数と画素差」"
+    },
+    {
+      "id": "eval.daedalus.inbetween_light.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "陰の付いた原画の光を逆算して付け直すと、同じ枚数の原画から描いた間のコマの色むらはどれだけ減るか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "許可された非公開の実キャラクター（三角形138万、骨499本）の踊りを、固定カメラ277コマ、動くカメラ277コマ、顔の寄り83コマで用意した。カメラの動きは骨に焼き込み、遠近は外した。全コマの3D描画を正解とし、エンジンが頼んだコマの絵だけを渡して、light と samples の有無を比べた。むらは6画素の幅でならして16/255を超えて違う面積の、人物の面積に対する割合。",
+      "results": [
+        {
+          "metric": "fixed_drawings",
+          "label": "固定カメラで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 21
+        },
+        {
+          "metric": "fixed_uneven_before",
+          "label": "固定カメラのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 11.8
+        },
+        {
+          "metric": "fixed_uneven_after",
+          "label": "固定カメラのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.5
+        },
+        {
+          "metric": "fixed_flicker_before",
+          "label": "固定カメラのちらつき（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 13.4
+        },
+        {
+          "metric": "fixed_flicker_after",
+          "label": "固定カメラのちらつき（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 3.3
+        },
+        {
+          "metric": "moving_drawings",
+          "label": "動くカメラで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 32
+        },
+        {
+          "metric": "moving_uneven_before",
+          "label": "動くカメラのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 7.0
+        },
+        {
+          "metric": "moving_uneven_after",
+          "label": "動くカメラのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.6
+        },
+        {
+          "metric": "closeup_drawings",
+          "label": "顔の寄りで頼んだ原画",
+          "unit": "frames",
+          "stat": "single",
+          "value": 8
+        },
+        {
+          "metric": "closeup_uneven_before",
+          "label": "顔の寄りのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 2.2
+        },
+        {
+          "metric": "closeup_uneven_after",
+          "label": "顔の寄りのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.5
+        },
+        {
+          "metric": "tail_uneven_before",
+          "label": "原画の無い最後の79コマのむら（光を考えない）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 24.3
+        },
+        {
+          "metric": "tail_uneven_after",
+          "label": "原画の無い最後の79コマのむら（光を付け直す）",
+          "unit": "%",
+          "stat": "mean",
+          "value": 0.7
+        },
+        {
+          "metric": "light_error",
+          "label": "体に当たる光の向きのずれ（3通りの最大、直した版）",
+          "unit": "deg",
+          "stat": "single",
+          "value": 1.0
+        },
+        {
+          "metric": "echo_before",
+          "label": "固定カメラの自己検算の最大（光を考えない）",
+          "unit": "%",
+          "stat": "single",
+          "value": 23.3
+        },
+        {
+          "metric": "echo_after",
+          "label": "固定カメラの自己検算の最大（光を付け直す）",
+          "unit": "%",
+          "stat": "single",
+          "value": 2.5
+        },
+        {
+          "metric": "seconds_per_frame",
+          "label": "光を付け直すときの1コマの処理時間",
+          "unit": "s",
+          "stat": "mean",
+          "value": 9.3
+        }
+      ],
+      "headline": "同じ枚数の原画で、色むらの面積は固定カメラ11.8%→0.5%、動くカメラ7.0%→0.6%、顔の寄り2.2%→0.5%。光の向きは原画の食い違いだけから1度の差で求まった。",
+      "limitations": [
+        "原画は正解と同じ3Dから描いた絵で、形が画素単位で合っている。",
+        "キャラクターは1人、主な光は1つ。舞台や小道具の影、つやは扱わない。",
+        "正投影だけ。動くカメラは骨の行列に焼き込み、遠近を外した。",
+        "1コマの時間は約2秒から約9秒に延びた。原画32枚で約6GBのメモリを使った。",
+        "むらとちらつきは、骨に載せた光と向きの採点を直す前の版で全コマを測った。直した版は1通り24コマの標本で測り、平均はどれも同じか小さかった。",
+        "原画どうしに同じ面があまり写っていないと、光の向きを30度ほど外すことがある。"
+      ],
+      "not_measured": [
+        "人が描いた絵や画像生成の絵を渡したときの出来",
+        "遠近の付いたカメラ",
+        "人による絵の採否の判定"
+      ],
+      "source": "docs/evaluations.md の「陰の付いた原画から光を外して中割りしたとき」"
+    },
+    {
+      "id": "eval.daedalus.light_search_speed.2026-12-31",
+      "date": "2026-12-31",
+      "recorded_on": "2026-12-31",
+      "kind": "static_proxy",
+      "question": "光の向きを探す計算で、影の地図の値の型をそろえ、最大を列ごとに求めると、結果を変えずにどれだけ速くなるか。",
+      "targets": [
+        "daedalus.inbetween"
+      ],
+      "design": "許可された非公開の実キャラクターの踊り 3 本と合成の人形について、向きの探索に渡る材料を保存し、前（without）と後（with）の計算へ同じ材料を渡した。1 台の Linux（2 コア）で、1 つのプロセスの中で前、後の順に 1 回ずつ動かした。",
+      "results": [
+        {
+          "metric": "fixed_search",
+          "label": "固定カメラ（原画 21 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 201,
+          "with": 90,
+          "ratio": 0.448
+        },
+        {
+          "metric": "moving_search",
+          "label": "動くカメラ（原画 32 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 206,
+          "with": 113,
+          "ratio": 0.549
+        },
+        {
+          "metric": "closeup_search",
+          "label": "顔の寄り（原画 8 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 107,
+          "with": 76,
+          "ratio": 0.71
+        },
+        {
+          "metric": "doll_search",
+          "label": "合成の人形（原画 6 枚）の向きの探索",
+          "unit": "秒",
+          "stat": "single",
+          "without": 69,
+          "with": 43,
+          "ratio": 0.623
+        },
+        {
+          "metric": "scores",
+          "label": "比べた候補のうち、点数が前と違った数",
+          "unit": "個",
+          "stat": "count",
+          "value": 0,
+          "n": 329
+        },
+        {
+          "metric": "frames",
+          "label": "実データで描いたコマのうち、画素のハッシュが前と違った数",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 0,
+          "n": 6
+        }
+      ],
+      "headline": "光の向きを探す時間は、固定カメラ201秒→90秒、動くカメラ206秒→113秒、顔の寄り107秒→76秒。比べた329候補の点数と、描いた6コマの画素はすべて前と同じ。",
+      "limitations": [
+        "1 台の PC で 1 回ずつの測定。順序は入れ替えていない。",
+        "速くなるのは区間ごとに 1 回の探索だけで、1 コマを描く時間は変わらない。"
+      ],
+      "not_measured": [
+        "別の PC・Windows・macOS での時間、メモリーの量。"
+      ],
+      "source": "docs/evaluations.md の「光の向きを探す時間」。"
+    },
+    {
+      "id": "eval.daedalus.perform.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "5カットの演技を、同じ設定画と拍表から2回作ると画素と物理の記録は一致するか。",
+      "targets": [
+        "daedalus.perform"
+      ],
+      "design": "設定画の正面、横と8方向を登録し、キメ31個、30 fps、1280×720の15秒を独立に2回生成した。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "出力コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 450
+        },
+        {
+          "metric": "matched_files",
+          "label": "一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 452
+        },
+        {
+          "metric": "posed_keys",
+          "label": "姿勢のキー",
+          "unit": "count",
+          "stat": "single",
+          "value": 31
+        },
+        {
+          "metric": "iris_filtered_frames",
+          "label": "前景の効果を抑制したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 54
+        },
+        {
+          "metric": "iris_filtered_pixels",
+          "label": "前景の効果を抑制した画素",
+          "unit": "pixels",
+          "stat": "single",
+          "value": 7923
+        },
+        {
+          "metric": "max_inside_mm",
+          "label": "標準人体と鎖の最大めり込み",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0.0015
+        }
+      ],
+      "headline": "5カット450コマを独立に2回作り、全452ファイルが一致した。",
+      "limitations": [
+        "一組の私有素材での記録。輪郭の復元や衣装の形状自体を数値で保証しない。"
+      ],
+      "not_measured": [
+        "他環境でのビット一致",
+        "別の衣装を使った演技の採用率"
+      ],
+      "source": "docs/evaluations.md の「多方向の設定画による五カットの検査」"
+    },
+    {
+      "id": "eval.daedalus.perform_tail.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "30 fpsで30.5秒の演技と最後の打点を再現できるか。従来の15秒を同じ指定で作り直した場合に変化はあるか。",
+      "targets": [
+        "daedalus.perform"
+      ],
+      "design": "同じ設定画と拍表で、15秒の元の指定を再実行した。追加の試演では後半の動きを組み、肩の分離を調整して、姿勢100個と14カットから1280×720の連番を独立に2回生成した。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "出力コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 915
+        },
+        {
+          "metric": "matched_files",
+          "label": "長尺版の2回の生成で一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 917
+        },
+        {
+          "metric": "original_files",
+          "label": "従来の指定で変更前と一致したファイル",
+          "unit": "files",
+          "stat": "single",
+          "value": 452
+        },
+        {
+          "metric": "final_hit_frame",
+          "label": "最後の打点のコマ番号（0始まり）",
+          "unit": "frames",
+          "stat": "single",
+          "value": 897
+        },
+        {
+          "metric": "max_inside_mm",
+          "label": "胴体の棒への鎖の最大侵入量",
+          "unit": "mm",
+          "stat": "single",
+          "value": 0.001992
+        },
+        {
+          "metric": "iris_filtered_frames",
+          "label": "前景の効果を抑制したコマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 94
+        },
+        {
+          "metric": "iris_filtered_pixels",
+          "label": "前景の効果を抑制した画素",
+          "unit": "pixels",
+          "stat": "single",
+          "value": 9935
+        },
+        {
+          "metric": "off_grid_cuts",
+          "label": "丸め前の規則拍と1コマを超えて離れた切り替え",
+          "unit": "cuts",
+          "stat": "single",
+          "value": 5
+        }
+      ],
+      "headline": "30.5秒の全917ファイルが再現し、最後の打点は897コマ。従来の15秒の指定では全452ファイルが変更前と一致した。",
+      "limitations": [
+        "一組の私有素材を使った同一環境での測定。長尺版では肩の分離と補間の境界条件が変わり、前半の450枚で元の版と同じPNGは139枚。",
+        "最後の打点は拍表、姿勢と動画の表示時刻を比較した。動きの自然さや音源の知覚上の同期は判定していない。",
+        "全13か所の切り替えを一律に規則拍から1コマ以内とした検査は5か所で不合格。個別に指定した時刻と照合した5か所は半コマ以内。曲の途中を使用したため末尾の音に警告あり。"
+      ],
+      "not_measured": [
+        "他機種でのバイト一致",
+        "映像上の靴底の全区間の接地精度"
+      ],
+      "source": "docs/evaluations.md の「三十秒を超える演技と最後の打点」"
+    },
+    {
+      "id": "eval.daedalus.drawings.2026-12-28",
+      "date": "2026-12-28",
+      "recorded_on": "2026-12-28",
+      "kind": "records_review",
+      "question": "接写の7枚から髪の遅れを口角へ伝えず、途中の原画を使わずに動きを補えるか。",
+      "targets": [
+        "daedalus.drawings"
+      ],
+      "design": "許諾済みの接写2種（1280×720と416×312）から24 fpsの原画7枚と対応点を用意した。それぞれ別の出力先に70コマを2回生成した。原画7枚と最後の静止・明転18コマを除き、同じ素材の中間45コマと比較した。RGBを標準偏差2 pxでぼかし、いずれかのチャンネルで絶対差が32を超えた面積率をコマごとに求めた。大きな傾きの前後5コマで、ばねの有無による両側の原画の口角周囲7 pxの頂点座標差も測った。",
+      "results": [
+        {
+          "metric": "total_files",
+          "label": "2組で一致したファイル数",
+          "unit": "files",
+          "stat": "single",
+          "value": 144
+        },
+        {
+          "metric": "each_generated",
+          "label": "各素材の中間コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 45
+        },
+        {
+          "metric": "full_mean",
+          "label": "正面の平均差分面積",
+          "unit": "%",
+          "stat": "single",
+          "value": 11.30285
+        },
+        {
+          "metric": "full_hold",
+          "label": "正面の近い原画を固定した平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 19.11565
+        },
+        {
+          "metric": "full_cross",
+          "label": "正面の単純混合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 19.39833
+        },
+        {
+          "metric": "angled_mean",
+          "label": "傾きの大きい接写の平均差分面積",
+          "unit": "%",
+          "stat": "single",
+          "value": 18.13055
+        },
+        {
+          "metric": "angled_hold",
+          "label": "傾きの大きい接写の原画固定の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 27.8892
+        },
+        {
+          "metric": "angled_cross",
+          "label": "傾きの大きい接写の単純混合の平均",
+          "unit": "%",
+          "stat": "single",
+          "value": 29.86378
+        },
+        {
+          "metric": "angled_worst",
+          "label": "傾きの大きい接写の最大差分面積",
+          "unit": "%",
+          "stat": "single",
+          "value": 47.6054
+        },
+        {
+          "metric": "mouth_drift",
+          "label": "髪のばねによる口角付近の頂点移動量の最大値",
+          "unit": "pixels",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "接写2種で全144ファイルが再現した。中間45コマの平均差分面積は正面11.30%、傾いた顔18.13%。",
+      "limitations": [
+        "2種の映像に別々の原画と手作業の対応点を使った。近い原画の固定より差が小さかったのは正面で41コマ、傾いた顔で37コマ。",
+        "文字は消去と再配置を含む。画面外や隠れた手、衣装、背景は推定を含み、原画だけで元映像を完全復元できるわけではない。"
+      ],
+      "not_measured": [
+        "別OSでのバイト一致、口角の見え方の主観評価、異なる描画実装との画素一致"
+      ],
+      "source": "docs/evaluations.md の「接写の原画七枚と髪の遅れ」"
+    },
+    {
+      "id": "eval.daedalus.preflight.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "合成軌道を描画前に何秒で検査できるか。予定キーの漏れと入力の差し替えを検出できるか。",
+      "targets": [
+        "daedalus.preflight",
+        "mv.gate.preflight"
+      ],
+      "design": "合成デモ60コマで、検査と照合の各コマンドを別プロセスで2回ずつ実行し、報告のSHA-256を比較した。別の試験で手首の位置を2コマだけ変更した。",
+      "results": [
+        {
+          "metric": "preflight_first_s",
+          "label": "起動を含む検査1回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1.38
+        },
+        {
+          "metric": "preflight_second_s",
+          "label": "起動を含む検査2回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1.27
+        },
+        {
+          "metric": "gate_first_s",
+          "label": "起動を含む照合1回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 0.9
+        },
+        {
+          "metric": "gate_second_s",
+          "label": "起動を含む照合2回目",
+          "unit": "seconds",
+          "stat": "single",
+          "value": 1.17
+        },
+        {
+          "metric": "matched_reports",
+          "label": "2回とも同じ報告",
+          "unit": "files",
+          "stat": "single",
+          "value": 2
+        },
+        {
+          "metric": "triggered_rules",
+          "label": "手首の移動を検出した規則",
+          "unit": "count",
+          "stat": "single",
+          "value": 5
+        },
+        {
+          "metric": "missing_before",
+          "label": "予定に含まれない推奨コマ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 6
+        },
+        {
+          "metric": "missing_after",
+          "label": "推奨反映後に残った漏れ",
+          "unit": "frames",
+          "stat": "single",
+          "value": 0
+        }
+      ],
+      "headline": "合成60コマの検査は1.38秒と1.27秒で、検査と照合の報告がそれぞれ2回とも一致した。手首の移動を加えた別の試験で予定キーの漏れ6コマを検出した。",
+      "limitations": [
+        "同一環境の合成デモでの2回の計測。素材の規模や同時に動く処理で時間は変わる。",
+        "推奨コマを反映した後の漏れは規則に対して数えた。画像は開いていない。"
+      ],
+      "not_measured": [
+        "実際の中割りでの残像の減少と誤警告率",
+        "制作全体の時間短縮と機種をまたぐ再現性"
+      ],
+      "source": "docs/evaluations.md の「描画前の合成軌道と予定キーの検査」"
+    },
+    {
+      "id": "eval.daedalus.contact.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "接触補正後の実表面に貫通が残るか。小さな合成例でも並列化によって計算時間が短くなるか。",
+      "targets": [
+        "daedalus.contact",
+        "daedalus.preflight"
+      ],
+      "design": "一辺40 mmの立方体5個とそれぞれ20×20頂点の布を使い、独立した鎖を正弦波で動かした。64コマ、24 fps、2 mm格子で、空の格子キャッシュから1、2、2、1ワーカーの順に起動した。補正前後で頂点と三角形の重心を別に測った。",
+      "results": [
+        {
+          "metric": "before_mm",
+          "label": "補正前の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 12
+        },
+        {
+          "metric": "after_mm",
+          "label": "補正後の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 0
+        },
+        {
+          "metric": "single_seconds",
+          "label": "1ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 4.21308
+        },
+        {
+          "metric": "two_seconds",
+          "label": "2ワーカーの経過時間",
+          "stat": "mean",
+          "unit": "s",
+          "value": 7.18172
+        }
+      ],
+      "headline": "合成した5群で最大貫通が12 mmから0 mmに減り、全4ファイルが一致した。小規模な例では2ワーカーの方が遅かった。",
+      "limitations": [
+        "Windows上でほかの処理も動いていた。起動と入出力を含む2回ずつの比較。",
+        "閉じた立方体と平面の検証であり、曲がる関節や開いた布の隙間には別の検算を要する。"
+      ],
+      "not_measured": [
+        "長いシーンでの速度、布の伸びや動きの自然さ",
+        "別の機種とOSの間の一致"
+      ],
+      "source": "docs/evaluations.md の「合成した五枚の布の接触と並列数」"
+    },
+    {
+      "id": "eval.daedalus.projected.2026-12-29",
+      "date": "2026-12-29",
+      "recorded_on": "2026-12-29",
+      "kind": "records_review",
+      "question": "描画前に決めた原画を使い、部位ごとの中割りと局所編集後の再利用を組み合わせたときの誤差と一致数はどうなるか。",
+      "targets": [
+        "daedalus.inbetween",
+        "daedalus.contact",
+        "aether.render",
+        "aether.keyflow"
+      ],
+      "design": "合成人形の60コマで描画前に選んだ15枚を共通の原画にした。192×224、30 fps、98個の投影点。全コマ直接描画と、単層、3層、3層と輪郭補正の3条件を比較した。別に120コマの合成動作の上腕を1コマだけ変更し、再利用実行と全再計算を照合した。体格に合わせた別の動作では4.7 mm以下に細分した両袖と胴の貫通も比較した。",
+      "results": [
+        {
+          "metric": "keys",
+          "label": "選択された原画",
+          "stat": "single",
+          "unit": "frames",
+          "value": 15
+        },
+        {
+          "metric": "one_surface",
+          "label": "単層での平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.908901
+        },
+        {
+          "metric": "layers",
+          "label": "3層での平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.676037
+        },
+        {
+          "metric": "layers_with_outlines",
+          "label": "輪郭補正を加えた平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.625349
+        },
+        {
+          "metric": "cover_error",
+          "label": "同条件で原画の集合を使った場合の平均誤差面積率（12枚）",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.695064
+        },
+        {
+          "metric": "adjacent_error",
+          "label": "同条件で隣接する原画を使った場合の平均誤差面積率（11枚）",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.770864
+        },
+        {
+          "metric": "panel_normal",
+          "label": "通常の補正後に残る両袖と胴の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 15.445462
+        },
+        {
+          "metric": "panel_axis",
+          "label": "方向を指定した補正後に残る両袖と胴の最大貫通",
+          "stat": "single",
+          "unit": "mm",
+          "value": 4.530304
+        },
+        {
+          "metric": "layers_intermediates",
+          "label": "輪郭補正を加えた中間コマだけの平均誤差面積率",
+          "stat": "mean",
+          "unit": "%",
+          "value": 0.833798
+        },
+        {
+          "metric": "matching_render",
+          "label": "原画出力で一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 133
+        },
+        {
+          "metric": "matching_flow",
+          "label": "中割り出力で一致したファイル数",
+          "stat": "single",
+          "unit": "files",
+          "value": 124
+        }
+      ],
+      "headline": "合成60コマ中15枚を描画。単層の平均誤差面積率0.91%に対し3層と輪郭補正で0.63%。別の合成120コマでは、部分修正後の再利用と全計算の出力が一致した。",
+      "limitations": [
+        "一つの合成歩行を使った調整と測定。照明や衣装が異なるカットには一般化できない。3層では深度比較の許容幅も変わる。",
+        "120コマは差分処理の一致試験。時刻66を編集した試料では袖と胴の変形面の検査が不合格。最大貫通は91.03 mm。",
+        "出力ごとに同一環境内で照合した。未描画の面の復元や、映像を採用できるかは判定しない。"
+      ],
+      "not_measured": [
+        "実制作の画質、原画数、総時間の短縮率、異なる機械での一致"
+      ],
+      "source": "docs/evaluations.md の「描画前の原画計画と部分編集後の再計算」"
+    },
+    {
+      "id": "eval.daedalus.score_synthetic.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "辞書にある合成駆動の成分を取り出せるか。区間を分けても終端まで逐次計算と一致するか。",
+      "targets": [
+        "daedalus.score"
+      ],
+      "design": "8節の合成軌道を62時刻で観測。4〜6秒の481点を保留し、線形補間と比較。別に10秒と60秒の自由運動を比較した。追加で60秒の2成分から合成した毛先を全時刻観測し、空気抵抗を含む応答の微分と成分の再選定の効果を比較。",
+      "results": [
+        {
+          "metric": "known_terms",
+          "label": "節1から復元した正しい成分",
+          "unit": "terms",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "amplitude_error",
+          "label": "節1から推定した振幅の絶対誤差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.37008
+        },
+        {
+          "metric": "proximal_gap",
+          "label": "節1の保留点で譜面と線形を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 0.064504,
+          "without": 48.466862
+        },
+        {
+          "metric": "tip_gap",
+          "label": "3節の観測を使った毛先の保留点で譜面と線形を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 24.298742,
+          "without": 217.282291
+        },
+        {
+          "metric": "serial_position_error",
+          "label": "合成駆動2件の逐次計算との位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 9.43689571e-13
+        },
+        {
+          "metric": "known_tip_terms",
+          "label": "60秒の毛先で補正を変更した後と前の成分数",
+          "unit": "terms",
+          "stat": "count",
+          "with": 2,
+          "without": 9
+        },
+        {
+          "metric": "known_tip_rmse",
+          "label": "60秒の毛先で補正を変更した後と前の再生誤差",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 3.6338765e-10,
+          "without": 17.004383
+        }
+      ],
+      "headline": "根元寄りの観測から元の5成分を復元。遠位の接触と外れ値を含む3節で推定すると6成分となり、毛先の保留点で24.30 mmの誤差が残った。",
+      "limitations": [
+        "正解が辞書に含まれている。推定に使うモデルは1次元で壁の作用を含まない。"
+      ],
+      "not_measured": [
+        "未知の未来の精度",
+        "衝突を含む物理系の同定",
+        "並列の実行速度"
+      ],
+      "source": "docs/evaluations.md の「揺れの譜面と区間境界の検算」"
+    },
+    {
+      "id": "eval.daedalus.score_motion.2026-12-30",
+      "date": "2026-12-30",
+      "recorded_on": "2026-12-30",
+      "kind": "records_review",
+      "question": "実物由来の揺れを譜面で補うと毛先の保留点の誤差は減るか。編集点を保存した譜面から同じ軌道を再生できるか。",
+      "targets": [
+        "daedalus.score"
+      ],
+      "design": "保存姿勢2件と演技から再計算した2区間の計29束で3節を観測。毛先の保留点1361点と、各束3時刻を編集点に移した残り1274点を別に比較。別途、実物由来の駆動34件を逐次積分と照合した。",
+      "results": [
+        {
+          "metric": "held_tip_linear",
+          "label": "保留点で譜面と線形補間を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 158.2868,
+          "without": 79.1497
+        },
+        {
+          "metric": "held_tip_pchip",
+          "label": "保留点で譜面と形状保持補間を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 158.2868,
+          "without": 77.6864
+        },
+        {
+          "metric": "wins",
+          "label": "線形補間より誤差の小さい束",
+          "unit": "locks",
+          "stat": "count",
+          "value": 4,
+          "n": 29
+        },
+        {
+          "metric": "pinned_tip_linear",
+          "label": "3時刻を編集点に移した後の保留点で譜面と線形を比較",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 109.0314,
+          "without": 53.3788
+        },
+        {
+          "metric": "pins_deviation",
+          "label": "指定した編集点と自由運動との距離",
+          "unit": "mm",
+          "stat": "max",
+          "value": 192.96107
+        },
+        {
+          "metric": "replays",
+          "label": "同じ環境で譜面と軌道を再生成できた件数",
+          "unit": "cases",
+          "stat": "count",
+          "value": 58,
+          "n": 58
+        },
+        {
+          "metric": "serial_position_error",
+          "label": "34件の駆動で逐次計算との位置差",
+          "unit": "mm",
+          "stat": "max",
+          "value": 1.76172991e-08
+        }
+      ],
+      "headline": "譜面と軌道は58件で再生一致。実物由来の4区間すべてで毛先の欠測誤差が線形補間より大きく、自動適用を見送った。",
+      "limitations": [
+        "再計算した2区間の全配列は保存原本と未照合。",
+        "編集点は保存するが、自由運動の通過を保証しない。"
+      ],
+      "not_measured": [
+        "3次元の骨長と衝突",
+        "画面上の仕上がり",
+        "異なる機種でのバイト一致"
+      ],
+      "source": "docs/evaluations.md の「揺れの譜面と区間境界の検算」"
+    }
+  ]
+}

@@ -317,7 +317,7 @@ class Lights:
         stage = plan.get("stage") or [{"kind": "led"}]
         self.stage = stage
         self.stage_spans = spans(stage, clock, "stage")
-        for n, (part, (start, end)) in enumerate(zip(stage, self.stage_spans)):
+        for n, (part, (_start, end)) in enumerate(zip(stage, self.stage_spans, strict=True)):
             if "fade" in part and math.isinf(end):
                 raise ToolError(f"stage[{n}] は最後の区間で until が無いので、fade（変わる割合）は使えません")
         level = lights.get("level", {})

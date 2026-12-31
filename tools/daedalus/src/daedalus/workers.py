@@ -26,8 +26,8 @@ def single_thread(*, spawning=False):
     # Setting these in the initializer would be too late for numpy and numba.
     with _ENVIRONMENT:
         before = {k: os.environ.get(k) for k in VARIABLES}
-        # Embedded calls can enter after Numba has started its immutable
-        # thread pool. Mask it temporarily. New processes inherit the limit.
+        # An embedding application can have launched Numba already. Its pool
+        # size is then immutable, but its active thread mask is reversible.
         numba = None if spawning else sys.modules.get("numba")
         old_threads = numba.get_num_threads() if numba is not None else None
         try:

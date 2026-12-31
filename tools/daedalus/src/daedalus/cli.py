@@ -2,10 +2,9 @@
 
 import argparse
 import sys
-from importlib import import_module
 from pathlib import Path
 
-# The modules of the commands that do not have one of their own name
+# Kept readable without package context so orpheus_catalog can inspect cli.py standalone
 HOME = dict(
     look="sheets",
     contact="physics.contact",
@@ -118,23 +117,16 @@ def parser():
 
 def main(argv=None):
     opts = vars(parser().parse_args(argv))
-    if opts["command"] in ("contact", "preflight", "score"):
-        from .workers import single_thread
-
-        with single_thread():
-            return _invoke(opts)
     return _invoke(opts)
 
 
 def _invoke(opts):
+    from .api import execute
     from .contract import canonical
 
     command = opts.pop("command")
-    name = "blender" if command == "render" else command
     try:
-        # Loading all command modules takes a second; keep unrelated solvers off the static path.
-        run = getattr(import_module(f"{__package__}.{HOME.get(name, name)}"), name)
-        result = run(**opts)
+        result = execute(command, **opts)
         ok = result.get("technical_pass", True)
         print(canonical(dict(ok=ok, command=command, **result)))
         return 0 if ok else 1

@@ -3,6 +3,7 @@ import io
 import json
 import math
 import struct
+from typing import Any
 
 import numpy as np
 import pytest
@@ -48,7 +49,7 @@ def _document():
     views = [blob.add(positions.tobytes()), blob.add(np.array([0, 1, 2, 2, 1, 3], np.uint16).tobytes()),
              {**blob.add(interleaved), "byteStride": 8}, blob.add(_image("PNG", (3, 2))), blob.add(_image("JPEG", (5, 7)))]
     half = math.sqrt(0.5)
-    nodes = [{"name": "root", "translation": [0, 1, 0], "rotation": [0, 0, half, half], "children": [1, 4]},   # z のまわりに 90°
+    nodes: list[dict[str, Any]] = [{"name": "root", "translation": [0, 1, 0], "rotation": [0, 0, half, half], "children": [1, 4]},   # z のまわりに 90°
              {"name": "hips", "translation": [1, 0, 0], "scale": [2, 2, 2], "children": [2]},
              {"name": "spine", "translation": [0, 0, 2]},
              {"name": "Body", "mesh": 0, "skin": 0},

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advance, atTime, clock, frame, loadTimings, problems, saveData, seekTime, tapRows } from "../../src/mv_pipeline/song_review.mjs";
+import { advance, atTime, clock, frame, loadTimings, problems, saveData, seekTime, tapRows } from "../../src/mv_pipeline/ui/song_review.mjs";
 
 const sample = () => [
   {id: "lyric-001", text: "one", start_s: 0.18, end_s: 1},

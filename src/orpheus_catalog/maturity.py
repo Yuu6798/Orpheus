@@ -24,11 +24,48 @@ class MaturityAssessmentError(ValueError):
         self.errors = errors
 
 
+def _iter_maturity_shards():
+    root = files("orpheus_catalog").joinpath("maturity_d")
+    try:
+        entries = list(root.iterdir())
+    except (FileNotFoundError, NotADirectoryError, OSError):
+        return []
+    return sorted(
+        (entry for entry in entries if entry.name.endswith(".json") and entry.is_file()),
+        key=lambda item: item.name,
+    )
+
+
+def _extract_shard_assessments(shard: Any, name: str) -> list[Any]:
+    if not isinstance(shard, dict):
+        raise ValueError(f"{name}: JSON object が必要です")
+    if "assessments" in shard:
+        allowed = {"assessments", "schema_version"}
+        if not set(shard) <= allowed:
+            raise ValueError(f"{name}: 未知のトップレベル欄があります: {sorted(set(shard) - allowed)}")
+        if "schema_version" in shard and shard["schema_version"] != ASSESSMENT_SCHEMA:
+            raise ValueError(f"{name}: schema_version が不正です: {shard['schema_version']}")
+        rows = shard["assessments"]
+        if not isinstance(rows, list):
+            raise ValueError(f"{name}: assessments は配列が必要です")
+        return rows
+    if "ids" in shard:
+        return [shard]
+    raise ValueError(f"{name}: 'assessments' 配列または単一の査定レコードが必要です")
+
+
 def load_assessments() -> dict[str, Any]:
-    """配布物に同梱した評価記録を読む。素材・外部サービスにはアクセスしない。"""
+    """配布物に同梱した評価記録（ルートおよび maturity_d/*.json シャード）を読む。素材・外部サービスにはアクセスしない。"""
     resource = files("orpheus_catalog").joinpath("maturity_assessments.json")
     try:
-        return parse_record(resource.read_text(encoding="utf-8"))
+        document = parse_record(resource.read_text(encoding="utf-8"))
+        if isinstance(document, dict) and isinstance(document.get("assessments"), list):
+            merged = list(document["assessments"])
+            for entry in _iter_maturity_shards():
+                shard = parse_record(entry.read_text(encoding="utf-8"))
+                merged.extend(_extract_shard_assessments(shard, entry.name))
+            document["assessments"] = merged
+        return document
     except (OSError, ValueError) as error:
         raise MaturityAssessmentError([{"code": "UNREADABLE_MATURITY_ASSESSMENTS",
                                         "reason": str(error)}]) from error

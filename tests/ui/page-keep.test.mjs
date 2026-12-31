@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {afterEach, test} from "node:test";
-import {keeper, shelf} from "../../src/mv_pipeline/page_keep.mjs";
+import {keeper, shelf} from "../../src/mv_pipeline/ui/page_keep.mjs";
 
 const g = /** @type {any} */ (globalThis);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));

@@ -1,0 +1,948 @@
+{
+  "assessments": [
+    {
+      "ids": [
+        "orpheus.capabilities",
+        "orpheus.search",
+        "orpheus.show",
+        "orpheus.workflows",
+        "orpheus.schema",
+        "orpheus.validate",
+        "orpheus.doctor",
+        "orpheus.docs",
+        "orpheus.evaluations"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "探す・読む・確かめる入口。合成の登録表と、繰り返しの検索の記録で確かめている。",
+      "scope": "登録内容の検索・表示・検証、実行前提の軽い検査、資料の節の取り出し。生成物は作らない。",
+      "evidence": [
+        {
+          "path": "docs/capabilities.md",
+          "section": "# AI向け能力カタログ",
+          "summary": "使える命令と、返す形。"
+        },
+        {
+          "path": "tests/test_capability_catalog.py",
+          "section": "def test_production_check_headings",
+          "summary": "資料の見出しから担当の命令へ届くことを確かめる。"
+        },
+        {
+          "path": "tests/test_catalog_tools.py",
+          "section": "def test_orpheus_lists_its_own_commands_and_declares_every_effect",
+          "summary": "自分の命令も登録から漏れないことを確かめる。"
+        }
+      ],
+      "limitations": [
+        "検索の順位は登録した語に依存し、未知の言い回しへの当たりやすさは保証しない。doctor は起動と版だけを調べ、描画の成功は示さない。"
+      ],
+      "promotion_criteria": [
+        "応答の版ごとの互換方針を定め、別の利用者が書いた問いで、候補に入った割合を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "orpheus.formats"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "登録簿とソースの突き合わせを、全部の形式で試験した。導入しただけの環境では、ソースとの照合は使えない。",
+      "scope": "Orpheus が読み書きする JSON の形式の名前・版・欄・書く所・読む所・JSON Schema を引く。読み取りだけを行う。",
+      "evidence": [
+        {
+          "path": "docs/formats.md",
+          "section": "# JSON の形式の一覧と移し方",
+          "summary": "引き方と、人が書く欄・ソースから拾う欄の区別。"
+        },
+        {
+          "path": "tests/test_formats.py",
+          "section": "def test_every_format_in_the_source_is_registered",
+          "summary": "ソースにある版付きの形式が、漏れなく登録されていることを確かめる。"
+        }
+      ],
+      "limitations": [
+        "書く所・読む所は、ソースの字面から拾う。実行時に組み立てた名前や、別の名前で渡した値は拾えないことがある。"
+      ],
+      "promotion_criteria": [
+        "形式の追加と版上げを 2 回以上、登録簿の検査を通しながら行い、漏れが出ないことを確かめる。"
+      ]
+    },
+    {
+      "ids": [
+        "orpheus.readiness"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "条件ごとに欠けを作り、対応する理由だけが出ることを試験した。昇格に実際に使ったことは無い。",
+      "scope": "実制作検証済みの操作ごとに、安定契約へ上げる条件のうち機械で分かるものを調べる。成熟度は書き換えない。",
+      "evidence": [
+        {
+          "path": "docs/maturity.md",
+          "section": "### 昇格の準備状況を確かめる",
+          "summary": "調べる条件、記録の書き方、利用者の承認が要ること。"
+        },
+        {
+          "path": "tests/test_promotion.py",
+          "section": "def test_each_missing_condition_blocks_by_its_own_name",
+          "summary": "欠けた条件ごとに、別の理由で止まる。"
+        }
+      ],
+      "limitations": [
+        "テストの有無は、テストの中に命令の名前が出るかで見る。その内容が十分かは人が読む。準備ができたという結果は、昇格の承認ではない。"
+      ],
+      "promotion_criteria": [
+        "利用者が承認する最初の昇格で使い、機械の条件と人の判断の食い違いを記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "app.start"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "音源・歌詞・画像の組を画面から渡す処理は試験済み。Windows の画面を人が操作した記録は、限られた環境だけ。",
+      "scope": "起動画面から mv song と同じ処理を呼ぶ。--check は画面を出さずに環境を調べる。",
+      "evidence": [
+        {
+          "path": "docs/song.md",
+          "section": "## 画面から始める",
+          "summary": "準備、画面の操作、--check の使い方。"
+        },
+        {
+          "path": "tests/test_start.py",
+          "section": "def test_new_song_keeps_paths_and_order_without_shell_interpolation",
+          "summary": "選んだファイルと順番を、そのまま処理へ渡す。"
+        }
+      ],
+      "limitations": [
+        "Tk の無い環境では使えない。署名の無いプログラムを止める設定の PC では、起動前に Python が止まることがある。"
+      ],
+      "promotion_criteria": [
+        "別の PC で、初回の準備から書き出しまでを画面だけで通し、止まった所を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "script.demucs_separate"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "外部ツールの呼び出しだけを受け持つ。分離の結果が安定するかは、この接続では確かめていない。",
+      "scope": "導入済みの Demucs を 1 回動かし、ボーカルの 1 本を決めた場所へ置く。",
+      "evidence": [
+        {
+          "path": "docs/adapters.md",
+          "section": "## 同梱の接続スクリプト",
+          "summary": "run-adapter に渡す設定の例。"
+        }
+      ],
+      "limitations": [
+        "初回は重みの取得で通信する。Demucs は本体の依存に含まれず、専用の試験も無い。"
+      ],
+      "promotion_criteria": [
+        "導入済みの環境で実曲を 1 曲通し、同じ入力の 2 回の結果と、後段の整列までの成否を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "script.qwen_align"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "字と行の対応付けは試験済み。モデルを動かす部分は自動の試験に入っていない。",
+      "scope": "手元に置いたモデルで強制整列し、行の時刻を推定（model）として書く。",
+      "evidence": [
+        {
+          "path": "docs/adapters.md",
+          "section": "## 同梱の接続スクリプト",
+          "summary": "準備と実行例。"
+        },
+        {
+          "path": "tests/test_qwen_mapping.py",
+          "section": "def test_token_crossing_line_does_not_guess_boundary",
+          "summary": "行をまたぐ語の境目を推測しない。"
+        }
+      ],
+      "limitations": [
+        "推定した時刻で、歌い出しの正しさは試聴で確かめる。モデルと torch は本体の依存に含まれない。"
+      ],
+      "promotion_criteria": [
+        "人が決めた歌い出しのある曲で、別のモデルや整列との差を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "script.suno_align"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "実際の応答 1 曲分（7 行）で、以前の変換と秒が一致した。歌い出しに合うかは確かめていない。",
+      "scope": "保存した応答だけを読み、行と語の時刻を共通形式に直す。通信しない。",
+      "evidence": [
+        {
+          "path": "docs/adapters.md",
+          "section": "## Sunoの語タイミング",
+          "summary": "行の分け方、対応の決め方、unknown にする条件。"
+        },
+        {
+          "path": "tests/test_suno_align.py",
+          "section": "def test_output_passes_mv_import_alignment",
+          "summary": "出力をそのまま取り込めることを確かめる。"
+        }
+      ],
+      "limitations": [
+        "同じ歌詞の別の曲と取り違えても、字だけでは気づけない。"
+      ],
+      "promotion_criteria": [
+        "複数の曲で、応答の秒と、人が決めた歌い出しとの差を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "script.image_gemini"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "2026-12 に 7 回の計測と、1 作品の 39 回の制作で実際に送った。送受信の形は提供元しだいで変わる。",
+      "scope": "依頼の束 1 つを画像モデルへ送り、画像と記録を束へ戻す。--dry-run は送る内容の組み立てだけ。",
+      "evidence": [
+        {
+          "path": "docs/evaluations.md",
+          "section": "eval.external_image.nb3_trial.2026-12-10",
+          "summary": "6 種・7 回の実送信と、機械の計測。"
+        },
+        {
+          "path": "docs/handoff.md",
+          "section": "## 確かめたこと",
+          "summary": "制作 1 作品での使い方と回数。"
+        },
+        {
+          "path": "tests/test_image_gemini.py",
+          "section": "def test_external_uri_and_redirect_never_leak_api_key",
+          "summary": "鍵を許可した相手以外へ送らない。"
+        }
+      ],
+      "limitations": [
+        "API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。",
+        "単独で動かすと --allow-send の確認が無い。mv handoff run を通す。"
+      ],
+      "promotion_criteria": [
+        "別の作品で、失敗・再送・費用の見積もりまでを含む記録を残し、対応する API の版を決める。"
+      ]
+    },
+    {
+      "ids": [
+        "script.external_api"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "偽のサーバーで、予算の予約・累計・再試行の待ちを試験した。実際の請求額とは照合していない。",
+      "scope": "送った回数・トークン・秒の台帳を集計して表示する。送信はしない。画像・動画・検品のアダプタが、同じ部品で上限を確かめる。",
+      "evidence": [
+        {
+          "path": "docs/external-api.md",
+          "section": "# 外部 API の予算・台帳・再試行（`scripts/external_api.py`）",
+          "summary": "上限の指定、台帳の置き場所、集計の見方。"
+        },
+        {
+          "path": "tests/test_external_api.py",
+          "section": "def test_",
+          "summary": "予約・累計・再試行の試験。"
+        }
+      ],
+      "limitations": [
+        "金額は、利用者が渡した単価からの計算で、請求額ではない。台帳を渡さない実行は数えない。"
+      ],
+      "promotion_criteria": [
+        "実際の利用 1 か月分で、台帳の回数と提供元の記録を比べる。"
+      ]
+    },
+    {
+      "ids": [
+        "script.image_gemini_batch.submit",
+        "script.image_gemini_batch.status",
+        "script.image_gemini_batch.collect",
+        "script.image_gemini_batch.cancel"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "模した通信で、投入・確認・回収・取り消しと、鍵の送り先の制限を試験した。実際のバッチは送っていない。",
+      "scope": "複数の依頼の束を 1 つのバッチとして投入し、終わった結果を各束へ戻す。",
+      "evidence": [
+        {
+          "path": "docs/handoff.md",
+          "section": "## 2. 依頼の束・外部アダプタ・結果の取り込み（`request` / `run` / `take` / `check --job`）",
+          "summary": "バッチの使い方と、受け付けが不明なときの扱い。"
+        },
+        {
+          "path": "tests/test_image_gemini_batch.py",
+          "section": "def test_uncertain_submission_reserves_state_but_confirmed_refusal_can_retry",
+          "summary": "受け付けたか分からない投入を、勝手に繰り返さない。"
+        }
+      ],
+      "limitations": [
+        "API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。",
+        "投入の後に手元の記録を失うと、結果を束へ戻せない。"
+      ],
+      "promotion_criteria": [
+        "少数の束で実際に投入し、確認・回収・途中の取り消しまでを通す。"
+      ]
+    },
+    {
+      "ids": [
+        "script.image_standin",
+        "script.vlm_standin"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の返答だけを作る代役。画像の生成も検品もしない。",
+      "scope": "依頼と返答の形、記録、後段の検査を、送信なしで通すための道具。",
+      "evidence": [
+        {
+          "path": "docs/handoff.md",
+          "section": "## 確かめたこと",
+          "summary": "代役で依頼から検査までを通した範囲。"
+        },
+        {
+          "path": "docs/inspect.md",
+          "section": "## VLM（ニューラル品質評価）",
+          "summary": "検品の代役で返答の形を確かめる方法。"
+        }
+      ],
+      "limitations": [
+        "代役で通っても、実際のモデルの出来や応答の速さは分からない。"
+      ],
+      "promotion_criteria": [
+        "確認用の部品なので昇格の対象にしない。形式を変えるときは、実物のアダプタと一緒に直す。"
+      ]
+    },
+    {
+      "ids": [
+        "script.segment_rembg"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "rembg の代わりの部品で、マスクだけを受け取ることを試験した。本物の rembg とモデルは動かしていない。",
+      "scope": "検品のために人物のマスクを作る、外部プログラムの例。rembg を入れた別の Python で動かす。",
+      "evidence": [
+        {
+          "path": "docs/inspect.md",
+          "section": "## 緑背景でない動画（人物の切り抜き）",
+          "summary": "マスクの渡し方と、推定であることの記録。"
+        },
+        {
+          "path": "tests/test_inspect_foreground.py",
+          "section": "def test_the_rembg_example_asks_for_masks_only",
+          "summary": "代わりの部品で、呼び方と書き出しを確かめる。"
+        }
+      ],
+      "limitations": [
+        "切り抜きの正しさは分からない。初回にモデルを取得する通信が起きることがある。"
+      ],
+      "promotion_criteria": [
+        "実際の動画で rembg を動かし、マスクの漏れ・欠けを目で見て、検品の結果への影響を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "script.segment_standin",
+        "script.repair_standin"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "受け渡しの形だけを確かめる代役。切り抜きも補間もしない。",
+      "scope": "検品の外部プログラム（切り抜き・コマの作り直し）の受け渡しを、送信も GPU も使わずに通す。",
+      "evidence": [
+        {
+          "path": "docs/inspect.md",
+          "section": "## 修正計画を実行する（`mv inspect repair`）",
+          "summary": "外部プログラムの依頼と返し方。"
+        },
+        {
+          "path": "tests/test_inspect_repair.py",
+          "section": "def test_given_frames_and_an_external_program_fill_the_segment",
+          "summary": "代役の出したコマで区間を埋める。"
+        }
+      ],
+      "limitations": [
+        "代役で通っても、実際の切り抜きや生成の出来は分からない。"
+      ],
+      "promotion_criteria": [
+        "確認用の部品なので昇格の対象にしない。形式を変えるときは、実物の道具と一緒に直す。"
+      ]
+    },
+    {
+      "ids": [
+        "script.video_standin"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の動画を返す代役。動画の生成はしない。",
+      "scope": "動画の依頼の束の受け渡し・記録・検査を、送信なしで通すための道具。",
+      "evidence": [
+        {
+          "path": "scripts/video_standin.py",
+          "section": "def main",
+          "summary": "合成の動画を返すだけの処理。"
+        }
+      ],
+      "limitations": [
+        "代役で通っても、実際のモデルの出来や応答の速さは分からない。"
+      ],
+      "promotion_criteria": [
+        "確認用の部品なので昇格の対象にしない。形式を変えるときは、実物のアダプタと一緒に直す。"
+      ]
+    },
+    {
+      "ids": [
+        "script.video_gemini_omni"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "模した通信で、送信の許可・再試行・中断を試験した。公開の記録に、実送信の計測は無い。",
+      "scope": "始点の画像と指示文を送り、動画 1 本または一覧の分を保存する。--allow-send が必須。",
+      "evidence": [
+        {
+          "path": "docs/video-gemini-omni.md",
+          "section": "# 外部動画生成アダプタ（Gemini Omni 1.2 Flash、`scripts/video_gemini_omni.py`）",
+          "summary": "安全の決まり、再試行の条件、使い方。"
+        },
+        {
+          "path": "tests/test_video_gemini_omni.py",
+          "section": "def test_post_is_not_repeated_on_an_uncertain_or_local_failure",
+          "summary": "受け付けが不明なときに、もう一度生成させない。"
+        }
+      ],
+      "limitations": [
+        "API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。",
+        "受け付け済みの生成は取り消せない。絵の一貫性や動きの良さは確かめない。"
+      ],
+      "promotion_criteria": [
+        "実際の送信で、成功・拒否・途中の失敗を記録し、後段の検品までつなぐ。"
+      ]
+    },
+    {
+      "ids": [
+        "script.vlm_claude"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "2026-11-07 に、了承のうえで実際の API へ送った。指摘の当たりやすさを語れる数は無い。",
+      "scope": "検品の依頼のコマと設定画を送り、指摘を推定として返す。--dry-run は送らない。",
+      "evidence": [
+        {
+          "path": "docs/inspect.md",
+          "section": "### 2 回目（同じ日。ユーザーの了承のうえで実際の API にも送った）",
+          "summary": "送った条件と、返った指摘の扱い。"
+        },
+        {
+          "path": "docs/inspect.md",
+          "section": "## VLM（ニューラル品質評価）",
+          "summary": "設定、送信の許可、返答の形。"
+        }
+      ],
+      "limitations": [
+        "API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。",
+        "anthropic の SDK は本体の依存に含まれない。指摘は推定で、人の判定の代わりにならない。"
+      ],
+      "promotion_criteria": [
+        "人が付けた正解と照らし、拾えた数と誤りの数を、機械の検査と分けて記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "script.vlm_gemini",
+        "script.vlm_openai_compat"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "偽のサーバーで、送る形・返答の読み取り・上限・再試行を試験した。実際の API や手元のモデルでは試していない。",
+      "scope": "検品の依頼の束を、Gemini か OpenAI 互換の口へ送り、返答を決まった形に直す。",
+      "evidence": [
+        {
+          "path": "docs/inspect.md",
+          "section": "## VLM（ニューラル品質評価）",
+          "summary": "設定、送信の許可、上限と台帳、キャッシュ。"
+        },
+        {
+          "path": "tests/test_inspect_vlm_adapters.py",
+          "section": "def test_gemini_request_and_reply_keep_the_key_out",
+          "summary": "鍵を記録に残さず、箱の座標を戻す。"
+        },
+        {
+          "path": "tests/test_inspect_vlm_adapters.py",
+          "section": "def test_a_local_openai_style_server_is_used_only_on_this_machine",
+          "summary": "手元の外へは、指定が無いと送らない。"
+        }
+      ],
+      "limitations": [
+        "指摘の正しさと、モデルごとの応答の癖は分からない。Gemini は素材を外へ送り、費用が発生する。"
+      ],
+      "promotion_criteria": [
+        "利用者の了承のうえで実際の相手に同じ検品を送り、返答の形・上限・記録が保たれることを確かめる。"
+      ]
+    },
+    {
+      "ids": [
+        "tool.gpu_job.pack",
+        "tool.gpu_job.simulate",
+        "tool.gpu_job.status",
+        "tool.gpu_job.stop",
+        "tool.gpu_job.collect"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "手元の 3 例で、内容の照合・不備の検出・停止を試した。GPU の起動と転送は対象に含まない。",
+      "scope": "渡すファイルの荷造り、指紋の確認、模擬の実行、回収の照合。通信も外部プログラムの起動もしない。",
+      "evidence": [
+        {
+          "path": "docs/evaluations.md",
+          "section": "eval.production.gpu-rehearsal.2026-12-22",
+          "summary": "3 例の入力量、一致したファイル、不備の検出数。"
+        },
+        {
+          "path": "docs/recipes/gpu-rehearsal.md",
+          "section": "## 予算と停止",
+          "summary": "上限の決め方と、止めたときの扱い。"
+        },
+        {
+          "path": "tests/test_gpu_job.py",
+          "section": "def test_no_partial_collection",
+          "summary": "一部だけの結果を回収しない。"
+        }
+      ],
+      "limitations": [
+        "停止は手元の模擬だけに効く。実際の費用・処理時間・認証は確かめない。"
+      ],
+      "promotion_criteria": [
+        "承認された実際の起動 1 回で、見積もりと実績、停止、回収の照合を比べる。"
+      ]
+    },
+    {
+      "ids": [
+        "tool.gpu_launch.check",
+        "tool.gpu_launch.pack",
+        "tool.gpu_launch.verify",
+        "tool.gpu_launch.plan",
+        "tool.gpu_launch.run",
+        "tool.gpu_launch.recover",
+        "tool.gpu_launch.list",
+        "tool.gpu_launch.stop",
+        "tool.gpu_launch.close-by-hand",
+        "tool.gpu_launch.reconcile",
+        "tool.gpu_launch.colab-export",
+        "tool.gpu_launch.colab-import"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料を照合した。実素材と実際の提供元では動かしていない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "手元の別プロセスと、代役の RunPod・ssh・物置きで、受け渡し・上限・再開・停止の確認を試験した。本物の提供元では一度も動かしていない。",
+      "scope": "契約に書いた命令を、手元・SSH 先・RunPod で動かして出力を受け取り、停止を確かめる。Colab はノートブックの書き出しと結果の照合だけ。",
+      "evidence": [
+        {
+          "path": "docs/recipes/gpu-rehearsal.md",
+          "section": "## 実際のジョブを動かす",
+          "summary": "確かめた範囲と、契約・計画・停止の手順。"
+        },
+        {
+          "path": "tests/test_gpu_job_run.py",
+          "section": "def test_runpod_budget_is_checked_before_creating",
+          "summary": "代役の提供元で、上限を超える計画では作成の要求を送らない。"
+        },
+        {
+          "path": "tests/test_gpu_job_stop.py",
+          "section": "def test_a_stop_while_the_create_request_is_in_flight",
+          "summary": "代役の提供元で、作成の要求中に来た停止の指示を落とさない。"
+        }
+      ],
+      "limitations": [
+        "本物の RunPod・SSH 先・Colab・GPU・コンテナは未確認。run は素材を送り、課金が始まる。",
+        "Colab は自動で操作せず、費用の上限も効かない。close-by-hand は人の確認を記録するだけで、道具は確かめない。"
+      ],
+      "promotion_criteria": [
+        "承認された小さな入力と低い上限で、実際の提供元を 1 回通し、請求の画面で停止と費用を確かめる。"
+      ]
+    },
+    {
+      "ids": [
+        "tool.preview"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "同じ入力から同じ ZIP ができること、余分なファイルや改変を拒むことを試験した。配布先の PC での記録は限られる。",
+      "scope": "公開用の合成見本と固定した依存だけで、体験版の ZIP を作る。--verify は作った ZIP の中身を照合する。",
+      "evidence": [
+        {
+          "path": "docs/capabilities.md",
+          "section": "## `mv` と `model3d` の外の入口",
+          "summary": "起動の仕方と、副作用。"
+        },
+        {
+          "path": "tests/test_browser_preview.py",
+          "section": "def test_archive_round_trip_is_exact_and_repeatable",
+          "summary": "同じ入力から同じ ZIP になる。"
+        },
+        {
+          "path": "tests/test_windows_preview.py",
+          "section": "def test_pin_the_local_wheel_and_every_dependency",
+          "summary": "配布物と依存をハッシュで固定する。"
+        }
+      ],
+      "limitations": [
+        "ZIP には署名を付けない。受け取った PC の保護機能で止まることがある。"
+      ],
+      "promotion_criteria": [
+        "配布に使う版を、別の Windows の PC で展開から書き出しまで通す。"
+      ]
+    },
+    {
+      "ids": [
+        "tool.blind_review.make",
+        "tool.blind_review.score"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成のファイルで、左右の入れ替えと集計を試験した。人が見比べた記録はまだ無い。",
+      "scope": "2 つの出力を、作り手を伏せて見比べる一式を作り、回答を数える。どちらが良いかの結論は出さない。",
+      "evidence": [
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 人が見比べる盲検（`tools/blind_review.py`）",
+          "summary": "一式の作り方、鍵の扱い、数え方。"
+        },
+        {
+          "path": "tests/test_blind_review.py",
+          "section": "def test_votes_are_counted_by_origin_not_by_side",
+          "summary": "左右を入れ替えても、中身ごとに正しく数える。"
+        }
+      ],
+      "limitations": [
+        "絵柄や字の癖から作り手が分かることは防げない。動画の長さや音量の違いもそのまま残る。人数が少ないと、差があるとは言えない。"
+      ],
+      "promotion_criteria": [
+        "作り手を知らない人が実制作の組を見比べ、回答の記録から集計まで通す。"
+      ]
+    },
+    {
+      "ids": [
+        "tool.check_golden",
+        "tool.compare_sequences"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "開発中に、同じ PC で前後の版の出力を比べる道具。制作には使わない。",
+      "scope": "決めた版を隔離した場所で動かし、出力の一致と時間を調べる。",
+      "evidence": [
+        {
+          "path": "docs/setup.md",
+          "section": "## 開発とテスト",
+          "summary": "基準の版と比べる手順。"
+        },
+        {
+          "path": "docs/capabilities.md",
+          "section": "## `mv` と `model3d` の外の入口",
+          "summary": "起動の仕方と、副作用。"
+        }
+      ],
+      "limitations": [
+        "比べる版はコードに書いてある。基準の版が動かない環境では使えない。別の PC の間の一致は示さない。"
+      ],
+      "promotion_criteria": [
+        "基準の版を替えるときに、替えた理由と、差が出たコマを記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.laplace_film"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "見本の譜面と人形で、譜面から動画までを空のフォルダーから通した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "通しで確かめたのは見本の譜面と人形だけ。実キャラクターでは、目と口を描き替える所が別の台本になる。",
+      "scope": "譜面、骨格に合わせた動き、揺れを含む人物、踊り手について行くカメラ、描画、曲を重ねた動画までの受け渡し。",
+      "evidence": [
+        {
+          "path": "docs/recipes/laplace-film.md",
+          "section": "## まず見本を通す",
+          "summary": "空のフォルダーから動画までの 1 つの命令と、できる物の一覧。"
+        },
+        {
+          "path": "docs/recipes/laplace-film.md",
+          "section": "## できないこと",
+          "summary": "表情、景色、カット、人数の限界。"
+        }
+      ],
+      "limitations": [
+        "1 人、1 カット、夜の水辺だけ。踊りの良し悪しと絵の採否は判定しない。"
+      ],
+      "promotion_criteria": [
+        "実制作 1 本を、譜面から動画までこの順で通し、動きと絵の採否まで記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.daedalus",
+        "daedalus.build",
+        "daedalus.measure",
+        "daedalus.verify",
+        "daedalus.replay",
+        "daedalus.freeze",
+        "daedalus.blender",
+        "daedalus.render",
+        "daedalus.recipe"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "現行のコード・テスト・資料と、非公開の実素材での照合の記録を突き合わせた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "実キャラクター 3 体で組み立てから model3d の受け渡しまでを確かめたのは、作り方の部品（craft）・表情・動きを入れる前の実装。今の実装では、合成の人形と、実キャラクター 2 体の部品ごとの照合まで。",
+      "scope": "画素単位の断面・毛束・層マスクからの組み立て、塗膜とリグ、表情、髪と布の揺れ、立つ・歩く・走る、崩れを見る姿勢、GLB・VRM の書き出し、同じ枠での比較、EEVEE の試写、凍結と再生成、model3d への受け渡し。 特定の両袖と髪の鎖を持つ人物での接触補正。",
+      "evidence": [
+        {
+          "path": "docs/daedalus.md",
+          "section": "## 確かめたこと",
+          "summary": "実キャラクター 3 体での組み立て・照合・凍結・受け渡しの記録と、測った限界。"
+        },
+        {
+          "path": "docs/daedalus-craft.md",
+          "section": "## 確かめたことと、まだ無い物",
+          "summary": "2 体の台本を部品に差し替えた照合、表情・揺れ・歩きの照合、初見の読み手の試し、まだ無い物。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_move.py",
+          "section": "def test_legs_stay_inside_the_skirt",
+          "summary": "見本の人形が歩き出して止まるまで、脚がスカートの面から 4 mm より深く出ないことを確かめる。"
+        },
+        {
+          "path": "tools/daedalus/tests/test_workflow.py",
+          "section": "def test_surface_checks_use_posed_samples_and_original_face_ids",
+          "summary": "動いた姿勢の面を、元の面の番号のまま model3d の検査へ渡す。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 両袖の接触と旋回後の原画の追加",
+          "summary": "固定したカメラで旋回する人物の袖、髪、裾、瞳と足裏を測った。"
+        }
+      ],
+      "limitations": [
+        "独立した Python 3.13 の環境が要る。組立コードを実行するので、信頼できる設計書に限る。",
+        "バイト一致は、同じ実行環境で作った一式が対象。GPU と Blender の描画は、同じ枠で差を見る。",
+        "重ね着の検査は指定した対応点に限り、揺れは重ねた布どうしの当たりを計算しない。歩きは平らな床をまっすぐ進むだけ。動きと絵の採否は人が決める（accepted は常に false）。",
+        "Windows の 260 文字の上限に近い深い出力先では、model3d run の一時展開が失敗しうる。ほかの OS での実制作は未確認。",
+        "部位別の先読みは無風の1カットで検証した。微小な貫入が残り、布の頂点差分は骨だけでは復元できない。"
+      ],
+      "promotion_criteria": [
+        "今の実装で、実キャラクターの制作 1 本を、組み立てから描画の照合まで通して記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.terpsichore"
+      ],
+      "maturity": "experimental",
+      "reason": "保存した観測点での比較計算と別の描画例での動作復元を照合した。異なる実写撮影条件での推定精度は未確認。",
+      "scope": "拍からの生成、単眼の観測点の統合と姿勢推定、対応する骨格への移植、Blender の中立骨格と既存の人型の骨格への書き戻し、試写、参照区間との同期比較、腕と衣装の全コマの検査。",
+      "evidence": [
+        {
+          "path": "docs/terpsichore.md",
+          "section": "確かめたこと",
+          "summary": "保存した動きと移植結果、BVH と関節表、試写の受け渡し、位置・投影角・時差の再計算を照合した。"
+        }
+      ],
+      "limitations": [
+        "単眼の奥行きは推定。画面上の足の戻りから接地力は分からない。推定に用いた点との残差は独立した精度評価ではない。",
+        "既存の骨格への書き戻しと、テンポの変化・振付の型・足首の高さの指定は、合成の骨格と投影でだけ確かめた。皮膚や衣装の曲がり方は見ない。"
+      ],
+      "promotion_criteria": [
+        "別の映像と別の体格で入力、補正、接地、投影、書き戻しを再検証する。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.delivery"
+      ],
+      "maturity": "verified",
+      "reason": "同じ実作品 2 本の区間からマスター、確認版、分割納品物まで段階ごとの再現記録がある。",
+      "scope": "区間結合→音付け→容量上限の確認版→分割とチェックサム。任意の gate/sheet を全て実施済みとは扱わない。",
+      "evidence": [
+        {
+          "path": "docs/deliver.md",
+          "section": "実制作との比較",
+          "summary": "同一 Shorts 2 本で join、review-copy、split を行い、マスター・片・bat・checksum の一致と確認版の容量・コマ数・SSIM を照合。"
+        }
+      ],
+      "limitations": [
+        "作品採用・外部への公開送信は含めない。",
+        "任意工程の gate check のしきい値校正や sheet の全オプションの確認を引き上げない。"
+      ],
+      "promotion_criteria": [
+        "記載した保証範囲・入出力形式・版の互換性方針を正式に固定する。contracts/ への移動・変更が必要なら独立した明示的変更として扱う。",
+        "実制作の再現記録と対応する回帰検証を、その正式な保証範囲に対応付ける。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.external_renderer"
+      ],
+      "maturity": "external",
+      "reason": "外部レンダラーを呼ぶという分類を保持。接続の実制作確認は構成 leaf に記載する。",
+      "scope": "legacy 接続→join。外部描画本体はユーザーの構成による。",
+      "evidence": [
+        {
+          "path": "docs/fx.md",
+          "section": "区間を並べて描く（`--cuts`）",
+          "summary": "2 本の実制作区間と完成マスターの再現があり、接続部は verified 候補。"
+        }
+      ],
+      "limitations": [
+        "任意の外部レンダラーの品質・ネットワーク・副作用は Orpheus の検証に含めない。"
+      ],
+      "promotion_criteria": [
+        "external は成熟度の低さではなく外部依存の分類。接続ごとの verified 実績を別に記す。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.eye_rebuild"
+      ],
+      "maturity": "verified",
+      "reason": "同一の実頭部入力から 6 工程（export_mesh→check.eyes→eye_rig→eye_keys→vrm.look_at→render.eye_sheet）を 1 本の RecipeGraph で通し実行し、中間データ・入口制約・最終コンタクトシートの目視確認を完了したため。",
+      "scope": "白目板・球面瞳・既存のまばたき相対形状キーを持つ頭部 .blend と eye_geometry.json に対し、構造検査・目骨配置・目キー生成・VRM 視線設定・多視点確認シート生成までを連結実行する（Blender 5.2.4 LTS・VRM Add-on 4.10.5）。",
+      "evidence": [
+        {
+          "path": "docs/model3d/eyes.md",
+          "section": "目の骨を球の中心へ（`model.eye_rig`）",
+          "summary": "目リグ・目キー・VRM 視線・確認シートの各工程仕様を記載。"
+        },
+        {
+          "path": "docs/model3d/eyes.md",
+          "section": "目の作り直し工程の通し確認（`workflow.eye_rebuild`・2026-11-27）",
+          "summary": "2026-11-27、同一の実頭部 .blend と eye_geometry.json へ 6 工程を 1 本の RecipeGraph で通し実行し全工程 succeeded（eye_rig 401 瞳頂点、eye_keys 4 まばたき補正＋8 キー追加、vrm.look_at 2.8648°/1.1459°、eye_sheet 3 姿勢×2 視点 6 面 JPG 目視確認）。入口制約（既存まばたきキー必須・重複キー拒否）も実測固定。"
+        }
+      ],
+      "limitations": [
+        "入口の頭メッシュには既存のまばたき相対形状キーが必要で、iris_* / eye_wide_* と同名キーが既にある場合は重複エラーで停止する。",
+        "閉眼時のはみ出しや視線移動の自然さは最終コンタクトシートを目視して人が判断する。"
+      ],
+      "promotion_criteria": [
+        "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.inspect_and_repair"
+      ],
+      "maturity": "experimental",
+      "reason": "実動画の修正・再検品は記録されているが、検出の有効性・全経路の適用範囲は限定される。",
+      "scope": "異常候補→人の判定→修正対象と代表コマ→修正版の再検品。",
+      "evidence": [
+        {
+          "path": "docs/inspect.md",
+          "section": "2 回目（同じ日。ユーザーの了承のうえで実際の API にも送った）",
+          "summary": "trim で対象外にした変化を確認し、単純なコマ差替え・補間で直らない実異常を記録。提案する修正方法も見直した。"
+        }
+      ],
+      "limitations": [
+        "自動再生成を実行する機能ではない。",
+        "合成／注入した異常の成功だけで実作品の検出性能を宣言しない。"
+      ],
+      "promotion_criteria": [
+        "対象作品で人が認めた破綻を修正し、同一素材に対する再検品・見落とし・意図した演出の扱いを記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.longform_narration"
+      ],
+      "maturity": "experimental",
+      "reason": "部品の利用実績はあるが、現 timeline 経路を含む長尺朗読全体の実制作記録を確認できない。",
+      "scope": "章ごとの画像→fx timeline→任意字幕→区間結合→確認版。",
+      "evidence": [
+        {
+          "path": "src/orpheus_catalog/capability_workflows.py",
+          "section": "workflow.longform_narration",
+          "summary": "必須の fx.timeline.render と deliver.join を持つが、長尺完成物の証跡への参照はない。"
+        },
+        {
+          "path": "docs/fx.md",
+          "section": "演出の hooks（火・空と天気・明かり）",
+          "summary": "現 timeline の全体比較は合成画・スタブを含む。"
+        }
+      ],
+      "limitations": [
+        "他の実制作スクリプトで朗読動画を完成させたことをこの workflow の検証実績に流用しない。"
+      ],
+      "promotion_criteria": [
+        "実朗読音声と章画像を使い、現在の timeline と join で必要尺を出力し、章境界・音・字幕・修正区間の再生成を確認する。"
+      ]
+    },
+    {
+      "ids": [
+        "workflow.shorts_from_timeline"
+      ],
+      "maturity": "verified",
+      "reason": "実作品の縦の Shorts 1 本を、今の main で必須の段から元データまで通し、ユーザーが採用した元データとバイト単位で一致した。",
+      "scope": "本編の fx timeline の写しの区間を縦用の spec に差し替えて描き（render）、歌詞と終わりのカードの透過連番を重ね（overlay）、同じ区間の音を付ける（join）までのつながり。",
+      "evidence": [
+        {
+          "path": "docs/fx.md",
+          "section": "本編の timeline から縦の Shorts を作る",
+          "summary": "2026-11-21、実作品の縦の Shorts（807 コマ）を、制作と同じ入力で render → overlay → join まで今の main で通し、timeline.mp4・overlay.mp4・元データ（採用版）が制作のものとバイト単位で一致。もう 1 本（838 コマ）は制作で同じ順に書き出し、各段 technical_pass。"
+        }
+      ],
+      "limitations": [
+        "1 つの作品の 2 本での実績。動画のショット・拍の脈を含む縦の区間は通していない。",
+        "この照合の 2 本では、顔の見切れ・字と札の置き場は人が見て決めた。数える道具（mv gate faces と、mv gate check の face_cut・overlay）は照合の後（2026-11-21）に足したもので、この照合には入っていない。",
+        "plan・sheet・review-copy・split の段は、この照合に入れていない（review-copy と split はそれぞれの操作で照合済み）。"
+      ],
+      "promotion_criteria": [
+        "記載した保証範囲・入出力形式・版の互換性方針を正式に固定する。contracts/ への移動・変更が必要なら独立した明示的変更として扱う。",
+        "実制作の再現記録と対応する回帰検証を、その正式な保証範囲に対応付ける。"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,251 @@
+{
+  "assessments": [
+    {
+      "ids": [
+        "aether.shot",
+        "aether.preview"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-28",
+      "review_basis": "合成素材で上下の余白と差分を含む試写の再生成を確認した。実キャラクター 1 体で代表 4 コマの試写と本描画の色・深度を照合した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "静止時の高さを基準とする画角や、端に触れた画素の通知だけでは、動く人物の収まりを判断できない。",
+      "scope": "指定した画角と余白からのカメラ生成、選んだコマと列の試写、差分の重ね合わせと再生成。",
+      "evidence": [
+        {
+          "path": "docs/aether.md",
+          "section": "## 画角と余白からカメラを作る",
+          "summary": "姿勢列の長さ、画角と余白の指定、動きの確認範囲。"
+        },
+        {
+          "path": "docs/aether.md",
+          "section": "## 代表コマで背景・塗膜・合成を比べる",
+          "summary": "差分を使う試写と、列ごとの確認箇所。"
+        },
+        {
+          "path": "tools/aether/tests/test_shot.py",
+          "section": "def test_asymmetric_margins_match_world_vertical_axis",
+          "summary": "仰角が違うときの上下の余白の投影。"
+        },
+        {
+          "path": "tools/aether/tests/test_preview.py",
+          "section": "def test_all_layers_match_production_and_report_coverage",
+          "summary": "合成素材で背景と合成の色・深度を本描画と照合。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 回り込みの試写と本描画を同じコマで比べる",
+          "summary": "回り込み 60 コマのうち 4 コマで、等倍の試写と本描画のカラー・深度 PNG が一致。"
+        }
+      ],
+      "limitations": [
+        "静止時の縦の範囲を基準にする。人物の横幅や、動いた手足と髪の全コマの収まりは保証しない。省いた列の検査はしない。"
+      ],
+      "promotion_criteria": [
+        "実制作で作ったカメラの試写を元に構図を調整し、動きの大きいコマと仕上がりの両方を確認した記録を残す。"
+      ]
+    },
+    {
+      "ids": [
+        "aether.keyflow"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-30",
+      "review_basis": "合成リグの表面投影で本描画との原画一致と保存枚数を検査し、直列・並列・区間再利用の全ファイルを照合した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "両方の原画で隠れた面の色は復元できない。どの区間に原画を足すかは映像で判断する。",
+      "scope": "計画済みの単一カットを表面投影で試写し、色の連番だけを保存する。保存済みの原画を入力する従来の経路では部位別の透過原画、深度出力、主線と輪郭の距離場にも対応する。",
+      "evidence": [
+        {
+          "path": "docs/aether.md",
+          "section": "## 原画と深度から中割りする",
+          "summary": "入力の単位、原画区間の分割と限界。"
+        },
+        {
+          "path": "tools/aether/tests/test_surface_preview.py",
+          "section": "def test_keys_match_production_without_writing_transient_passes",
+          "summary": "本描画と試写の原画を照合し、試写の画像保存が完成した色連番に限られることを検査する。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 表面投影の試写で原画と保存枚数を照合する",
+          "summary": "合成カットでの出力と区間再利用の照合。"
+        },
+        {
+          "path": "tools/aether/tests/test_keyflow.py",
+          "section": "def test_all_files_match_across_workers",
+          "summary": "タイルをまたぐ合成素材で、原画の保存と全ファイルの一致を検査する。"
+        },
+        {
+          "path": "tools/aether/tests/test_layered_keys.py",
+          "section": "def test_share_projection_for_exact_keys_and_verified_passes",
+          "summary": "合成素材で予定した原画と全コマ描画の一致、部位別の深度、並列実行と再利用を照合する。"
+        }
+      ],
+      "limitations": [
+        "表面投影の試写は単色背景の人物を想定し、両端で隠れた面は復元できない。中間の深度は生成しない。初回はコンパイル時間がかかる。"
+      ],
+      "promotion_criteria": [
+        "動きと隠れ方の異なる複数のカットで全コマ直接描画との誤差と総時間を測定し、目視確認を残す。"
+      ]
+    },
+    {
+      "ids": [
+        "aether.laplace"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-30",
+      "review_basis": "見本の人形 24 コマと実キャラクター 84 コマで光の予測を全計算と比較。さらに実表面を灰色で描いた旋回 9 コマで影の測り直しと照明の輸送を分けて比較した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "予測の検算は光だけを見る。動きの成り立ち、構図、景色との合い方は人が動画を見て決める。",
+      "scope": "Daedalus の人物 1 人の 1 カットを、夜の水辺の中で全コマ描く。主な光の予測と検算、測り直し、続きからの再開と再生成。主カットの頂点に衣装の差分を足す。関節まわりの回転、カプセルによる影の測り直し、頂点列に沿う影や逆光の輸送を個別に選べる。",
+      "evidence": [
+        {
+          "path": "docs/aether.md",
+          "section": "## 光を前後から言い当てて描く",
+          "summary": "予測する所と測る所の分け方、設定、結果の確かめ方と限界。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 関節の回転、途中だけ通る影と照明の移動",
+          "summary": "実際の骨と表面での比較と、合成した影や縞模様での検査。"
+        },
+        {
+          "path": "tools/aether/tests/test_laplace_motion.py",
+          "section": "def test_transport_moves_light_over_stripes_without_moving_the_pigment",
+          "summary": "柄に触れず、明暗の移動だけを補間する合成試験。"
+        },
+        {
+          "path": "tools/aether/tests/test_laplace.py",
+          "section": "def test_past_and_future_are_checked_against_each_other",
+          "summary": "影が通り過ぎる人物で、検算の有無による誤差と、測り直した点の割合を比べる。"
+        },
+        {
+          "path": "tools/aether/tests/test_laplace.py",
+          "section": "def test_threads_do_not_matter",
+          "summary": "並列の数を変えても全部のコマが同じ。"
+        },
+        {
+          "path": "docs/aether.md",
+          "section": "## 袖の表面補正と旋回の試写",
+          "summary": "布の頂点移動を含めるときの入力の置き方と、原画を減らす試写の制限。"
+        }
+      ],
+      "limitations": [
+        "景色は夜の水辺の 1 種類、人物は 1 人。絵を描き替える目と口は読まない。予測で減るのは光の計算だけで、1 コマの時間の一部にとどまる。",
+        "布を渡す場合、メッシュの頂点順と単位、動きのコマ数を一致させる。",
+        "関節の回転には剛体の骨行列が必要。影の候補が広いと全点を測る。光の輸送は同一部品の辺をたどる指定列に限られる。"
+      ],
+      "promotion_criteria": [
+        "実制作 1 本で、譜面から動画までをこの命令で通し、動きと絵の採否まで記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "aether.demo"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-27",
+      "review_basis": "合成人物の前後を光球が通るデモで、背景・人物・単一空間の各工程の再生成を確かめた。",
+      "next_review": "合成素材か検査内容を変更するとき、または次回リリース前。",
+      "reason": "手元の素材を使わずに二通りの描画と受け渡しを試すための見本。",
+      "scope": "合成素材、描画、検証、再生成、mv dance 用の設計書の作成。",
+      "evidence": [
+        {
+          "path": "docs/aether.md",
+          "section": "## 合成素材で両方式を試す",
+          "summary": "デモを生成し、色と深度を見比べて再生成の結果を読む手順。"
+        },
+        {
+          "path": "tools/aether/tests/test_render.py",
+          "section": "def test_demo_runs_all_three_replays_and_emits_straight_character_plates",
+          "summary": "三工程の再生成の一致と、色とアルファを分けた人物の出力を照合。"
+        }
+      ],
+      "limitations": [
+        "合成デモの成功から実素材での見え方や採否は判断できない。"
+      ],
+      "promotion_criteria": [
+        "合成の見本として維持し、実素材の確認は各描画工程に記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "aether.bake",
+        "aether.stage",
+        "aether.render"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-29",
+      "review_basis": "合成素材で人物の粒子の受け渡し、背景の遮蔽深度と照明、人物と背景の前後関係を確かめた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "テストで確かめた合成素材以外の髪や薄布の境界、動く背景での遮蔽には目視確認が要る。",
+      "scope": "人物の粒子化、背景の16bit深度と照明の書き出し、人物・効果・背景の単一空間での描画。 単一空間での描画で、人物の一部の頂点に布の補正を足せる。",
+      "evidence": [
+        {
+          "path": "docs/aether.md",
+          "section": "## 描画方式の選び方",
+          "summary": "背景と人物を別々に描く場合と、一緒に描く場合の工程と仕上げへの渡し方。"
+        },
+        {
+          "path": "tools/aether/tests/test_render.py",
+          "section": "def test_inline_bake_and_file_handoff_match_even_after_relocation",
+          "summary": "その場での粒子化と保存済みの粒子を使った描画を、移動後にも照合。"
+        },
+        {
+          "path": "tools/aether/tests/test_stage.py",
+          "section": "def test_stage_cli_depth_light_snapshot_and_replay",
+          "summary": "背景の深度と照明、別の場所での再生成を検査。"
+        },
+        {
+          "path": "tools/aether/tests/test_render.py",
+          "section": "def test_one_depth_order_for_stage_and_character",
+          "summary": "人物と背景の前後が入れ替わるときの色と深度を照合。"
+        },
+        {
+          "path": "docs/aether.md",
+          "section": "## 袖の表面補正と旋回の試写",
+          "summary": "布の頂点移動を含めるときの入力の置き方と、原画を減らす試写の制限。"
+        }
+      ],
+      "limitations": [
+        "別の Python 環境が要る。別々に描いた深度を重ねるにはカメラ、コマ、距離範囲を揃える。",
+        "補正する部品は面上の粒子が必要。原画を減らす試写の中割りは深度合成に使えない。"
+      ],
+      "promotion_criteria": [
+        "実制作 1 本で人物の粒子化から合成と仕上げまで通し、髪や薄布の境界と遮蔽を確認した記録を残す。"
+      ]
+    },
+    {
+      "ids": [
+        "aether.verify",
+        "aether.replay",
+        "aether.freeze"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-27",
+      "review_basis": "合成素材で、出力の照合と移動後の再生成、凍結先の検証を確かめた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "同じ実装・環境でファイルを再現できる範囲を確認した。",
+      "scope": "入力・出力・実装・環境の照合、全ファイルの再生成比較と凍結。",
+      "evidence": [
+        {
+          "path": "docs/aether.md",
+          "section": "## 出力を照合する",
+          "summary": "対象ディレクトリの選び方と元の設計書・入力を含める検査。"
+        },
+        {
+          "path": "tools/aether/tests/test_contract.py",
+          "section": "def test_seal_relocate_and_freeze",
+          "summary": "作業場所を移したときの照合と凍結先の検査。"
+        }
+      ],
+      "limitations": [
+        "異なる OS や CPU でのバイト一致は保証しない。照合の成功は作品の採否を示さない。"
+      ],
+      "promotion_criteria": [
+        "実制作 1 本で凍結先から環境を復元し、全ファイルの再生成と入力変更の検出を記録する。"
+      ]
+    }
+  ]
+}

@@ -73,7 +73,7 @@ def main(argv=None):
             raise SystemExit(f"{name} は MToon の材質ではありません（VRM Add-on の mtoon1 が有効でない）")
         chosen.append((name, mtoon))
     before = read_factors(bpy.data.materials)
-    for name, mtoon in chosen:
+    for _name, mtoon in chosen:
         base, shade = restored(list(mtoon.pbr_metallic_roughness.base_color_factor),
                                list(mtoon.extensions.vrmc_materials_mtoon.shade_color_factor))
         mtoon.pbr_metallic_roughness.base_color_factor = base

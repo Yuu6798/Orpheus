@@ -10,7 +10,7 @@ from PIL import Image
 from mv_pipeline.fx import overlay
 from mv_pipeline.gate import frames_timeline, overlay_text
 from mv_pipeline.io import PipelineError
-from mv_pipeline.workflow_fx import _uncovered_lyrics
+from mv_pipeline.workflow.fx import _uncovered_lyrics
 
 SIZE = (32, 20)
 

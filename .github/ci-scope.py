@@ -39,6 +39,7 @@ NODE_FILES = {"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig
 RECORD_FILES = {f"src/orpheus_catalog/{name}" for name in (
     "catalog_tools.py", "evaluations.json", "formats.json", "maturity_assessments.json", "promotion.json",
     "tool_parameters.json")}
+RECORD_PREFIXES = ("src/orpheus_catalog/evaluations_d/", "src/orpheus_catalog/maturity_d/")
 LAUNCHER_FILES = {"Start-Orpheus.cmd", "Start-Orpheus.command", "Start-Orpheus.sh", "Windows-Help.html", "LICENSE", ".gitattributes"}
 DIST_HELPERS = {
     ".github/check-distribution.py",
@@ -62,7 +63,8 @@ def _apply_github(path: str, result: dict[str, bool]) -> bool:
     if path in DIST_HELPERS:
         _enable(result, "distribution")
         return True
-    if path in {".github/check-quality-limits.py", ".github/quality-limits.json", ".github/dependabot.yml"}:
+    if path in {".github/check-quality-limits.py", ".github/quality-limits.json", ".github/dependabot.yml",
+                ".github/check-ecosystem-pins.py"}:
         _enable(result, "python_desktop")
         return True
     if path == ".github/check-dependency-audit.py":
@@ -134,7 +136,7 @@ def _apply_src_and_assets(path: str, result: dict[str, bool]) -> bool:
         if path == "src/mv_pipeline/story/terpsichore_contract.py":
             _enable(result, "python_terpsichore")
         return True
-    if path in RECORD_FILES:
+    if path in RECORD_FILES or (path.startswith(RECORD_PREFIXES) and path.endswith(".json")):
         return True
     if path.startswith("src/orpheus_catalog/"):
         _enable(result, "distribution", "python_core_smokes", "python_desktop")

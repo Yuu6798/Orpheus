@@ -787,8 +787,8 @@
     "src/mv_pipeline/deliver.py"
    ],
    "readers": [
-    "src/mv_pipeline/workflow_fx.py",
-    "src/mv_pipeline/workflow_prepare.py"
+    "src/mv_pipeline/workflow/fx.py",
+    "src/mv_pipeline/workflow/prepare.py"
    ]
   },
   {
@@ -916,7 +916,7 @@
    "schemas": {},
    "writers": [
     "src/mv_pipeline/fx/runs.py",
-    "src/mv_pipeline/song_revision.py"
+    "src/mv_pipeline/song/revision.py"
    ],
    "readers": []
   },
@@ -1016,7 +1016,7 @@
     "0.1": "src/mv_pipeline/fx/fx_overlay_layers.schema.json"
    },
    "writers": [
-    "src/mv_pipeline/song.py",
+    "src/mv_pipeline/song/__init__.py",
     "tools/preview/samples.py"
    ],
    "readers": [
@@ -1090,7 +1090,7 @@
    "readers": [
     "src/mv_pipeline/deliver.py",
     "src/mv_pipeline/fx/runs.py",
-    "src/mv_pipeline/workflow_fx.py"
+    "src/mv_pipeline/workflow/fx.py"
    ]
   },
   {
@@ -1142,7 +1142,7 @@
     "src/mv_pipeline/fx/quick.py",
     "src/mv_pipeline/fx/quick_layout.py",
     "src/mv_pipeline/fx/spec.py",
-    "src/mv_pipeline/song.py",
+    "src/mv_pipeline/song/__init__.py",
     "src/mv_pipeline/story/compiler.py"
    ],
    "readers": [
@@ -1497,8 +1497,8 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/handoff.py",
-    "src/mv_pipeline/handoff_job.py"
+    "src/mv_pipeline/handoff/__init__.py",
+    "src/mv_pipeline/handoff/job.py"
    ],
    "readers": []
   },
@@ -1527,13 +1527,13 @@
    "current": "0.1",
    "key": "schema_version",
    "schemas": {
-    "0.1": "src/mv_pipeline/handoff_job.py:JOB_JSON_SCHEMA"
+    "0.1": "src/mv_pipeline/handoff/job.py:JOB_JSON_SCHEMA"
    },
    "writers": [
     "tools/daedalus/src/daedalus/drawn/kit.py"
    ],
    "readers": [
-    "src/mv_pipeline/handoff_job.py"
+    "src/mv_pipeline/handoff/job.py"
    ]
   },
   {
@@ -1547,7 +1547,7 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/handoff_packet.py"
+    "src/mv_pipeline/handoff/packet.py"
    ],
    "readers": [],
    "note": "0.1（絶対パスだけ）の控えも読める。版の名前では分けず、欄の有無で見分ける"
@@ -1563,7 +1563,7 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/handoff_job.py"
+    "src/mv_pipeline/handoff/job.py"
    ],
    "readers": [
     "scripts/gemini_batch_payload.py"
@@ -1579,17 +1579,17 @@
    "current": "0.1",
    "key": "schema_version",
    "schemas": {
-    "0.1": "src/mv_pipeline/handoff_job.py:RESULT_JSON_SCHEMA"
+    "0.1": "src/mv_pipeline/handoff/job.py:RESULT_JSON_SCHEMA"
    },
    "writers": [
     "scripts/image_gemini.py",
     "scripts/image_gemini_batch.py",
     "scripts/image_standin.py",
-    "src/mv_pipeline/handoff_job.py"
+    "src/mv_pipeline/handoff/job.py"
    ],
    "readers": [
     "scripts/image_gemini_batch.py",
-    "src/mv_pipeline/handoff_job.py"
+    "src/mv_pipeline/handoff/job.py"
    ]
   },
   {
@@ -1603,8 +1603,8 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/handoff_depth.py",
-    "src/mv_pipeline/handoff_unpack.py"
+    "src/mv_pipeline/handoff/depth.py",
+    "src/mv_pipeline/handoff/unpack.py"
    ],
    "readers": []
   },
@@ -1787,7 +1787,7 @@
    ],
    "readers": [
     "src/mv_pipeline/inspection/recall.py",
-    "src/mv_pipeline/workflow_inspection.py"
+    "src/mv_pipeline/workflow/inspection.py"
    ]
   },
   {
@@ -2192,7 +2192,7 @@
     "tools/model3d/src/model3d/ops/hand_turn_ops.py",
     "tools/model3d/src/model3d/ops/motion_ops.py",
     "tools/model3d/src/model3d/ops/plan_ops.py",
-    "tools/model3d/src/model3d/ops/render_ops.py"
+    "tools/model3d/src/model3d/ops/render_passes_ops.py"
    ]
   },
   {
@@ -2239,7 +2239,7 @@
     "tools/model3d/src/model3d/ops/event_ops.py",
     "tools/model3d/src/model3d/ops/hand_turn_ops.py",
     "tools/model3d/src/model3d/ops/plan_ops.py",
-    "tools/model3d/src/model3d/ops/render_ops.py",
+    "tools/model3d/src/model3d/ops/render_passes_ops.py",
     "tools/model3d/src/model3d/ops/show_ops.py"
    ]
   },
@@ -2930,6 +2930,7 @@
    },
    "writers": [
     "tools/model3d/src/model3d/ops/finish_ops.py",
+    "tools/model3d/src/model3d/ops/render_diag_ops.py",
     "tools/model3d/src/model3d/ops/render_ops.py",
     "tools/model3d/src/model3d/ops/show_ops.py",
     "tools/model3d/src/model3d/ops/title_ops.py",
@@ -2941,6 +2942,7 @@
     "tools/model3d/src/model3d/ops/assemble_ops.py",
     "tools/model3d/src/model3d/ops/composite_ops.py",
     "tools/model3d/src/model3d/ops/finish_ops.py",
+    "tools/model3d/src/model3d/ops/render_diag_ops.py",
     "tools/model3d/src/model3d/ops/render_ops.py",
     "tools/model3d/src/model3d/ops/show_ops.py",
     "tools/model3d/src/model3d/ops/title_ops.py",
@@ -3551,11 +3553,11 @@
     "0.1": "tools/model3d/src/model3d/schemas/passes.schema.json"
    },
    "writers": [
-    "tools/model3d/src/model3d/ops/render_ops.py"
+    "tools/model3d/src/model3d/ops/render_passes_ops.py"
    ],
    "readers": [
     "src/mv_pipeline/dance/passes_scene.py",
-    "tools/model3d/src/model3d/ops/render_ops.py"
+    "tools/model3d/src/model3d/ops/render_passes_ops.py"
    ]
   },
   {
@@ -4561,10 +4563,10 @@
    "key": "format",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/archive.py"
+    "src/mv_pipeline/archive/__init__.py"
    ],
    "readers": [
-    "src/mv_pipeline/archive.py"
+    "src/mv_pipeline/archive/__init__.py"
    ],
    "note": "index.json の SHA-256 で一式と結び付く。書き換えると照合も原本の整理もできない"
   },
@@ -4647,7 +4649,7 @@
    "schemas": {},
    "writers": [],
    "readers": [
-    "src/mv_pipeline/archive_seal.py"
+    "src/mv_pipeline/archive/seal.py"
    ]
   },
   {
@@ -4839,15 +4841,15 @@
    "current": "0.1",
    "key": "schema_version",
    "schemas": {
-    "0.1": "src/mv_pipeline/workflow_fx_evidence.schema.json"
+    "0.1": "src/mv_pipeline/workflow/workflow_fx_evidence.schema.json"
    },
    "writers": [
-    "src/mv_pipeline/song.py",
-    "src/mv_pipeline/workflow_prepare.py"
+    "src/mv_pipeline/song/__init__.py",
+    "src/mv_pipeline/workflow/prepare.py"
    ],
    "readers": [
-    "src/mv_pipeline/workflow_fx.py",
-    "src/mv_pipeline/workflow_prepare.py"
+    "src/mv_pipeline/workflow/fx.py",
+    "src/mv_pipeline/workflow/prepare.py"
    ]
   },
   {
@@ -4876,10 +4878,10 @@
    "key": "format",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/archive_paths.py"
+    "src/mv_pipeline/archive/paths.py"
    ],
    "readers": [
-    "src/mv_pipeline/archive_paths.py"
+    "src/mv_pipeline/archive/paths.py"
    ]
   },
   {
@@ -4938,10 +4940,10 @@
    "key": "format",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/archive_seal.py"
+    "src/mv_pipeline/archive/seal.py"
    ],
    "readers": [
-    "src/mv_pipeline/archive_seal.py"
+    "src/mv_pipeline/archive/seal.py"
    ]
   },
   {
@@ -4955,10 +4957,10 @@
    "key": "format",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/song_history.py"
+    "src/mv_pipeline/song/history.py"
    ],
    "readers": [
-    "src/mv_pipeline/song_history.py"
+    "src/mv_pipeline/song/history.py"
    ]
   },
   {
@@ -4972,7 +4974,7 @@
    "key": "format",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/archive_upload.py"
+    "src/mv_pipeline/archive/upload.py"
    ],
    "readers": []
   },
@@ -5005,14 +5007,14 @@
    "current": "0.1",
    "key": "schema_version",
    "schemas": {
-    "0.1": "src/mv_pipeline/workflow.schema.json"
+    "0.1": "src/mv_pipeline/workflow/workflow.schema.json"
    },
    "writers": [
-    "src/mv_pipeline/workflow.py",
-    "src/mv_pipeline/workflow_prepare.py"
+    "src/mv_pipeline/workflow/__init__.py",
+    "src/mv_pipeline/workflow/prepare.py"
    ],
    "readers": [
-    "src/mv_pipeline/workflow.py"
+    "src/mv_pipeline/workflow/__init__.py"
    ]
   },
   {
@@ -5025,13 +5027,13 @@
    "current": "0.1",
    "key": "schema_version",
    "schemas": {
-    "0.1": "src/mv_pipeline/workflow_chain.schema.json"
+    "0.1": "src/mv_pipeline/workflow/workflow_chain.schema.json"
    },
    "writers": [
-    "src/mv_pipeline/workflow_chain.py"
+    "src/mv_pipeline/workflow/chain.py"
    ],
    "readers": [
-    "src/mv_pipeline/workflow_chain.py"
+    "src/mv_pipeline/workflow/chain.py"
    ]
   },
   {
@@ -5045,7 +5047,7 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/workflow_prepare.py"
+    "src/mv_pipeline/workflow/prepare.py"
    ],
    "readers": []
   },
@@ -5060,10 +5062,10 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/workflow_prepare.py"
+    "src/mv_pipeline/workflow/prepare.py"
    ],
    "readers": [
-    "src/mv_pipeline/workflow_prepare.py"
+    "src/mv_pipeline/workflow/prepare.py"
    ]
   },
   {
@@ -5208,7 +5210,7 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/song_performance.py"
+    "src/mv_pipeline/song/performance.py"
    ],
    "readers": []
   },
@@ -5245,7 +5247,7 @@
    ],
    "readers": [
     "src/mv_pipeline/story/audit.py",
-    "src/mv_pipeline/workflow_binding.py"
+    "src/mv_pipeline/workflow/binding.py"
    ],
    "note": "digest で封をしてある。欄の名前をそろえた写し（schema_version）も読める"
   },
@@ -5838,11 +5840,11 @@
    "current": "0.1",
    "key": "schema_version",
    "schemas": {
-    "0.1": "src/mv_pipeline/handoff_video.py:JOB_JSON_SCHEMA"
+    "0.1": "src/mv_pipeline/handoff/video.py:JOB_JSON_SCHEMA"
    },
    "writers": [],
    "readers": [
-    "src/mv_pipeline/handoff_video.py"
+    "src/mv_pipeline/handoff/video.py"
    ]
   },
   {
@@ -5856,11 +5858,11 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "src/mv_pipeline/handoff_video.py"
+    "src/mv_pipeline/handoff/video.py"
    ],
    "readers": [
     "scripts/video_gemini_omni.py",
-    "src/mv_pipeline/handoff_register.py"
+    "src/mv_pipeline/handoff/register.py"
    ]
   },
   {
@@ -5874,15 +5876,15 @@
    "current": "0.2",
    "key": "schema_version",
    "schemas": {
-    "0.2": "src/mv_pipeline/handoff_video.py:RESULT_JSON_SCHEMA"
+    "0.2": "src/mv_pipeline/handoff/video.py:RESULT_JSON_SCHEMA"
    },
    "writers": [
     "scripts/video_gemini_omni.py",
     "scripts/video_standin.py",
-    "src/mv_pipeline/handoff_video.py"
+    "src/mv_pipeline/handoff/video.py"
    ],
    "readers": [
-    "src/mv_pipeline/handoff_video.py"
+    "src/mv_pipeline/handoff/video.py"
    ],
    "reads_older": false,
    "note": "mv handoff が読むのは 0.2。0.1 は scripts/video_gemini_omni が動画の隣に置く控えで、mv handoff には渡さない"

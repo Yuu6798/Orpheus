@@ -1,0 +1,731 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.perf_optimization.microbench.2026-12-09",
+      "date": "2026-12-09",
+      "recorded_on": "2026-12-09",
+      "kind": "static_proxy",
+      "question": "PR #344（a5edab68 → 68ed17f）のアルゴリズム・ROI・キャッシュ最適化によって、model3d・mv_pipeline・orpheus_catalog の合成マイクロベンチマークおよび CLI / 単体テスト実行時間が各入力形状でどう変わるか",
+      "targets": [
+        "model3d.collision.push_out",
+        "model3d.mesh.transfer_parts",
+        "model3d.texture.project_reference",
+        "mv.overlay",
+        "mv.fx.clips",
+        "mv.inspect.check",
+        "mv.gate.flashes",
+        "orpheus.search"
+      ],
+      "design": "同一 Windows 11 端末・同一 Python 3.13.17 / NumPy 2.3.5 / OpenCV 環境で、マージ直前（a5edab68）と PR #344 マージ後（68ed17f）のクリーンなソースに対し、同一スクリプト・同一入力で前後交互（before→after×3 周、毎回新プロセス）の計測を実施した（エージェント未実行）。各周で初回（first）と 2 回目以降の中央値（warm）を分離し、3 周の中央値を代表値とした。出力一致の範囲と例外: closest_points は通常の 11 種メッシュ（同点を含む格子等を含む）でビット一致するが、つぶれた三角形を含むメッシュでは一部点で三角形・距離が変わり得るほか、1e-8 規模の極小座標では 1e-30 絶対閾値のため大きく変わる。slices.section_loops は点の並び順と最下位 1 ビット（約 2.2e-16）が変わり得る。spatial.nearest は index・距離は一致するが報告の passes・brute_force（mesh.transfer_parts の search 報告）は変わり得る。Blender アダプタ 4 本（arm_overlap / cloth_layer_check / vrm_avoid_hair_arm / slices）は本物の Blender 5.2.4 LTS で合成 .blend に同じ入力を通し報告数値の一致を確認した（vrm_avoid_hair_arm は当たり判定メッシュが髪ボーンで変形しない前提）",
+      "results": [
+        {
+          "metric": "inspect_detect_frozen_55dup_warm_ms",
+          "label": "inspect.detect._frozen（5,400f・重複 55、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 0.593,
+          "without": 66.554,
+          "ratio": 0.01
+        },
+        {
+          "metric": "inspect_detect_frozen_halfdup_warm_ms",
+          "label": "inspect.detect._frozen（5,400f・半分重複、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 24.537,
+          "without": 60.811,
+          "ratio": 0.4
+        },
+        {
+          "metric": "model3d_collide_push_out_8064t_warm_ms",
+          "label": "model3d.collide.push_out（1,500 点 × 8,064 三角形、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 129.894,
+          "without": 3135.438,
+          "ratio": 0.04
+        },
+        {
+          "metric": "model3d_collide_closest_points_8064t_warm_ms",
+          "label": "model3d.collide.closest_points（1,500 点 × 8,064 三角形、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 170.613,
+          "without": 3041.543,
+          "ratio": 0.06
+        },
+        {
+          "metric": "model3d_collide_closest_points_12t_2000p_warm_ms",
+          "label": "model3d.collide.closest_points（12 三角形 × 2,000 点、warm・遅くなる形）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 10.682,
+          "without": 6.311,
+          "ratio": 1.69
+        },
+        {
+          "metric": "model3d_collide_closest_points_2976t_15p_warm_ms",
+          "label": "model3d.collide.closest_points（2,976 三角形 × 15 点、warm・遅くなる形）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 18.656,
+          "without": 12.075,
+          "ratio": 1.55
+        },
+        {
+          "metric": "inspect_detect_spikes_finite_warm_ms",
+          "label": "inspect.detect.spikes（5,400f・全要素有限、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 4.776,
+          "without": 57.264,
+          "ratio": 0.08
+        },
+        {
+          "metric": "inspect_detect_spikes_nan0_warm_ms",
+          "label": "inspect.detect.spikes（5,400f・先頭 NaN・製品呼び出し形、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 47.888,
+          "without": 55.123,
+          "ratio": 0.87
+        },
+        {
+          "metric": "fx_overlay_composite_lyric_warm_ms",
+          "label": "fx.overlay.composite（1080p 狭い歌詞帯、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 4.66,
+          "without": 58.73,
+          "ratio": 0.08
+        },
+        {
+          "metric": "fx_overlay_composite_full_warm_ms",
+          "label": "fx.overlay.composite（1080p 全面アルファ、warm・遅くなる形）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 61.539,
+          "without": 58.555,
+          "ratio": 1.05
+        },
+        {
+          "metric": "fx_overlay_composite_corners_warm_ms",
+          "label": "fx.overlay.composite（1080p 対角 2 隅、warm・遅くなる形）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 60.447,
+          "without": 59.164,
+          "ratio": 1.02
+        },
+        {
+          "metric": "gate_flashes_busiest_quiet_warm_ms",
+          "label": "gate.flashes.busiest（5,400f・静かな列、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 3.102,
+          "without": 16.771,
+          "ratio": 0.18
+        },
+        {
+          "metric": "gate_flashes_busiest_busy_warm_ms",
+          "label": "gate.flashes.busiest（5,400f・変化の多い列、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 11.696,
+          "without": 13.498,
+          "ratio": 0.87
+        },
+        {
+          "metric": "fx_clipprep_apply_lut_warm_ms",
+          "label": "fx.clipprep.apply_lut（1080p 1 コマ、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 1.366,
+          "without": 11.314,
+          "ratio": 0.12
+        },
+        {
+          "metric": "model3d_texture_blur_warm_ms",
+          "label": "model3d.texture.blur（1024×1024 float64, σ=4、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 169.824,
+          "without": 661.45,
+          "ratio": 0.26
+        },
+        {
+          "metric": "model3d_fingerprint_first_ms",
+          "label": "model3d.fingerprint（プロセス内初回 1 回）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 15.809,
+          "without": 24.885,
+          "ratio": 0.64
+        },
+        {
+          "metric": "model3d_fingerprint_x5_warm_ms",
+          "label": "model3d.fingerprint（×5 回、キャッシュ効果・warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 2.31,
+          "without": 102.382,
+          "ratio": 0.02
+        },
+        {
+          "metric": "model3d_slices_section_loops_warm_ms",
+          "label": "model3d.slices.section_loops（100 スライス × 8,064 三角形、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 18.139,
+          "without": 103.952,
+          "ratio": 0.17
+        },
+        {
+          "metric": "catalog_search_x20_warm_ms",
+          "label": "catalog.search_catalog（×20 クエリ、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 22.235,
+          "without": 97.421,
+          "ratio": 0.23
+        },
+        {
+          "metric": "catalog_build_first_ms",
+          "label": "catalog.build_catalog(runtime=False)（プロセス内初回・遅くなる形）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 202.237,
+          "without": 158.822,
+          "ratio": 1.27
+        },
+        {
+          "metric": "catalog_build_warm_ms",
+          "label": "catalog.build_catalog(runtime=False)（2 回目以降、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 20.345,
+          "without": 39.27,
+          "ratio": 0.52
+        },
+        {
+          "metric": "cli_orpheus_search_ms",
+          "label": "CLI: orpheus search（新プロセス全体）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 536.41,
+          "without": 676.42,
+          "ratio": 0.79
+        },
+        {
+          "metric": "cli_model3d_ops_ms",
+          "label": "CLI: model3d ops（新プロセス全体）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 213.52,
+          "without": 468.58,
+          "ratio": 0.46
+        },
+        {
+          "metric": "model3d_spatial_nearest_4k_8k_warm_ms",
+          "label": "model3d.spatial.nearest（4,000 点 × 8,400 参照、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 26.803,
+          "without": 77.984,
+          "ratio": 0.34
+        },
+        {
+          "metric": "model3d_spatial_nearest_100k_200k_warm_ms",
+          "label": "model3d.spatial.nearest（10 万点 × 20 万参照、warm・差ほぼ無し）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 1021.998,
+          "without": 1029.234,
+          "ratio": 0.99
+        },
+        {
+          "metric": "model3d_spatial_nearest_int64_clusters_warm_ms",
+          "label": "model3d.spatial.nearest（2 クラスタ 1e6 離隔・int64 超過、warm・遅くなる形）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 1136.346,
+          "without": 237.835,
+          "ratio": 4.78
+        },
+        {
+          "metric": "model3d_spatial_nearest_int64_wide_warm_ms",
+          "label": "model3d.spatial.nearest（広域一様 cell=0.5・int64 超過、warm・遅くなる形）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 132.801,
+          "without": 46.975,
+          "ratio": 2.83
+        },
+        {
+          "metric": "fx_layering_prepare_layer_warm_ms",
+          "label": "fx.layering.prepare_layer（1080p 狭い歌詞帯、warm）",
+          "unit": "ms",
+          "stat": "median_of_3_rounds",
+          "with": 40.93,
+          "without": 111.514,
+          "ratio": 0.37
+        },
+        {
+          "metric": "test_deliver_standalone_s",
+          "label": "tests/test_deliver.py 単体実行（新プロセス全体）",
+          "unit": "s",
+          "stat": "median_of_3_rounds",
+          "with": 13.82,
+          "without": 34.78,
+          "ratio": 0.4
+        }
+      ],
+      "headline": "a5edab68 と 68ed17f の交互 3 周比較（単一 Windows 端末・合成入力）で、大きなメッシュの衝突判定・押し出しが 0.04〜0.06 倍、狭い帯の overlay 合成が 0.08 倍、全有限系列の spikes が 0.08 倍・重複少数の _frozen が 0.01 倍になったが、入力の形しだいで効かない・遅くなる場合がある（先頭 NaN の spikes は 0.87 倍、全面 overlay は 1.05 倍、小さいメッシュの closest_points は 1.55〜1.69 倍、int64 超過の spatial.nearest は 2.83〜4.78 倍、build_catalog 初回は 1.27 倍）",
+      "limitations": [
+        "合成データによる単一 Windows 11 端末での比較であり、実作品の素材・動画デコード・ffmpeg 書き出し・実制作 .blend での Blender 実行を含むエンドツーエンド時間ではない",
+        "inspect.detect.spikes のベクトル化経路は全要素が有限のときだけ有効であり、detect.py の実呼び出し 7 か所のように先頭が NaN の系列では入らない（0.87 倍にとどまる）",
+        "fx.overlay.composite の ROI 最適化は狭い帯でのみ大きく効き、全面アルファや対角 2 隅に画素がある層では境界ボックスが画面全体になり 1.02〜1.05 倍と遅くなる",
+        "model3d.collide.closest_points は小規模入力（12 三角形 × 2,000 点や 2,976 三角形 × 15 点）で索引構築の負荷が上回り 1.55〜1.69 倍と遅くなる。また model3d.spatial.nearest は格子総数が int64 を超える構造化キー経路で 2.83〜4.78 倍遅くなり、10 万 × 20 万点ではほぼ同等（0.99 倍）",
+        "catalog.build_catalog(runtime=False) は 2 回目以降（warm）では 0.52 倍だがプロセス内初回は 1.27 倍と遅い（CLI 全体は遅延 import 効果により orpheus search 0.79 倍、model3d ops 0.46 倍）。model3d.mesh.weld は 4,596〜80,000 頂点で 0.91〜1.00 倍のため高速化に数えない",
+        "本記録は当初の 5a0ee52（CI 失敗・未マージ）での記録を、既存記録の更新慣行に合わせてマージ済みの対（a5edab68 vs 68ed17f）の再実測で書き換えたもの。CI 全体の時間は環境揺れが大きく効果に含めない"
+      ],
+      "not_measured": [
+        "実制作の MV・3D レシピ全体を通したウォールクロック時間の差",
+        "AI エージェントのトークン消費・ツール呼び出し回数・成果物品質への影響",
+        "Linux / macOS 環境での速度差、および実制作 VRM / ダンス .blend での Blender 実行時間差（本物の Blender 5.2.4 LTS での確認は合成 .blend の報告数値一致のみ）"
+      ],
+      "source": "PR #344（a5edab68 vs 68ed17f の交互 3 周・新プロセス比較。docs/evaluations.md「ホットパス最適化マイクロベンチマーク（2026-12-09）」に初回・warm・効かない形・出力一致範囲を記録）"
+    },
+    {
+      "id": "eval.model3d.mark-rate.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "model3d.plan.motion_marks"
+      ],
+      "question": "打音をコマに換算するとき、記録の fps と既定の fps が違うことに気づけるか",
+      "design": "合成した骨の通り道に 10 fps を記録し、0.5 秒に打音を 1 つ置いた。dance.fps を省略して実行、同じ工程を再利用、10 fps を指定して実行した。変更前後の警告と marks.json の SHA-256 を比較した。",
+      "results": [
+        {
+          "metric": "warned",
+          "label": "既定の 30 fps と記録の 10 fps の違いが警告に出た例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "same_marks",
+          "label": "変更前後で marks.json の内容が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "初回と再利用の両方で相違を通知した。出力は従来どおり既定で 16 コマ目、10 fps 指定で 6 コマ目となり、3 組とも変更前と一致した。",
+      "limitations": [
+        "シーンの fps と動きの基準が違う場合があるため、自動では換算方法を変えない。",
+        "入力の fps が不明な場合や dance.fps を指定した場合は警告しない。"
+      ],
+      "not_measured": [
+        "実曲の同期精度、警告を見た人の操作結果"
+      ],
+      "source": "ローカルでの合成した 20 コマの骨の記録と打音の照合。"
+    },
+    {
+      "id": "eval.model3d.plan-examples.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "workflow.character_3d",
+        "model3d.plan"
+      ],
+      "question": "3D 操作が受け取れた設定を、計画時の検査が誤って拒んでいないか",
+      "design": "Windows で登録された操作関数に渡す設定を複製し、関数が例外を出さずに戻った場合、JSON 相当の値にして plan と同じ設定検査に通した。通常テストで 496 回、Blender 対象で 22 回を観察し、145 操作を確認。残る 6 操作は合成レシピ 2 本（4 工程、3 工程）で plan と run を追加実行。Blender 5.2.4 と VRM Add-on 4.10.5 でまばたきと髪の出力を開き直した。",
+      "results": [
+        {
+          "metric": "operations",
+          "label": "正常に戻った設定の例を照合できた操作",
+          "unit": "operations",
+          "stat": "count",
+          "value": 151,
+          "n": 151
+        },
+        {
+          "metric": "inputs",
+          "label": "計画時の検査で拒否されなかった操作呼び出し",
+          "unit": "calls",
+          "stat": "count",
+          "value": 525,
+          "n": 525
+        }
+      ],
+      "headline": "合成テストと追加したレシピで 151 操作の例を照合。関数が戻った 525 回の設定について、計画時の拒否は 0 件。",
+      "limitations": [
+        "実行回数には同じ設定の反復、要確認の結果、テスト用の代役が含まれる。全操作を実際の Blender や外部生成器で動かした結果ではない。",
+        "各操作のすべての入力パターン、無効な値を見逃す割合、出力の品質はこの比較からは分からない。"
+      ],
+      "not_measured": [
+        "実際のキャラクターや商用素材での見え方、作品の採否"
+      ],
+      "source": "ローカルでの合成試験と追加の計画・実行例（test_m3d_planned_operations.py）。"
+    },
+    {
+      "id": "eval.model3d.ops-lookup.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "workflow.character_3d",
+        "model3d.plan"
+      ],
+      "question": "3D の操作を選ぶとき、詳細を一括で受け取らずに名称と用途を見渡せるか",
+      "design": "Windows の UTF-8 出力で model3d ops の標準出力を保存。引数なしの変更前後をバイト単位で照合し、--brief の全操作名を詳細の集合と照合。render の短縮一覧と render.stage 単体も全件の対応する部分と比較した。",
+      "results": [
+        {
+          "metric": "full_size",
+          "label": "全操作の詳細版（変更前後で同一）",
+          "unit": "bytes",
+          "stat": "single_run",
+          "value": 932112
+        },
+        {
+          "metric": "brief_size",
+          "label": "操作名と短い説明だけの一覧",
+          "unit": "bytes",
+          "stat": "single_run",
+          "value": 14334
+        },
+        {
+          "metric": "render_group",
+          "label": "render 分類だけの短い一覧",
+          "unit": "bytes",
+          "stat": "single_run",
+          "value": 1448
+        },
+        {
+          "metric": "covered",
+          "label": "短い一覧と詳細で名前が一致した操作",
+          "unit": "operations",
+          "stat": "count",
+          "value": 151,
+          "n": 151
+        }
+      ],
+      "headline": "151 操作の一覧は詳細 932,112 バイト、短縮版 14,334 バイト。描画の 15 操作に絞ると 1,448 バイト。引数なしの出力は変更前後で一致した。",
+      "limitations": [
+        "短縮版には入出力、設定の形式、前提条件を含めない。操作を決めたら名前で詳細を取得する。",
+        "サイズは収録操作と説明、文字コードや改行で変わる。"
+      ],
+      "not_measured": [
+        "実行時間、トークン数、初見の人が目的の操作を見つけるまでの時間"
+      ],
+      "source": "ローカルでの model3d ops の標準出力と、操作名の照合。"
+    },
+    {
+      "id": "eval.model3d.dance_anchors.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "static_proxy",
+      "question": "合成した振付で、接地と決めを残す処理により手首・足首の3階差分がどう変わるか",
+      "targets": [
+        "model3d.motion.smooth_keypoints"
+      ],
+      "design": "examples/model3d_dance_anchors/demo.py の120コマのうち [4, 116) の112コマを比較。保護区間も含め、手首・足首の位置の3階差分ベクトルの長さの二乗平均平方根を、元の点列と関節を解き直した出力点列の両方で計算。指定は同梱の作例どおり。",
+      "results": [
+        {
+          "metric": "left_wrist_d3",
+          "label": "左手首",
+          "unit": "mm/frame³",
+          "stat": "rms",
+          "with": 20.58387,
+          "without": 33.525835,
+          "ratio": 0.61
+        },
+        {
+          "metric": "right_wrist_d3",
+          "label": "右手首",
+          "unit": "mm/frame³",
+          "stat": "rms",
+          "with": 20.58387,
+          "without": 33.525835,
+          "ratio": 0.61
+        },
+        {
+          "metric": "left_ankle_d3",
+          "label": "左足首",
+          "unit": "mm/frame³",
+          "stat": "rms",
+          "with": 9.721619,
+          "without": 16.504906,
+          "ratio": 0.59
+        },
+        {
+          "metric": "right_ankle_d3",
+          "label": "右足首",
+          "unit": "mm/frame³",
+          "stat": "rms",
+          "with": 10.823414,
+          "without": 16.394016,
+          "ratio": 0.66
+        }
+      ],
+      "headline": "合成例で位置の3階差分の実効値は左右の手首で各0.61倍、左足首で0.59倍、右足首で0.66倍。接地中の滑りと床の集計は前後で同じ。",
+      "limitations": [
+        "細かな揺れを足した合成例1件。骨の長さの制約や元の姿勢によっては、この指標が増えることもある。"
+      ],
+      "not_measured": [
+        "実写、音と振付の同期、転写後の見た目、人の好み、制作時間"
+      ],
+      "source": "examples/model3d_dance_anchors/demo.py の出力レシピを実行した changes.json、before.json、after.json。"
+    },
+    {
+      "id": "eval.model3d.forearm_transfer.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "static_proxy",
+      "question": "肘が直角をまたぐとき、前腕の基準を一緒に回す設定で転写後の急な回転はどう変わるか",
+      "targets": [
+        "model3d.motion.retarget"
+      ],
+      "design": "Blender 5.2.4 で同じ点列を同じ52本の合成骨格に転写。transport_forearm の有効・無効だけを変え、左右の前腕の連続する姿勢の相対回転角を測った。合成作例の120コマと、制作時の骨から得た1,558コマを分けた。後者は前腕ごとに45度を超えた回数も集計。",
+      "results": [
+        {
+          "metric": "synthetic_max_turn",
+          "label": "合成例の左右の前腕の最大回転角",
+          "unit": "degrees/frame",
+          "stat": "max",
+          "with": 7.324,
+          "without": 178.687
+        },
+        {
+          "metric": "derived_left_turns",
+          "label": "制作由来の左前腕の45度超",
+          "unit": "intervals",
+          "stat": "count",
+          "with": 0,
+          "without": 30
+        },
+        {
+          "metric": "derived_right_turns",
+          "label": "制作由来の右前腕の45度超",
+          "unit": "intervals",
+          "stat": "count",
+          "with": 0,
+          "without": 36
+        }
+      ],
+      "headline": "合成例の最大回転が178.69度から7.32度に下がった。制作由来の点列で45度を超えた回数は左30回・右36回から両側とも0回になった。",
+      "limitations": [
+        "いずれも同じ合成骨格。45度は調査用の目安で、振付や速さに応じて見直す。"
+      ],
+      "not_measured": [
+        "実写からの推定点、布や肌の変形、完成映像の品質、制作時間"
+      ],
+      "source": "examples/model3d_dance_anchors/rig.py で再現できる合成例と、制作時の骨から点を取り出した非公開の比較記録。"
+    },
+    {
+      "id": "eval.production.passes.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "実モデルと同じカメラの記録から、切替相手を含めて各要素を狙った時刻に重ねられるか。",
+      "targets": [
+        "workflow.character_3d",
+        "model3d.plan.shots",
+        "model3d.render.passes",
+        "mv.dance.passes"
+      ],
+      "design": "実曲の9秒を2視点で描画。基本版と演出版を同じ要素別画像で比較し、8種類の効果を個別に外して差を調べ、戻したコマの指紋を照合した。",
+      "results": [
+        {
+          "metric": "frames",
+          "label": "全編の技術検査に通った版",
+          "unit": "版",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "plates",
+          "label": "寸法と時刻を照合した画像",
+          "unit": "枚",
+          "stat": "count",
+          "value": 3602,
+          "n": 3602
+        },
+        {
+          "metric": "alt",
+          "label": "切り替え相手の描画を使用",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 19,
+          "n": 19
+        },
+        {
+          "metric": "matched",
+          "label": "効果を戻して通し描画に一致",
+          "unit": "枚",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "changed",
+          "label": "基本版と演出版の圧縮前に差",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 269,
+          "n": 270
+        }
+      ],
+      "headline": "本編270コマと切り替え相手19コマを使用。効果を戻した8枚が通し描画と一致。",
+      "limitations": [
+        "既存モデル1体と指定した設定で確認。dance-edit工程検査は入力形式が違い失敗した。"
+      ],
+      "not_measured": [
+        "自動リギング、試作の全画素再現、別環境での再現。"
+      ],
+      "source": "docs/production-checks.md の「既存モデルから舞台映像まで」。"
+    },
+    {
+      "id": "eval.production.gpu-rehearsal.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "外部へ送らず、3D の受け渡しに必要なファイルの不足や取り違えを手元で確かめられるか。",
+      "targets": [
+        "workflow.character_3d"
+      ],
+      "design": "3 例で既存の 3D のカメラと時刻表を明示し、手元で模擬実行して回収。バイト列、形式、コマと時刻の対応を独立に照合。各例で 8 種類の不備も試した。",
+      "results": [
+        {
+          "metric": "files",
+          "label": "回収した元のファイルと内容が一致",
+          "unit": "件",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "frames",
+          "label": "回収後のカメラと時刻表で T と f が一致",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 2701,
+          "n": 2701
+        },
+        {
+          "metric": "refused",
+          "label": "不備のある実行か回収を拒否",
+          "unit": "件",
+          "stat": "count",
+          "value": 24,
+          "n": 24
+        },
+        {
+          "metric": "lookup",
+          "label": "予行を案内する制作手順が逆引きで先頭",
+          "unit": "件",
+          "stat": "count",
+          "without": 0,
+          "with": 10,
+          "n": 10
+        },
+        {
+          "metric": "other",
+          "label": "別の検索で上位 3 件と順番が不変",
+          "unit": "件",
+          "stat": "count",
+          "value": 11,
+          "n": 11
+        }
+      ],
+      "headline": "指定した 6 ファイルをすべて元のまま回収し、3 例の計 24 条件で誤った操作を拒否。",
+      "limitations": [
+        "ソース版のローカル予行。明示したファイルを複製する。逆引きは登録に使った表現を含む。"
+      ],
+      "not_measured": [
+        "外部の計算、転送、実際の待ち時間や予算、本人確認。"
+      ],
+      "source": "docs/evaluations.md の「GPU 作業のローカル予行」。"
+    },
+    {
+      "id": "eval.production.secondary-rig.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "複数の骨格があるとき、二次動作が指定した人物に反映され、他の骨格の動きを変えずに済むか。",
+      "targets": [
+        "model3d.motion.spring_bones",
+        "model3d.motion.sleeve_bones",
+        "model3d.motion.ribbon_bones"
+      ],
+      "design": "髪の実素材 3 区間で変形に使われた骨と描画結果を照合。別に 2 体の合成シーンで対象指定とアクションの共有を検査。部分修正の基準角は保存点列 1 件と模擬 4 件で比較した。",
+      "results": [
+        {
+          "metric": "visible",
+          "label": "別の骨格が先頭だった 1 例で元と異なる描画",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 0,
+          "with": 120,
+          "n": 120
+        },
+        {
+          "metric": "delta",
+          "label": "同じ背景に載せ RGB いずれかで 8/255 以上の差",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 119,
+          "n": 120
+        },
+        {
+          "metric": "untouched",
+          "label": "先に選ばれていた 2 例で修正前後の PNG が同一",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 240,
+          "n": 240
+        },
+        {
+          "metric": "displacement",
+          "label": "別の骨格が先頭だった例の毛先変位",
+          "unit": "mm",
+          "stat": "max",
+          "without": 0,
+          "with": 14.487
+        },
+        {
+          "metric": "pitch",
+          "label": "模擬 4 例で指定範囲外の頭・首に差があったコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 301,
+          "with": 0,
+          "n": 525
+        },
+        {
+          "metric": "lookup",
+          "label": "転写と二次動作の検索例で対象が先頭",
+          "unit": "件",
+          "stat": "count",
+          "without": 3,
+          "with": 11,
+          "n": 11
+        }
+      ],
+      "headline": "対象の取り違えがあった 1 例で 120 コマに揺れが反映され、ほかの 2 例の 240 コマは修正前後で一致。",
+      "limitations": [
+        "実素材は 2 体の髪。今回の袖口・帯とアクションの共有の試験は合成。揺れの強さは設定に依存する。"
+      ],
+      "not_measured": [
+        "見た目の採否、別の衣装での再現、人物の動きの推定精度。"
+      ],
+      "source": "docs/evaluations.md の「二次動作の対象と描画の照合」。"
+    }
+  ]
+}
