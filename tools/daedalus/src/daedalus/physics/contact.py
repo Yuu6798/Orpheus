@@ -1,5 +1,6 @@
 """Independent secondary-motion groups on a shared, read-only body track."""
 
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import partial
@@ -409,7 +410,38 @@ def solve_group(group, *, arrays, settings, maps, backend="numpy"):
     return group.name, offsets, translations, stats
 
 
-def _work(jobs, groups, arrays, settings, backend):
+@contextmanager
+def _parallel_passes():
+    """Keep the pool only for this contact run, never across takes.
+
+    A second pass uses new poses and possibly more receivers. Body grids
+    and the rest mesh are immutable. Their read-only mappings must outlive
+    even a failing worker on Windows.
+    """
+    with ExitStack() as files, ExitStack() as running:
+        executor, size = None, 0
+        paths = {}
+
+        def dispatch(count, queue, arrays, settings, backend):
+            nonlocal executor, size
+            if count != size:
+                running.close()
+                executor = running.enter_context(workers.pool(count, None)) if count > 1 else None
+                size = count
+            if executor is None:
+                return [
+                    solve_group(group, arrays=arrays, settings=settings, maps=False, backend=backend)
+                    for group in queue
+                ]
+            fresh = {k: v for k, v in arrays.items() if k == "matrices" or k not in paths}
+            paths.update(workers.mapped(files.enter_context(TemporaryDirectory()), fresh))
+            task = partial(solve_group, arrays=paths, settings=settings, maps=True, backend=backend)
+            return list(executor.map(task, queue))
+
+        yield dispatch
+
+
+def _work(jobs, groups, arrays, settings, backend, dispatch):
     # Queue the costliest groups first. Neither membership nor order within a group depends on jobs.
     if not groups:
         return [], workers.worker_count(jobs, 0, 1)
@@ -424,15 +456,7 @@ def _work(jobs, groups, arrays, settings, backend):
     if backend == "numba":
         budget += 256 * sum(len(array) for name, array in arrays.items() if name.startswith("s:"))
     count = workers.worker_count(jobs, len(groups), budget)
-    if count == 1:
-        results = [
-            solve_group(group, arrays=arrays, settings=settings, maps=False, backend=backend) for group in queue
-        ]
-    else:
-        with TemporaryDirectory() as tmp, workers.pool(count, None) as executor:
-            paths = workers.mapped(tmp, arrays)
-            task = partial(solve_group, arrays=paths, settings=settings, maps=True, backend=backend)
-            results = list(executor.map(task, queue))
+    results = dispatch(count, queue, arrays, settings, backend)
     return sorted(results, key=lambda r: r[0]), count
 
 
@@ -513,7 +537,7 @@ def contact(
     dynamic, integrators = [], 1
     bodies = {}
     motion_summary = None
-    with destination(target) as folder:
+    with destination(target) as folder, _parallel_passes() as dispatch:
         if motion is not None:
             track, dynamic, integrators = integrate(track, inputs, clock, ledger, jobs, folder)
         if limits is not None:
@@ -546,7 +570,7 @@ def contact(
         keys = {}
         load_fields(pending)
         settings = bodies, clearance, join, pitch
-        results, count = _work(jobs, pending, arrays, settings, backend)
+        results, count = _work(jobs, pending, arrays, settings, backend, dispatch)
         ids = np.concatenate([g.ids for g in groups])
         matrices, offsets, metrics = assemble(groups, results, cached, track.matrices)
         if limits is not None:
@@ -572,7 +596,7 @@ def contact(
                 fixed = [replace(g, bones=g.bones[:0], frames=tuple(range(track.frames))) for g in groups]
                 load_fields(fixed)
                 arrays["matrices"] = bounded
-                results, workers_used = _work(jobs, fixed, arrays, settings, backend)
+                results, workers_used = _work(jobs, fixed, arrays, settings, backend, dispatch)
                 matrices, offsets, metrics = assemble(fixed, results, {}, bounded)
                 for group in groups:
                     metrics[group.name]["bones"] = len(group.bones)

@@ -30,6 +30,7 @@ from .look.outline import rim_tube
 from .look.paint import Atlas, atlas, painted
 from .measure import review
 from .parts import waistband
+from .physics import layer_guard
 from .physics.motion_limits import parse_motion_limits, project_motion_limits
 from .physics.pose import contacts
 from .render import render
@@ -71,6 +72,9 @@ class Assembly:
             raise ValueError("a character has one set of chains: ctx.chains")
         if isinstance(key := options.get("wind_field"), str):
             options["wind_field"] = read(self.design.file(key))
+        if "layers" in options:
+            raise ValueError("declare layer pairs in rig.sway_layers for recipe-free verification")
+        options["layers"] = self.spec.get("rig", {}).get("sway_layers", ())
         self.chains = Sway(frame, limits, **options)
         return self.chains
 
@@ -323,7 +327,14 @@ def figure(design, ledger):
     if assembly.cast is None and "move_names" in mesh:
         raise ValueError("parts carry moves, but the recipe gave no table: ctx.expressions(cast)")
     skeleton = assembly.skeleton
-    ledger.bind(mesh, parts, assembly.coords, skeleton, spec.get("rig", {}))
+    config = spec.get("rig", {})
+    ledger.bind(mesh, parts, assembly.coords, skeleton, config)
+    if layer_guard.parse(config.get("sway_layers", ())):
+        if not assembly.chains or not assembly.chains.layers:
+            raise ValueError("rig.sway_layers requires Sway chains")
+        rest = layer_report(mesh, config.get("layer_checks", []), ())
+        if any(pair["inversions"] for pair in rest):
+            raise ValueError("layer inversion at rest")
     return Figure(assembly, parts, paint, look, mesh, skeleton)
 
 
@@ -372,8 +383,14 @@ def construct(design, folder, ledger):
     if report:
         if audit := report.pop("lookahead", None):
             write(folder / "lookahead_audit.json", audit)
+        if assembly.chains.layers:
+            report["layer_guard"] = layer_guard.audit(
+                assembly.chains.layers, skeleton.record(), transforms, layer_guard.tips(assembly.chains)
+            )
         write(folder / "sway.json", dict(report, accepted=False))
     layers = layer_report(mesh, config.get("layer_checks", []), transforms)
+    if assembly.chains and assembly.chains.layers and any(pair["inversions"] for pair in layers):
+        raise ValueError("layer inversion in guarded motion")
     write(folder / "layers.json", layers)
     write(folder / "skeleton.json", skeleton.record())
     np.savez(folder / "poses.npz", matrices=transforms, fps=np.array(film.fps))

@@ -125,6 +125,10 @@ class Doll:
         self.ctx.picture("satin", pen.matcap(SATIN))
         chains, tubes = self.yarn()
         cloths = {"skirt": self.skirt(), **{f"bell.{s}": self.bell(s) for s in SIDES}}
+        if "overskirt" in self.ctx.spec["materials"]:  # the two-layer example in sway_layers.py
+            a = 2 * np.pi * np.arange(48) / 48
+            outside = skirt() + 4 * np.stack((np.sin(a), -np.cos(a), np.zeros_like(a)), axis=-1)
+            cloths["outer"] = self.cloth("outer", outside, 12, 5, "Hips", W.SKIRT, gap=1.5, avoid=("leg",))
         self.sway.hair_over_cloth(chains, cloths["skirt"][0])
         self.rig = weights.Rig.of(self.ctx.skeleton)
 
@@ -133,7 +137,8 @@ class Doll:
             place = weights.rung(chain.rows, piece.points[:, 2])
             yield self.part(piece, f"yarn.{i}", "yarn", weights.hang([(chain.bones, 1.0)], place, one(n, "Head")))
         for name, (_, piece, shares) in cloths.items():
-            yield self.part(piece, name, "skirt" if name == "skirt" else "dress", shares)
+            material = {"skirt": "skirt", "outer": "overskirt"}.get(name, "dress")
+            yield self.part(piece, name, material, shares)
 
         head: list[tuple] = [("head", "wood", (0, 0, 55), (31, 38, 32)), ("cap", "yarn", (0, 5, 49), (34, 37, 33))]
         head += [(f"eye.{s}", "dark", (12 * k, -30.5, 60), (3.0, 4.6, 1.8)) for s, k in SIDES.items()]

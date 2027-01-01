@@ -1,9 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
+from daedalus import crew
 from daedalus.coords import Coords
 from daedalus.craft.curves import smoothstep
 from daedalus.craft.weights import Rig
@@ -152,6 +154,37 @@ def test_height_sync_and_inversion_witness():
     assert layer_report(mesh, check, track)[0]["inversions"] == 0
     track[1, 1, 2, 3] = -0.02
     assert layer_report(mesh, check, track)[0]["inversions"] == 3
+
+
+def test_layer_parallelism_keeps_rest_and_all_frames_including_reordered_pairs(monkeypatch):
+    # Each triangle has its own three points. A second part follows the same
+    # surface, on a different bone. Two poses invert every correspondence.
+    count = 360
+    base = np.tile(np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float), (count, 1))
+    base[:, 0] += np.repeat(np.arange(count), 3)
+    n = len(base)
+    mesh = dict(
+        vertices=np.vstack((base, base + [0, 0, 0.01])),
+        faces=np.arange(2 * n).reshape(-1, 3),
+        part=np.repeat([0, 1], n),
+        part_names=np.array(["base", "over"]),
+        joints=np.repeat([[0] * 4, [1] * 4], n, axis=0),
+        weights=np.tile([LEVELS, 0, 0, 0], (2 * n, 1)),
+    )
+    track = np.tile(np.eye(4), (8, 2, 1, 1))
+    track[[2, 6], 1, 2, 3] = -0.02
+    check = dict(inner="base", outer="over")
+    monkeypatch.setattr(crew, "CORES", 1)
+    reference = layer_report(mesh, [check], track)
+    assert reference == [dict(check, pairs=n, frames=8, inversions=2 * n, min_mm=-10.0)]
+    for workers in (4, 8):
+        monkeypatch.setattr(crew, "CORES", workers)
+        reverse = dict(check, pairs=[[i, i] for i in reversed(range(n))])
+        with ThreadPoolExecutor(workers - 1) as pool:
+            monkeypatch.setattr(crew, "_pool", pool)
+            assert layer_report(mesh, [reverse], track) == reference
+    mesh["vertices"][n:, 2] = -0.01
+    assert layer_report(mesh, [check], ())[0]["inversions"] == n
 
 
 def test_skeleton_helpers_and_rest():

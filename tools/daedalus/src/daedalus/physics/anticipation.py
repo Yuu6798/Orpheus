@@ -14,6 +14,7 @@ from ..craft.sway import WORST, worst
 from ..workers import pool, worker_count
 from .avoidance import minimum_action
 from .coupled import predictors, resolve
+from .layer_guard import LayerViolation
 from .lookahead import FIRST, REST, Correction, Rollout, SwayState, peaks
 
 
@@ -210,7 +211,11 @@ def _spread(wave, roll, clip, replay):
         best, choice, rejected = clip, None, 0
         for target in FIRST[1:]:
             pulse = Correction(first, stop, target, hair_only=True)
-            trial = replay([*plan, pulse])
+            try:
+                trial = replay([*plan, pulse])
+            except LayerViolation:
+                rejected += 1
+                continue
             if np.any(trial.depths > clip.depths) or _apart(trial) > _apart(clip) + 1e-6:
                 rejected += 1
                 continue
@@ -251,7 +256,10 @@ def solve_clip(sway, skeleton, fps, turn, place, air, options, way):
     limit = options.limit_mm
     if base.depths[-n:].max() > limit:
         for strength in (1.0, 0.5) if actions else (0.0,):
-            trial = _play(roll, initial, laps, actions, strength, constraints=(limit, _apart(base)))
+            try:
+                trial = _play(roll, initial, laps, actions, strength, constraints=(limit, _apart(base)))
+            except LayerViolation:
+                continue
             if _improves(base, trial, result, n, limit):
                 result, gain = trial, strength
                 if result.depths[-n:].max() <= limit:

@@ -12,6 +12,7 @@ from .contract import ENGINE, MANIFEST, PROJECT_ROOT, Design, destination, engin
 from .exporters.glb import inspect
 from .exporters.model3d import rebuild
 from .geometry.mesh import check_moves, check_seam, check_surface
+from .physics import layer_guard
 from .rig.bind import layer_report
 from .rig.skinning import LEVELS
 
@@ -104,7 +105,15 @@ def verify_take(take, spec):
                 or not np.isfinite(matrices).all()
             ):
                 raise ValueError("invalid pose matrices")
-            checks = design.data.get("rig", {}).get("layer_checks", [])
+            config = design.data.get("rig", {})
+            if pairs := layer_guard.parse(config.get("sway_layers", ())):
+                saved = read(take / "sway.json").get("layer_guard")
+                if (
+                    not isinstance(saved, dict)
+                    or layer_guard.audit(pairs, rig, matrices, saved.get("tips")) != saved
+                ):
+                    raise ValueError("inconsistent sway layer report")
+            checks = config.get("layer_checks", [])
             layers = layer_report(dict(mesh), checks, matrices) if checks else []
             if layers != read(take / "layers.json") or any(pair["inversions"] for pair in layers):
                 raise ValueError("layer inversion or inconsistent report")

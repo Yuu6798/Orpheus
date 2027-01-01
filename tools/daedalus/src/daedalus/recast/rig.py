@@ -19,6 +19,8 @@ def snapshot(folder, sk, sway):
         raise ValueError("only numeric capsule rigs can be frozen for recast")
     if sway.wind_field is not None or sway.lookahead is not None:
         raise ValueError("provide wind_field and lookahead in the recast plan")
+    if sway.layers:
+        raise ValueError("recast rigs cannot store sway_layers")
     bars = []
     for bar in sway.bars:
         bars.append(
