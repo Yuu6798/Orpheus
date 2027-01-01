@@ -28,6 +28,8 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinat
 from scipy.spatial.transform import Rotation
 
 from ..crew import away
+from ..physics.layer_guard import LayerGuard
+from ..physics.layer_guard import parse as parse_layers
 from ..physics.wind import WindField
 from ..rig import quaternion as Q
 from ..rig.skeleton import Skeleton
@@ -230,6 +232,7 @@ class Sway:
         wind=(0.0, 0.0),
         lookahead=None,
         wind_field=None,
+        layers=(),
     ):
         """
         rate    ticks per second, spread evenly over the frames. Where limbs swing fast inside cloth, 240
@@ -239,9 +242,11 @@ class Sway:
         wind    metres per second of air across and backwards, one pair or one for each frame. `motion.gait` adds
                 a share of the speed by itself. With your own motion on the spot, give about a third of it here
         wind_field   optional wind-field/0.1 in world coordinates. Added to wind and air on each tick.
+        layers   pairs of chains with a shared root driver, an outward direction and a minimum gap in mm
         lookahead   optional dict(limit_mm=0.5, lead_s=1.0, warmup_s=3.0) for one-pass, non-looping clips
                     or dict(solver="shooting", jobs=2) for a continuous clip or several laps
         """
+        self.layers = parse_layers(layers)
         self.wind_field = WindField.parse(wind_field) if wind_field is not None else None
         self.lookahead = None
         if lookahead is not None:
@@ -578,6 +583,7 @@ class Solver:
         self._link(sway.links)
         self._body(sway, B, index, v)
         self._layers(sway, B)
+        self.guard = LayerGuard(sway, self) if sway.layers else None
         self.x = self.tail0.copy()
         self.old = self.x.copy()
         self.root = None
@@ -780,6 +786,8 @@ class Solver:
         """Set all chains in this pose, still in the shape they were drawn."""
         aim, root = self.aims(turn, place)
         self.x = self._lay(np.empty_like(self.x), root, Q.rotate(aim, self.d0))
+        if self.guard:
+            self.guard.check(self.x, self.guard.normals(turn), "reset")
         self.old = self.x.copy()
         self.root = root
 
@@ -835,6 +843,7 @@ class Solver:
             x[b] = h + v * (self.long[b] / np.maximum(np.linalg.norm(v, axis=1), 1e-9))[:, None]
         touched = np.zeros(len(x), bool)
         bars = self._placed(turn, place)
+        normal = self.guard.normals(turn) if self.guard else None
         for _ in range(self.rounds):
             self._together(x, still)
             free, seen, moved = self._free(x, root, bars), x.copy(), 0.0
@@ -851,19 +860,27 @@ class Solver:
             x[:, 2] = np.maximum(x[:, 2], self.lim.floor)
             if len(self.walled):
                 self._off_wall(x, root, turn)
+            if self.guard:
+                self.guard.push(x, normal, touched)
             self._lengths(x, root)
+        if self.guard:
+            self.guard.finish(self, x, root, normal, touched, bars)
         self.old = np.where(
             touched[:, None], start + self.grip * (x - start), start
         )  # what touches the body slides slower
         self.x = x
 
-    def _together(self, x, still):
-        for a, b, far in self.links:
+    @staticmethod
+    def _close_links(x, links):
+        for a, b, far in links:
             v = x[b] - x[a]
             n = np.linalg.norm(v, axis=1)
             c = np.where(n > far, 0.5 * (1 - far / np.maximum(n, 1e-9)), 0.0)[:, None] * v
             x[a] += c
             x[b] -= c
+
+    def _together(self, x, still):
+        self._close_links(x, self.links)
         u = x - still
         near = (self.left >= 0)[:, None] * u[self.left] + (self.right >= 0)[:, None] * u[self.right]
         x += self.even[:, None] * (near / self.beside - u)

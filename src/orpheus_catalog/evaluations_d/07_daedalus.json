@@ -2011,6 +2011,239 @@
         "他の体格での精度"
       ],
       "source": "docs/evaluations.md の「二秒区間の先読みと実物の鎖」"
+    },
+    {
+      "id": "eval.daedalus.sway_layers.2027-01-02",
+      "date": "2027-01-02",
+      "recorded_on": "2027-01-02",
+      "kind": "records_review",
+      "question": "二重の裾で、体からの押し出しを外側へ伝えると、鎖の逆転と棒への貫入はどう変わるか。",
+      "targets": [
+        "daedalus.build",
+        "daedalus.verify"
+      ],
+      "design": "合成の 12 鎖 60 点、120 コマを 60 fps、240 Hz、1 秒先読みで比較。外向きの対応点を 24 組測り、宣言順を逆にして出力行列も照合した。指定時は間隔 1.5 mm。先読みなしでも動き、初期間隔、対応を変えた 14 条件で比較した。別の歩行例では 170 コマ、初期間隔 18 mm、指定 16 mm で外布の表と裏の各 1,632 組を検査した。",
+      "results": [
+        {
+          "metric": "same_crossings",
+          "label": "内外が同じ硬さの裾での逆転",
+          "unit": "件",
+          "stat": "count",
+          "with": 0,
+          "without": 388
+        },
+        {
+          "metric": "same_frames",
+          "label": "内外が同じ硬さの裾で逆転したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 63
+        },
+        {
+          "metric": "same_depth",
+          "label": "内外が同じ硬さの裾の棒への貫入",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.0995,
+          "without": 0.7092
+        },
+        {
+          "metric": "same_apart",
+          "label": "内外が同じ硬さの裾の横のつなぎの超過",
+          "unit": "mm",
+          "stat": "max",
+          "with": 1.463,
+          "without": 6.0114
+        },
+        {
+          "metric": "soft_crossings",
+          "label": "外側を柔らかくした裾での逆転",
+          "unit": "件",
+          "stat": "count",
+          "with": 0,
+          "without": 1103
+        },
+        {
+          "metric": "soft_frames",
+          "label": "外側を柔らかくした裾で逆転したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 105
+        },
+        {
+          "metric": "soft_depth",
+          "label": "外側を柔らかくした裾の棒への貫入",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.1,
+          "without": 1.4618
+        },
+        {
+          "metric": "soft_apart",
+          "label": "外側を柔らかくした裾の横のつなぎの超過",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.7825,
+          "without": 10.6382
+        },
+        {
+          "metric": "stress_crossings",
+          "label": "先読みなしの 14 条件で逆転した点の延べ数",
+          "unit": "件",
+          "stat": "count",
+          "with": 0,
+          "without": 9586
+        },
+        {
+          "metric": "stress_depth",
+          "label": "先読みなしの 14 条件での棒への貫入",
+          "unit": "mm",
+          "stat": "max",
+          "with": 0.118,
+          "without": 2.6425
+        },
+        {
+          "metric": "stress_apart",
+          "label": "先読みなしの 14 条件での横のつなぎの超過",
+          "unit": "mm",
+          "stat": "max",
+          "with": 8.092,
+          "without": 17.2287
+        },
+        {
+          "metric": "walk_front_inversions",
+          "label": "歩行例で外布の表と逆転した点の延べ数",
+          "unit": "件",
+          "stat": "count",
+          "with": 0,
+          "without": 1443
+        },
+        {
+          "metric": "walk_back_inversions",
+          "label": "歩行例で外布の裏と逆転した点の延べ数",
+          "unit": "件",
+          "stat": "count",
+          "with": 0,
+          "without": 14573
+        },
+        {
+          "metric": "walk_back_gap",
+          "label": "歩行例で内側の表から外布の裏までの符号付き間隔",
+          "unit": "mm",
+          "stat": "min",
+          "with": 1.1886,
+          "without": -14.2699
+        },
+        {
+          "metric": "walk_front_frames",
+          "label": "歩行例で外布の表と逆転したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 67
+        },
+        {
+          "metric": "walk_back_frames",
+          "label": "歩行例で外布の裏と逆転したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 93
+        },
+        {
+          "metric": "walk_hem_jump",
+          "label": "歩行例で裾が急に動く位置を示す Viewing.jumps の値",
+          "unit": "mm",
+          "stat": "max",
+          "with": 12.12,
+          "without": 10.75
+        }
+      ],
+      "headline": "合成の裾で逆転は 63 コマと 105 コマからともに 0 コマへ減り、棒への最大貫入は両方とも 0.1 mm 以下だった。",
+      "limitations": [
+        "同じ骨に取り付けた同じ節数の鎖を、指定方向に測定した。",
+        "横のつなぎの超過は残る。",
+        "厚みのある歩行例は指定 10 mm では裏面に 528 件の逆転が残った。",
+        "16 mm 指定では 52 コマ目で裾の急な動きを示す値が増えた。"
+      ],
+      "not_measured": [
+        "実衣装の見た目",
+        "任意の面やコマ間での連続衝突"
+      ],
+      "source": "docs/evaluations.md の「二重の裾の押し出しと接触計算」"
+    },
+    {
+      "id": "eval.daedalus.layer_parallel.2027-01-02",
+      "date": "2027-01-02",
+      "recorded_on": "2027-01-02",
+      "kind": "records_review",
+      "question": "布の検査をコマごとに並列化し、接触の再計算で同じワーカーを使った場合、結果と時間はどう変わるか。",
+      "targets": [
+        "daedalus.build",
+        "daedalus.verify",
+        "daedalus.contact"
+      ],
+      "design": "Windows 1 台。1 万組の対応点を 32 コマ測って 1・4・8 スレッドを比較。合成の布 5 枚と 6 コマの接触計算では、姿勢制限後の再計算で 2 ワーカーの再利用と再起動を比較。実行順を交互に変え、初回を除く各 3 回の中央値を記録した。",
+      "results": [
+        {
+          "metric": "layer_ms",
+          "label": "重ね着の検査、4 スレッドと 1 スレッド",
+          "unit": "ms",
+          "stat": "median",
+          "with": 219.14,
+          "without": 671.9
+        },
+        {
+          "metric": "layer_eight_ms",
+          "label": "重ね着の検査、8 スレッドと 1 スレッド",
+          "unit": "ms",
+          "stat": "median",
+          "with": 132.54,
+          "without": 671.9
+        },
+        {
+          "metric": "layer_reference_ms",
+          "label": "重ね着の検査、変更前の実装",
+          "unit": "ms",
+          "stat": "median",
+          "value": 697.6
+        },
+        {
+          "metric": "layer_inversions",
+          "label": "検出した対応点の逆転、4 スレッドと 1 スレッド",
+          "unit": "件",
+          "stat": "count",
+          "with": 70000,
+          "without": 70000
+        },
+        {
+          "metric": "contact_ms",
+          "label": "接触計算、2 ワーカーを再利用した場合と再起動した場合",
+          "unit": "ms",
+          "stat": "median",
+          "with": 2892.94,
+          "without": 5547.09
+        },
+        {
+          "metric": "serial_ms",
+          "label": "接触計算、変更後の 1 ワーカー",
+          "unit": "ms",
+          "stat": "median",
+          "value": 267.79
+        }
+      ],
+      "headline": "1 万組の検査は 1 スレッドで 671.90 ms、4 スレッドで 219.14 ms。2 ワーカーの接触計算は再利用で 5,547.09 ms から 2,892.94 ms になった。",
+      "limitations": [
+        "合成素材のみ。小さい接触計算では 1 ワーカーが最速だった。",
+        "2 回目の接触処理を伴う同一の呼び出しで比較した。"
+      ],
+      "not_measured": [
+        "実衣装の処理時間",
+        "Blender の常駐化"
+      ],
+      "source": "docs/evaluations.md の「二重の裾の押し出しと接触計算」"
     }
   ]
 }

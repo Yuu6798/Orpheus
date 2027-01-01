@@ -193,6 +193,7 @@ only-include = [
     "src/daedalus/physics/drape/temple.py",
     "src/daedalus/physics/drape/weave.py",
     "src/daedalus/physics/hair.py",
+    "src/daedalus/physics/layer_guard.py",
     "src/daedalus/physics/ledger.py",
     "src/daedalus/physics/lookahead.py",
     "src/daedalus/physics/motion.py",
