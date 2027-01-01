@@ -17,6 +17,7 @@ from ..deform import MeshInputs
 from ..reuse import FrameInputs, _arrays
 from .preview import kernels, preview
 from .rig import project
+from .tiles import INSPECTION_SCHEMA
 
 REPORT = "aether-keyflow-report/0.1"
 
@@ -49,10 +50,10 @@ def _intervals(session, surface, keys):
     return records
 
 
-def _cached(folder, target, intervals):
+def _cached(folder, target, intervals, *, inspect_tiles=False):
     """A cached surface interval already contains its final RGBs. It never needs a predicted Z image."""
     if folder is None:
-        return {}, set()
+        return {}, set(), {}
     root = Path(folder).resolve(strict=True)
     if Path(target).resolve().is_relative_to(root):
         raise ValueError("reuse output must be outside reference")
@@ -72,8 +73,26 @@ def _cached(folder, target, intervals):
         or previous.get("method") != "surface"
     ):
         raise ValueError("expected a surface keyflow reference")
+    saved_tiles = {}
+    if inspect_tiles:
+        tiles_path = root / "tiles.json"
+        if not tiles_path.is_file() or manifest["files"].get("tiles.json") != digest(tiles_path):
+            return {}, set(), {}
+        tiles_doc = read(tiles_path)
+        if (
+            not isinstance(tiles_doc, dict)
+            or tiles_doc.get("schema_version") != INSPECTION_SCHEMA
+            or tiles_doc.get("accepted") is not False
+            or not isinstance(tiles_doc.get("frames"), list)
+        ):
+            return {}, set(), {}
+        saved_tiles = {int(row["T"]): row for row in tiles_doc["frames"] if isinstance(row, dict) and "T" in row}
     matches = {r["first"]: r for r in previous["intervals"]}
     hits = {i for i, row in enumerate(intervals) if matches.get(row["first"]) == row}
+    if inspect_tiles:
+        hits = {
+            i for i in hits if all(t in saved_tiles for t in range(intervals[i]["first"] + 1, intervals[i]["last"]))
+        }
     rows = {r["T"]: r for r in previous["drawings"]}
     saved = {}
     for i in sorted(hits):
@@ -82,7 +101,7 @@ def _cached(folder, target, intervals):
             if rows[t]["sha256"] != manifest["files"][name]:
                 raise ValueError("surface frame seal mismatch")
             saved[t] = (contract._file(root, name), rows[t])
-    return saved, hits
+    return saved, hits, saved_tiles
 
 
 def _drawings(design, session, indices, count):
@@ -115,13 +134,14 @@ def _png(folder, t, rgb, direct):
     return digest(path)
 
 
-def _fill(folder, session, surface, keys, spans, stream, background, limits):
+def _fill(folder, session, surface, keys, spans, stream, background, limits, *, tile_records=None):
     ops = kernels(lambda f: njit(cache=True, fastmath=False, parallel=False)(f))
     for start, end in spans:
         a, b = keys[start], keys[end]
         local_keys = [i - a for i in keys[start : end + 1]]
         arrays = surface.span(a, b)
         follow = (arrays["lag"], arrays["mix"]) if "lag" in arrays else None
+        local_sink = [] if tile_records is not None else None
 
         def direct(t, first=a):
             index, pair = next(stream)
@@ -140,6 +160,7 @@ def _fill(folder, session, surface, keys, spans, stream, background, limits):
             far=limits[1],
             followers=follow,
             ops=ops,
+            tile_sink=local_sink,
         )
         for frame in frames:
             t = session.shots[frame.frame + a].T
@@ -152,14 +173,19 @@ def _fill(folder, session, surface, keys, spans, stream, background, limits):
                 sha256=_png(folder, t, frame.rgb, key),
                 z16_sha256=hashlib.sha256(frame.z16.tobytes()).hexdigest() if key else None,
             )
+        if local_sink is not None and tile_records is not None:
+            for rec in local_sink:
+                shot_frame = int(rec["frame"]) + a
+                t = session.shots[shot_frame].T
+                tile_records[t] = {"T": t, **rec, "frame": shot_frame}
 
 
-def _assemble(design, session, surface, keys, folder, target, reuse, jobs):
+def _assemble(design, session, surface, keys, folder, target, reuse, jobs, *, inspect_tiles=False):
     shots = session.shots
     background = [round(c * 255) for c in design.data.get("background_rgb", [0, 0, 0])]
     limits = design.data.get("depth_range_m", [0.1, 100])
     intervals = _intervals(session, surface, keys)
-    saved, hits = _cached(reuse, target, intervals)
+    saved, hits, saved_tiles = _cached(reuse, target, intervals, inspect_tiles=inspect_tiles)
     spans = []
     for cached, group in groupby(range(len(intervals)), key=hits.__contains__):
         if not cached:
@@ -171,12 +197,17 @@ def _assemble(design, session, surface, keys, folder, target, reuse, jobs):
     count = workers.worker_count(jobs, len(required), reserve)
     (folder / "frames_beauty").mkdir()
     stream = _drawings(design, session, required, count)
+    tile_records = {} if inspect_tiles else None
     try:
-        generated = _fill(folder, session, surface, keys, spans, stream, background, limits)
+        generated = _fill(
+            folder, session, surface, keys, spans, stream, background, limits, tile_records=tile_records
+        )
         rows = {r["T"]: r for r in generated}
     finally:
         stream.close()
     frames, drawings = [], []
+    key_ts = {shots[k].T for k in keys}
+    ordered_tiles = []
     for camera in shots:
         t = camera.T
         name = f"frames_beauty/{t:04d}.png"
@@ -186,8 +217,12 @@ def _assemble(design, session, surface, keys, folder, target, reuse, jobs):
             copyfile(original, path)
             if digest(path) != row["sha256"]:
                 raise ValueError(f"surface reuse hash mismatch: {name}")
+            if inspect_tiles and t not in key_ts:
+                ordered_tiles.append(saved_tiles[t])
         else:
             row = rows[t]
+            if tile_records is not None and t in tile_records:
+                ordered_tiles.append(tile_records[t])
         drawings.append(row)
         frames.append(dict(T=t, f=camera.source_frame, file=name, sha256=row["sha256"], bytes=path.stat().st_size))
     size, fps = shots[0].size, shots[0].fps
@@ -204,6 +239,20 @@ def _assemble(design, session, surface, keys, folder, target, reuse, jobs):
         ),
     )
     write(folder / "finish.json", dict(schema_version="dance-finish/0.1", frames="frames.json"))
+    if inspect_tiles:
+        write(
+            folder / "tiles.json",
+            dict(
+                schema_version=INSPECTION_SCHEMA,
+                accepted=False,
+                method="surface",
+                resolution=size,
+                fps=fps,
+                area_fraction=0.05,
+                min_disp_px=0.25,
+                frames=ordered_tiles,
+            ),
+        )
     report = dict(
         schema_version=REPORT,
         accepted=False,
@@ -223,7 +272,7 @@ def _assemble(design, session, surface, keys, folder, target, reuse, jobs):
         tracks_sha256=_arrays(surface.span(0, len(shots) - 1)),
     )
     write(folder / "keyflow.json", report)
-    return dict(
+    summary = dict(
         accepted=False,
         method="surface",
         workers=count,
@@ -236,9 +285,12 @@ def _assemble(design, session, surface, keys, folder, target, reuse, jobs):
         rendered_keys=len(required),
         max_unfilled=max(d["unfilled"] for d in drawings),
     )
+    if inspect_tiles:
+        summary["tiles_inspected"] = len(ordered_tiles)
+    return summary
 
 
-def preview_film(spec, target, *, jobs=1, reuse=None):
+def preview_film(spec, target, *, jobs=1, reuse=None, inspect_tiles=False):
     """Use the ordinary render design and verified key plan, without changing the production render."""
     source = contract.Design.load(spec, "render")
     if "key_plan" not in source.data or "take" not in source.data:
@@ -259,7 +311,7 @@ def preview_film(spec, target, *, jobs=1, reuse=None):
         surface = project(shared, skeleton, static, track, shots, keys)
         del shared
         session = render._Session(design, None, static, track, shots, "numba")
-        result = _assemble(design, session, surface, keys, folder, target, reuse, jobs)
+        result = _assemble(design, session, surface, keys, folder, target, reuse, jobs, inspect_tiles=inspect_tiles)
         if seal != contract.context("render", contract.Design.load(spec, "render"), "numba"):
             raise ValueError("inputs changed during surface preview")
         write(folder / "manifest.json", dict(accepted=False, files=contract.hashes(folder), source=seal))

@@ -8,6 +8,7 @@ import numpy as np
 from . import mapping
 from .edges import cracks, edge_only
 from .followers import offset
+from .tiles import build_inspection_record
 
 
 def protection(info, marks):
@@ -60,6 +61,10 @@ class Exposure:
         rigid = (0.0, 0.0, 0.0, 0.0) if self.features is None else transform(self.features, goal)
         return self.ops.transport(self.image, self.ix, self.w, self.info, self.guard, xyz - self.xyz, rigid)
 
+    def warp_magnitude(self, xyz, goal):
+        rigid = (0.0, 0.0, 0.0, 0.0) if self.features is None else transform(self.features, goal)
+        return self.ops.displacement(self.image, self.ix, self.w, self.info, self.guard, xyz - self.xyz, rigid)
+
 
 class Drawing(NamedTuple):
     frame: int
@@ -75,11 +80,19 @@ class Operators(NamedTuple):
     blend: Callable
     occupancy: Callable
     propagate: Callable
+    displacement: Callable = mapping.displacement
 
 
 def kernels(specialize=None):
     """Optionally specialize only the numerical loops, with strict arithmetic."""
-    functions = (mapping.bind, mapping.transport, mapping.blend, mapping.occupancy, mapping.propagate)
+    functions = (
+        mapping.bind,
+        mapping.transport,
+        mapping.blend,
+        mapping.occupancy,
+        mapping.propagate,
+        mapping.displacement,
+    )
     return Operators(*functions) if specialize is None else Operators(*(specialize(f) for f in functions))
 
 
@@ -90,7 +103,22 @@ def _pixels(values, name):
     return a
 
 
-def preview(keys, read, tracks, face, parts, *, background, near, far, followers=None, ops=None):
+def preview(
+    keys,
+    read,
+    tracks,
+    face,
+    parts,
+    *,
+    background,
+    near,
+    far,
+    followers=None,
+    ops=None,
+    tile_sink=None,
+    tile_area_fraction=0.05,
+    tile_min_disp_px=0.25,
+):
     """Yield a preview of one continuous shot. Read exactly the requested keys.
 
     Tracks are projected markers [F,N,3] in pixels and positive camera metres.
@@ -199,6 +227,17 @@ def preview(keys, read, tracks, face, parts, *, background, near, far, followers
                 first = left.carry(xyz, goal)
                 last = right.carry(xyz, goal)
                 picture, gaps, pending = reconstruct(ops, first, last, (t - lo) / (hi - lo), bg, xyz)
+                if tile_sink is not None:
+                    disp = np.maximum(left.warp_magnitude(xyz, goal), right.warp_magnitude(xyz, goal))
+                    tile_sink.append(
+                        build_inspection_record(
+                            t,
+                            picture,
+                            area_fraction=tile_area_fraction,
+                            flow_mag_px=disp,
+                            min_disp_px=tile_min_disp_px,
+                        )
+                    )
                 yield Drawing(t, picture, None, gaps, pending)
                 del first, last
             left = right

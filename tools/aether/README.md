@@ -60,7 +60,7 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 | `aether stage SPEC DIR` | 背景の RGB、16 bit 遮蔽深度、照明と要素表を出力 |
 | `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
 | `aether preview SPEC DIR` | [代表コマ](#カメラと試写)の背景・塗膜・合成結果と確認用の一覧を出力 |
-| `aether keyflow SPEC DIR [--reuse PREVIOUS] [--jobs N]` | [試写の色連番](#表面投影の試写)を作成。既存の原画と深度を入力した場合は色と深度を中割り |
+| `aether keyflow SPEC DIR [--reuse PREVIOUS] [--jobs N] [--inspect-tiles]` | [試写の色連番](#表面投影の試写)を作成。既存の原画と深度を入力した場合は色と深度を中割り。`--inspect-tiles` で読み取り専用の動きゲート付き検査ログ `tiles.json` を追加出力 |
 | `aether render SPEC DIR [--reuse PREVIOUS] [--backend BACKEND]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
 | `aether laplace SPEC DIR [--proof N] [--against REF] [--frames T …]` | [光を前後のコマから予測して検算しながら](#光を前後から言い当てる描画)、人物と夜の水辺を面のまま描き、連番・仕上げ用ファイル・コマごとの記録を出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
@@ -323,8 +323,9 @@ aether render full.json final --backend numba
 ```
 
 試写は原画の色・深度と投影軌道をメモリで渡し、完成した色だけを `frames_beauty` に保存します。
+揺れ鎖の追従には原画両端でずれ・速度誤差をゼロに固定する区間分離ばねを使い、原画の追加や別区間の修正が未変更区間に波及しません。
 原画の間で新しく見える面や細線は崩れることがあります。`--reuse` では両端の描画入力と
-区間の軌道を照合し、再利用する画像のハッシュを確認します。保存済みの原画から色と深度の
+区間の軌道を照合し、再利用する画像のハッシュを確認します。`--inspect-tiles` を付けると画像を書き換えずに 16×16 タイル単位の動きゲート付き検査ログ `tiles.json`（`aether-tile-inspection/0.1`、`accepted: false`）を書き出します。保存済みの原画から色と深度の
 両方を出す従来の入力形式 `aether-keyflow/0.1` も使えます。
 
 ## カメラと試写

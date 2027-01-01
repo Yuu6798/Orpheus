@@ -123,12 +123,19 @@ def _verify_fit(path, folder, fit, frames):
     plan = read_json(path, finite_floats=True)
     score = read_json(folder / "score.json", finite_floats=True)
     wall, tolerance = plan.get("wall"), plan.get("pin_tolerance_mm", 8.0)
+    has_coeff = "coefficients" in score
+    has_drive = "drive_m" in score
+    terms_ok = (
+        (has_coeff and fit["terms"] == len(score["coefficients"]))
+        if has_coeff
+        else (has_drive and isinstance(score["drive_m"], list) and len(score["drive_m"]) == frames and fit["terms"] == 0)
+    )
     require(
         plan["schema_version"] == score["schema_version"] == "daedalus-sway-score/1.0"
         and fit["mode"] == "fit" and fit["frames"] == score["frames"] == plan["frames"] == frames
         and score["pins"] == sorted(plan["pins"]) and score["pin_tolerance_mm"] == tolerance
         and score["wall"] == wall and fit["wall_tested"] is (wall is not None)
-        and fit["terms"] == len(score["coefficients"]),
+        and terms_ok,
         "譜面の長さまたは条件が変換記録と一致しません",
     )
     drive, position, terminal = _preview(folder / "preview.npz", frames)
@@ -175,8 +182,9 @@ def compile_score(ledger, track, out, *, terpsichore, daedalus, jobs):
         _verify_fit(plan, root / "fit", fit, interval["frames"])
         with TemporaryDirectory(dir=root) as temp:
             replay, _ = _solve(daedalus, root / "fit" / "score.json", Path(temp) / "copy", 1)
+            expected_replay_mode = "drive" if "drive_m" in read_json(root / "fit" / "score.json", finite_floats=True) else "replay"
             require(
-                replay["mode"] == "replay" and replay["files"] == fit["files"]
+                replay["mode"] == expected_replay_mode and replay["files"] == fit["files"]
                 and replay["technical_pass"] is fit["technical_pass"]
                 and all(replay[key] == fit[key] for key in ("frames", "pins", "wall_tested", "max_penetration_mm", "failures")),
                 "係数から再計算した譜面と軌道が一致しません",
@@ -195,6 +203,9 @@ def compile_score(ledger, track, out, *, terpsichore, daedalus, jobs):
             wall_tested=fit["wall_tested"], max_penetration_mm=fit["max_penetration_mm"], contacts_tested=False,
             recommendation="review_candidate" if fit["technical_pass"] and fit["check"]["beats_both"] else "keep_source",
         )
+        for optional_key in ("settled_until_s", "settled_until_tick", "out_of_dictionary", "solver_mode"):
+            if optional_key in fit:
+                summary[optional_key] = fit[optional_key]
         record = dict(
             schema_version="orpheus-sway-ledger/1.0", **summary,
             provenance=expected, **interval,

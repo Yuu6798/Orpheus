@@ -148,6 +148,7 @@ only-include = [
     "src/daedalus/performance/__init__.py",
     "src/daedalus/performance/acting.py",
     "src/daedalus/performance/body.py",
+    "src/daedalus/performance/branches.py",
     "src/daedalus/performance/direct.py",
     "src/daedalus/performance/inference.py",
     "src/daedalus/performance/motion.py",

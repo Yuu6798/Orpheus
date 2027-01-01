@@ -161,3 +161,85 @@ def controlled(drive, *, links, lower, margin, profile="whip", periodic=False, m
         if motion.penetration_mm <= WALL_LIMIT_MM or (not periodic and lower[0] >= depth):
             break
     return min(candidates, key=lambda m: m.penetration_mm)
+
+
+def forward_controlled(
+    drive,
+    *,
+    links,
+    lower,
+    margin,
+    profile="whip",
+    start_seg=0,
+    z_start=None,
+    prefix=None,
+    return_states=False,
+):
+    """Strictly causal O(P) forward lower-bidiagonal shooting + local collision dual QP.
+
+    Each 2-second segment starts directly from the exact terminal state of the previous segment.
+    Any edit to `drive` or `lower` at ticks >= p_cut * WINDOW leaves all states and accelerations
+    at ticks < p_cut * WINDOW 100% IEEE-754 bit-identical with zero seam jump.
+    """
+    drive = np.asarray(drive, dtype=float)
+    lower = np.asarray(lower, dtype=float)
+    if drive.ndim != 1 or not drive.size or not np.isfinite(drive).all():
+        raise ValueError("expected a nonempty finite drive")
+    if lower.shape != (len(drive) + 1,) or not np.isfinite(lower).all():
+        raise ValueError("invalid wall track")
+    links = tuple(links)
+    if any(type(i) is not int or not 0 <= i < LINKS for i in links) or len(links) != len(set(links)):
+        raise ValueError("wall links must be distinct integers from 0 to 7")
+    if not np.isfinite(margin) or margin < 0 or (links and not margin):
+        raise ValueError("wall margin must be positive for active links")
+
+    bounds = [(i, min(len(drive), i + WINDOW)) for i in range(0, len(drive), WINDOW)]
+    if type(start_seg) is not int or not 0 <= start_seg <= len(bounds):
+        raise ValueError("invalid start_seg")
+    z_cur = np.zeros(2 * LINKS, dtype=float) if z_start is None else np.asarray(z_start, dtype=float).copy()
+    if z_cur.shape != (2 * LINKS,) or not np.isfinite(z_cur).all():
+        raise ValueError("invalid z_start")
+
+    if prefix is not None:
+        prefix_states, prefix_accel = prefix
+        expected_len = start_seg * WINDOW
+        if prefix_states.shape != (expected_len, 2 * LINKS) or prefix_accel.shape != (expected_len, LINKS):
+            raise ValueError("prefix shape does not match start_seg")
+        state_blocks = [prefix_states.copy()]
+        accel_blocks = [prefix_accel.copy()]
+    elif start_seg != 0:
+        raise ValueError("start_seg > 0 requires prefix")
+    else:
+        state_blocks = []
+        accel_blocks = []
+
+    z_states = [z_cur.copy()]
+    for seg in range(start_seg, len(bounds)):
+        a, b = bounds[seg]
+        wall_seg = lower[a : b + 1]
+        path, ctrl = solve_window((profile, drive[a:b], z_cur, links, wall_seg, margin, None), retry=False)
+        if links:
+            seg_depth = float(np.max(wall_seg[1:, None] - path[1:, links], initial=0.0))
+            if 1000.0 * seg_depth > WALL_LIMIT_MM:
+                path_r, ctrl_r = solve_window(
+                    (profile, drive[a:b], z_cur, links, wall_seg, margin, None), retry=True
+                )
+                depth_r = float(np.max(wall_seg[1:, None] - path_r[1:, links], initial=0.0))
+                if depth_r < seg_depth:
+                    path, ctrl = path_r, ctrl_r
+        state_blocks.append(path[:-1])
+        accel_blocks.append(ctrl)
+        z_cur = path[-1].copy()
+        z_states.append(z_cur.copy())
+
+    states = np.vstack(state_blocks) if state_blocks else np.zeros((0, 2 * LINKS), dtype=float)
+    accel = np.vstack(accel_blocks) if accel_blocks else np.zeros((0, LINKS), dtype=float)
+    if links:
+        pos = np.vstack([states, z_cur])[:, links]
+        depth = float(np.max(lower[:, None] - pos, initial=0.0))
+    else:
+        depth = 0.0
+    motion = ContactMotion(states, z_cur, 0.0, 0.0, 1, accel, 1000.0 * depth)
+    if return_states:
+        return motion, z_states
+    return motion

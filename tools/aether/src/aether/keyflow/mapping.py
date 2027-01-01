@@ -151,6 +151,38 @@ def transport(rgb, ix, weight, info, guard, delta, rigid):
     return buf
 
 
+def displacement(rgb, ix, weight, info, guard, delta, rigid):
+    """Per-pixel maximum warp displacement magnitude (px) using the exact transport motion."""
+    h, w = rgb.shape[:2]
+    disp = np.zeros((h, w), np.float32)
+    a, b, c, d = rigid
+    for k in range(len(ix)):
+        x = int(info[k, 0])
+        y = int(info[k, 1])
+        dx = np.float64(0)
+        dy = np.float64(0)
+        for j in range(4):
+            i = ix[k, j]
+            wt = weight[k, j]
+            dx += delta[i, 0] * wt
+            dy += delta[i, 1] * wt
+        q = np.float64(guard[k])
+        if q > 0.0:
+            dx = dx * (1.0 - q) + q * (a * (x + 0.5) - b * (y + 0.5) + c)
+            dy = dy * (1.0 - q) + q * (b * (x + 0.5) + a * (y + 0.5) + d)
+        mag = np.float32(np.hypot(dx, dy))
+        u = x + dx
+        v = y + dy
+        for yy in range(max(0, int(np.ceil(v - 1.14))), min(h, int(np.floor(v + 1.14)) + 1)):
+            for xx in range(max(0, int(np.ceil(u - 1.14))), min(w, int(np.floor(u + 1.14)) + 1)):
+                shape = (1.14 - abs(v - yy)) * (1.14 - abs(u - xx))
+                if shape < 0.006:
+                    continue
+                if mag > disp[yy, xx]:
+                    disp[yy, xx] = mag
+    return disp
+
+
 def blend(left, right, t, bg):
     h, w = left.shape[:2]
     result = np.empty((h, w, 3), np.uint8)

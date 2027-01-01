@@ -71,10 +71,18 @@ def test_v1_sway_schema_handles_shooting_drives_pins_and_explicit_horizons():
     replay = {k: v for k, v in source.items() if k not in ("observations", "check", "observed_frames")}
     validator.validate(replay | {"coefficients": {"cos(1.00Hz)": 0.04}, "boundary": "periodic", "laps": 2})
     validator.validate(replay | {"drive_m": [0.0] * 960, "profile": "sway", "wall": None})
+    validator.validate(
+        source | {"branch_fallback": True, "ood_threshold_mm": 5.0, "lookahead_s": 1.0}
+    )
+    validator.validate(
+        replay | {"drive_m": [0.0] * 960, "settled_until_s": 2.0, "settled_until_tick": 480}
+    )
     for invalid in (
         {"laps": 2}, {"profile": "sway"}, {"boundary": "periodic"}, {"drive_m": [0, 0]},
         {"coefficients": {}}, {"wall": {"links": [1, 1], "lower_m": -0.2}},
         {"observations": [[0, 8, 1]]}, {"frames": 14401},
+        {"branch_fallback": "yes"}, {"ood_threshold_mm": -1}, {"lookahead_s": -0.5},
+        {"settled_until_tick": -1},
     ):
         assert not validator.is_valid(source | invalid)
     assert not validator.is_valid(replay | {"drive_m": [0.0] * 960, "check": []})
