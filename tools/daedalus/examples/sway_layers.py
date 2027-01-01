@@ -3,23 +3,32 @@
     uv run --project tools/daedalus python tools/daedalus/examples/sway_layers.py
 
 Add --stress to also vary the motion, wind, rest gap and correspondences
-without lookahead. All inputs are synthetic.
+without lookahead. Use --walk DIR for a walking doll with two thick skirts.
+All inputs are synthetic.
 """
 
 import argparse
 import hashlib
 import json
+import shutil
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from daedalus import films
+from daedalus.blocks import Ledger
+from daedalus.build import build, figure
+from daedalus.contract import Design, read, write
 from daedalus.coords import Coords
-from daedalus.craft.pieces import Frame
+from daedalus.craft.pieces import Finished, Frame
 from daedalus.craft.sway import SKIRT, Feel, Sway
 from daedalus.physics.layer_guard import audit, tips
+from daedalus.rig.bind import layer_report
 from daedalus.rig.skeleton import humanoid
+from daedalus.verify import verify
 
 ANGLES = np.linspace(-0.75, 0.75, 6)
 AXES = np.column_stack((np.sin(ANGLES), -np.cos(ANGLES), np.zeros(len(ANGLES))))
@@ -152,11 +161,65 @@ def stress():
     return [dict(case=asdict(c), same=compare(SKIRT, c), soft=compare(SOFT, c)) for c in cases]
 
 
+def skirt_checks(parts):
+    """Map the original drawing grid to both sides of the outer fabric.
+
+    UV seams duplicate some vertices. The cloth goes down the outside and
+    back up the inside, so its second half has the rows in reverse order.
+    """
+    source = {}
+    for p in parts:
+        if p.part_id in ("skirt", "outer") and isinstance(p, Finished) and p.point is not None:
+            ids, index = np.unique(p.point, return_index=True)
+            if not np.array_equal(ids, np.arange(68 * 48)):
+                raise ValueError("unexpected skirt grid")
+            source[p.part_id] = index.reshape(68, 48)
+    inner, outer = source["skirt"][:34], source["outer"]
+    return [
+        dict(inner="skirt", outer="outer", pairs=np.column_stack((inner.ravel(), side.ravel())).tolist())
+        for side in (outer[:34], outer[34:][::-1])
+    ]
+
+
+def walking(folder):
+    """Compare the same meshes and gait. Publish only the verified example."""
+    examples = Path(__file__).parent
+    folder.mkdir(parents=True)
+    spec, take = folder / "spec.json", folder / "take"
+    data = read(examples / "move_spec.json")
+    shutil.copyfile(examples / data["recipe"], folder / data["recipe"])
+    data["materials"]["overskirt"] = dict(data["materials"]["dress"])
+    data["motion"]["gait"] = ["stand", "start", "walk", "stop", "stand"]
+    data["views"] = {"front": dict(size=[352, 380], origin=[176, 18])}
+    write(spec, data)
+    design = Design.load(spec)
+    assembly, parts, _, _, mesh, sk = figure(design, Ledger())
+    checks = skirt_checks(parts)
+    film = films.main(design, sk, mesh)
+    free, _, _ = film.swing(sk, assembly.coords, data["rig"], assembly.chains)
+    baseline = layer_report(mesh, checks, free)
+    # 18 mm radial spacing in the drawing, 5.4 mm thick fabric. A 1.5 mm
+    # chain gap would leave the two surfaces crossing between the chains.
+    data["rig"]["layer_checks"] = checks
+    data["rig"]["sway_layers"] = [
+        dict(inner=f"skirt.{i:02}", outer=f"outer.{i:02}", outward=[np.sin(a), -np.cos(a), 0.0], gap_mm=16)
+        for i, a in enumerate(2 * np.pi * np.arange(12) / 12)
+    ]
+    write(spec, data)
+    build(spec, take)
+    return dict(baseline=baseline, guarded=read(take / "layers.json"), verification=verify(take, spec))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stress", action="store_true", help="also run fourteen cases without lookahead")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stress", action="store_true", help="also run fourteen cases without lookahead")
+    mode.add_argument("--walk", type=Path, help="build and verify the walking example in a new folder")
     options = parser.parse_args()
-    run = dict(accepted=False, same=compare(SKIRT), soft=compare(SOFT))
-    if options.stress:
-        run["stress"] = stress()
+    if options.walk:
+        run = dict(accepted=False, walk=walking(options.walk))
+    else:
+        run = dict(accepted=False, same=compare(SKIRT), soft=compare(SOFT))
+        if options.stress:
+            run["stress"] = stress()
     print(json.dumps(run, indent=2))

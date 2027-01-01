@@ -415,6 +415,18 @@ sway = ctx.sway(frame, rate=240, lookahead=dict(limit_mm=0.5, lead_s=1.0, warmup
 別途 `rig.layer_checks` を指定します。どちらも任意の三角形どうしやコマ間の全衝突を調べる機能ではありません。
 [合成した二重の裾の試験](evaluations.md#二重の裾の押し出しと接触計算)で、測り方と限界を確認できます。
 
+厚みのある布では、鎖が離れていても折り目の間で裏地が表に出ることがあります。
+次の例では歩行用の人形に外布を足し、内側の裾の表面から、外布の表と裏の両方を測ります。
+まだ存在しない出力先を指定してください。
+
+```sh
+uv run --project tools/daedalus python tools/daedalus/examples/sway_layers.py --walk projects/layered-walk
+```
+
+出力先の `spec.json` に鎖と頂点の対応、`take/layers.json` に表、裏の順で検査結果が残ります。
+この例では立ち姿で鎖が 18 mm 離れ、外布に 5.4 mm の厚みがあるため、`gap_mm` を 16 に設定しました。
+衣装に合わせて間隔を選び、裏側まで確かめてください。
+
 #### 長い動きで揺れの状態を引き継ぐ
 
 同じ助走を区間ごとに繰り返す負担を避けたいときは、次の方法も試せます。
