@@ -329,6 +329,15 @@ def test_the_measure_of_a_twisted_thigh_does_not_depend_on_how_far_it_is_lifted(
             assert gates._around(local[None])[0] == pytest.approx(33.0)
 
 
+def test_a_few_frames_of_a_blade_are_what_all_of_them_say(files):
+    take, shares = files.take(), np.linspace(-1, 1, 7)
+    every = take.blade(shares)
+    assert every.shape == (take.count, 7, 3)
+    assert (take.blade(shares, 40) == every[40]).all()
+    assert (take.blade(shares, np.array([3, 90, 91])) == every[[3, 90, 91]]).all()
+    assert (take.blade(1.0, 40) == every[40, -1:]).all()
+
+
 def test_the_capsules_follow_the_blade(files):
     take = files.take()
     k = frames_of(files, lambda drawn: drawn == 1)[0]

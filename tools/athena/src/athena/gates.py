@@ -72,11 +72,12 @@ class Take:
         """The point of a foot that stays on the floor when the heel comes up."""
         return self.at(f"Foot.{side}") + mv(self.turned_by(f"Foot.{side}"), self.rig.roll[side])
 
-    def blade(self, share):
-        """Points of the weapon in the world, [frames, shares, 3]."""
+    def blade(self, share, frames=slice(None)):
+        """Points of the weapon in the world, [frames, shares, 3], or [shares, 3] for a single frame."""
         share = np.atleast_1d(np.asarray(share, float))
-        local = self.weapon.curve(np.broadcast_to(share, (self.count, len(share))), self.scale[:, None])
-        return self.place[:, None] + mv(self.turned[:, None], local)
+        scale = np.asarray(self.scale[frames])[..., None]
+        local = self.weapon.curve(np.broadcast_to(share, (*scale.shape[:-1], len(share))), scale)
+        return self.place[frames][..., None, :] + mv(self.turned[frames][..., None, :, :], local)
 
 
 def _gate(values, limit, frames=None, *, low=False, unit_name="", none=None, **more):
@@ -109,7 +110,7 @@ def pins(take):
             continue
         rows, aim = np.arange(c["first"], c["last"] + 1), np.array(c["point_m"])
         if c["part"] == "Weapon":
-            where = take.blade(1.0)[rows, 0]
+            where = take.blade(1.0, rows)[:, 0]
         elif c["part"].startswith("Hand"):
             where = take.at(c["part"].replace("Hand", "Middle1"))[rows] - [0, 0, KNUCKLE * take.rig.size]
         else:
@@ -251,7 +252,7 @@ def scabbard(take):
         return _gate([], LIMITS["scabbard_mm"], none="the blade is never in the scabbard")
     mouth = take.props["scabbard_matrices"]
     shares = np.linspace(0, 1, 201)
-    blade = take.blade(shares)[inside]
+    blade = take.blade(shares, inside)
     local = mv(np.swapaxes(mouth[inside, None, :3, :3], -1, -2), blade - mouth[inside, None, :3, 3])
     # The sheath has the curve of the blade. Compare every point that is in it with the curve at the same depth.
     deep, bow = np.clip(local[:, :, 2], 0, take.weapon.length_m), take.weapon.bow
@@ -419,5 +420,5 @@ def crossing(a, b, clash, frame):
     near = np.array([_gap(blades[0][k : k + 1], blades[1][k : k + 1])[0] for k in (frame - 1, frame)]) * 1000
     out = dict(actor_a=a.name, actor_b=b.name, frame=frame, gap_mm=round(float(near[1]), 3), limit_mm=[low, high])
     spot = np.array(clash["clash_point_m"])
-    far = [float(segment_gap(t.place[frame], t.blade(1.0)[frame, 0], spot, spot)[0]) * 1000 for t in (a, b)]
+    far = [float(segment_gap(t.place[frame], t.blade(1.0, frame)[0], spot, spot)[0]) * 1000 for t in (a, b)]
     return out | {"pass": bool(low <= near[1] <= high and near[0] > high), "point_off_mm": round(max(far), 2)}

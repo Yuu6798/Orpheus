@@ -43,7 +43,7 @@ def _frame_of(takes, frame, view, size):
     for take in takes.values():
         points.append(take.points[frame])
         if take.weapon is not None:
-            points.append(take.blade([-1.0, 1.0])[frame])
+            points.append(take.blade([-1.0, 1.0], frame))
     points = np.concatenate(points)
     low, high = points.min(axis=0), points.max(axis=0)
     centre, half = (low + high) / 2, max(0.5, 0.5 * float(np.max(high - low)))
@@ -95,8 +95,8 @@ def capsules(take, frame, colour):
             sheath = take.props["scabbard_matrices"][frame]
             curve = sheath[:3, 3] + take.weapon.curve(np.linspace(0, 1.02, 7)) @ sheath[:3, :3].T
             rows += [(a, b, 0.016, 0.015, SHEATH, "sheath") for a, b in zip(curve, curve[1:], strict=False)]
-        blade = take.blade(np.linspace(1 - take.drawn[frame], 1, 9))[frame]
-        handle = take.blade([0.0, -1.0])[frame]
+        blade = take.blade(np.linspace(1 - take.drawn[frame], 1, 9), frame)
+        handle = take.blade([0.0, -1.0], frame)
         spear, out = take.weapon.kind == "spear", float(take.drawn[frame] > 0.01)
         thick = (np.full(9, 0.014) if spear else np.linspace(0.011, 0.004, 9)) * grown * out
         rows += [
