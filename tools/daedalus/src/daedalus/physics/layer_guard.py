@@ -101,6 +101,7 @@ class LayerGuard:
             if both.any():
                 self.links.append((left[both], right[both], far[both]))
         self.bars = [i for i, bar in enumerate(solver.bars) if self.member[bar["bones"]].any()]
+        self.enclosed = any("out" in solver.bars[i] for i in self.bars)
 
     def normals(self, turn):
         return Q.rotate(turn[self.driver], self.axis)
@@ -142,16 +143,22 @@ class LayerGuard:
                 # converge before length and contact projection undo the move.
                 trial += 0.5 * (trial - x)
             free = solver._free(x, root, bars)
-            pressure = any(free[i] < -PRESSURE or "out" in bars[i][0] for i in self.bars)
+            pressure = any(free[i] < -PRESSURE for i in self.bars)
             # Only continue beyond the first rounds for substantial corrections.
             tolerance = PRESSURE / 2 if step < REPAIR else 0.0005
-            if not pressure and np.max(abs(trial - x)) < tolerance:
+            quiet = not pressure and np.max(abs(trial - x)) < tolerance
+            if quiet and not self.enclosed:
                 break
+            # _free returns zero for a bar surrounded by a ring of cloth.
+            # Measure its actual correction before deciding to stop.
+            before_bars = trial.copy() if quiet else None
             hit = np.zeros(len(x), bool)
             for i in self.bars:
                 c, a, d, o = bars[i]
                 solver._off_bar(c, trial, root, a, d, o, hit)
             trial[~self.member] = x[~self.member]
+            if before_bars is not None and np.max(np.linalg.norm(trial - before_bars, axis=1)) < PRESSURE:
+                break
             if np.max(abs(trial - x)) < EPS:
                 break
             self.push(trial, normal, hit)

@@ -157,6 +157,42 @@ def test_final_cut_preserves_tangent_and_rebuilds_the_child_at_full_length():
         s.guard.truncate(s, s.x, s.root, normal, touched)
 
 
+def test_closed_skirt_measures_the_enclosed_bar_before_repairing_a_quiet_seam():
+    coords = Coords(0.001, 1730)
+    a = np.arange(6) * np.pi / 3
+    axes = np.column_stack((np.sin(a), -np.cos(a), np.zeros_like(a)))
+    pairs = [dict(inner=f"in{i}", outer=f"out{i}", outward=n.tolist()) for i, n in enumerate(axes)]
+    sw = Sway(Frame(coords), rate=240, settle=0, layers=pairs)
+    sw.bar("leg", "Thigh.L", [0, 0, 800], [0, 0, 1050], 145)
+    for name, r in (("in", 145), ("out", 155)):
+        ring = [
+            sw.chain(f"{name}{i}", [[x * r, y * r, z] for z in (810, 890)], "Hips", SKIRT, avoid="leg")
+            for i, (x, y, _) in enumerate(axes)
+        ]
+        sw.sheet(ring, ring=True)
+    sk = sw.grow(humanoid(coords, {}))
+    s = Solver(sw, sk, (60, 1))
+    assert s.guard is not None and s.guard.enclosed
+    base = np.tile(np.eye(4), (2, len(sk.names), 1, 1))
+    base[:, sk.index("Thigh.L"), 1, 3] = [-0.00001, -0.012]
+    turns, places = body_of(sk, base)
+    for i in range(2):
+        s.reset(turns[i], places[i])
+        assert s.root is not None
+        bars = s._placed(turns[i], places[i])
+        # The fast distance query returns zero for an enclosed bar in both poses.
+        assert not s._free(s.x, s.root, bars).any()
+        before, hit = s.x.copy(), np.zeros(len(s.x), bool)
+        s.guard.finish(s, s.x, s.root, s.guard.normals(turns[i]), hit, bars)
+        if i == 0:
+            np.testing.assert_array_equal(s.x, before)
+            assert not hit.any()
+        else:
+            assert hit[0] and hit[6]
+            assert s.x[0, 1] < before[0, 1] - 0.01
+            assert s.x[0, 1] - s.x[6, 1] >= 0.0015 - 1e-10
+
+
 def test_invalid_trial_does_not_contaminate_the_next_candidate(monkeypatch):
     sw, sk, track = model([PAIR], lookahead={})
     turn, place = body_of(sk, track)
