@@ -470,6 +470,60 @@ def test_contact_limits_are_in_the_ledger_and_reprojected_bones_get_fresh_cloth(
     assert hashes(restored) == hashes(bounded)
 
 
+def test_contact_reuses_one_pool_but_not_the_old_poses_after_clamping(scene, tmp_path, monkeypatch):
+    take, plan = scene
+    write(plan, dict(read(plan), motion_limits=True))
+    monkeypatch.setattr(workers, "available_memory", lambda: 2**32)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    opened = []
+    pool = workers.pool
+    writes = []
+    mapped = workers.mapped
+
+    def save(folder, arrays):
+        writes.append(set(arrays))
+        return mapped(folder, arrays)
+
+    def record(count, start):
+        opened.append(count)
+        return pool(count, start)
+
+    monkeypatch.setattr(workers, "pool", record)
+    monkeypatch.setattr(workers, "mapped", save)
+    for jobs in (1, 2):
+        result = contact(
+            take, plan, tmp_path / f"pass{jobs}", jobs=jobs, max_energy=0.0003, cache=tmp_path / "cache"
+        )
+        assert result["motion_limits"]["post_clamped_intervals"] > 0
+    assert opened == [2]
+    assert len(writes) == 2 and "rest" in writes[0] and writes[1] == {"matrices"}
+    assert hashes(tmp_path / "pass1") == hashes(tmp_path / "pass2")
+
+
+def test_contact_worker_failure_cleans_both_passes_and_does_not_publish(scene, tmp_path, monkeypatch):
+    take, plan = scene
+    write(plan, dict(read(plan), motion_limits=True))
+    monkeypatch.setattr(workers, "available_memory", lambda: 2**32)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
+    mapped = workers.mapped
+    files = []
+    before = [os.environ.get(key) for key in workers.VARIABLES]
+
+    def missing_second_pose(folder, arrays):
+        paths = mapped(folder, arrays)
+        files.append(paths["matrices"])
+        if len(files) == 2:
+            paths["matrices"] = tmp_path / "missing.npy"
+        return paths
+
+    monkeypatch.setattr(workers, "mapped", missing_second_pose)
+    with pytest.raises(FileNotFoundError):
+        contact(take, plan, tmp_path / "failed", jobs=2, max_energy=0.0003, cache=tmp_path / "cache")
+    assert len(files) == 2 and all(not p.parent.exists() for p in files)
+    assert not (tmp_path / "failed").exists()
+    assert [os.environ.get(key) for key in workers.VARIABLES] == before
+
+
 def test_reuse_requires_verified_bytes_and_skips_grid_bakes(scene, tmp_path, monkeypatch):
     take, plan = scene
     ref = tmp_path / "first"
