@@ -30,7 +30,7 @@ def test_build_backend_and_shared_dependency_pins_match():
     assert f'orpheus-model3d=={model["project"]["version"]}' in main["project"]["optional-dependencies"]["model3d"]
 
 
-@pytest.mark.parametrize("tool", ["tools/terpsichore", "tools/daedalus", "tools/aether"])
+@pytest.mark.parametrize("tool", ["tools/terpsichore", "tools/daedalus", "tools/aether", "tools/athena"])
 def test_independent_tools_share_the_pins_and_cooldown_and_are_watched_by_dependabot(tool):
     """独立した lock でも、numpy 以外の共有する直接依存・ビルド・待機日数は本体とそろえる。"""
     root = Path(__file__).resolve().parents[1]
@@ -55,7 +55,7 @@ def test_independent_tools_share_the_pins_and_cooldown_and_are_watched_by_depend
     assert all("3.13" in SpecifierSet(p["project"]["requires-python"]) for p in projects)
     primary, separate = map(pins, projects)
     shared = primary.keys() & separate.keys() - {"numpy"}  # numba が本体の numpy を 2.3.5 に留める
-    assert {"Pillow", "pytest", "ruff", "scipy"} <= shared
+    assert {"Pillow", "pytest", "ruff"} <= shared and ("scipy" in shared or tool == "tools/athena")  # athena は numpy だけで解く
     assert {name: primary[name] for name in shared} == {name: separate[name] for name in shared}
     assert projects[0]["build-system"] == projects[1]["build-system"]
     dependabot = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
@@ -66,7 +66,7 @@ def test_independent_tools_share_the_pins_and_cooldown_and_are_watched_by_depend
     assert dependabot.count("default-days: 7\n") == 2
 
 
-@pytest.mark.parametrize("package", ["daedalus", "aether"])
+@pytest.mark.parametrize("package", ["daedalus", "aether", "athena"])
 def test_independent_tool_module_list_matches_runtime_sources(package):
     """Editable installs can mask a missing module in both the sdist and wheel."""
     root = Path(__file__).resolve().parents[1] / "tools" / package

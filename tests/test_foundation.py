@@ -13,9 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SYNCED_PAIRS = (
     ("tools/terpsichore/src/terpsichore/_staging.py", "tools/aether/src/aether/_staging.py"),
     ("tools/terpsichore/src/terpsichore/_staging.py", "tools/daedalus/src/daedalus/_staging.py"),
+    ("tools/terpsichore/src/terpsichore/_staging.py", "tools/athena/src/athena/_staging.py"),
     ("src/orpheus_catalog/waiting.py", "tools/terpsichore/src/terpsichore/waiting.py"),
     ("src/orpheus_catalog/waiting.py", "tools/daedalus/src/daedalus/waiting.py"),
+    ("src/orpheus_catalog/waiting.py", "tools/athena/src/athena/waiting.py"),
     ("src/orpheus_catalog/_file_ops.py", "tools/aether/src/aether/_file_ops.py"),
+    ("src/orpheus_catalog/_file_ops.py", "tools/athena/src/athena/_file_ops.py"),
     ("src/orpheus_catalog/_file_ops.py", "tools/terpsichore/src/terpsichore/_file_ops.py"),
     ("src/orpheus_catalog/_file_ops.py", "tools/daedalus/src/daedalus/_file_ops.py"),
     ("src/orpheus_catalog/_process_tree.py", "tools/model3d/src/model3d/_process_tree.py"),

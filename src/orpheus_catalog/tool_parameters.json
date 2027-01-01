@@ -61,6 +61,35 @@
   "app.start": [
     {"name": "check", "options": ["--check"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
   ],
+  "athena.build": [
+    {"name": "score", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SCORE", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "bind", "options": ["--bind"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "[ACTOR=]PATH", "action": "_AppendAction"},
+    {"name": "fit_weapons", "options": ["--fit-weapons"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "athena.demo": [
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+  ],
+  "athena.freeze": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+  ],
+  "athena.preview": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "frames", "options": ["--frames"], "required": false, "nargs": "+", "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "view", "options": ["--view"], "required": false, "nargs": null, "type": null, "choices": ["quarter", "front", "side", "back", "top"], "default": "quarter", "metavar": null, "action": "_StoreAction"},
+    {"name": "size", "options": ["--size"], "required": false, "nargs": 2, "type": "int", "choices": null, "default": null, "metavar": ["W", "H"], "action": "_StoreAction"},
+    {"name": "sequence", "options": ["--sequence"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "athena.replay": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
+  ],
+  "athena.verify": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
+    {"name": "strict", "options": ["--strict"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
   "daedalus.blender": [
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "TAKE", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},

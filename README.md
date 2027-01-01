@@ -53,7 +53,7 @@ uv run --no-sync mv song projects/first --demo --size 640x360
 | 絵コンテを比較・変換する | [3 案の絵コンテ比較](#絵コンテを比べる) ・ [素材と演出の台帳管理](docs/story.md) |
 | 口と文字を歌声に合わせる | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
 | 音と動きを合わせる | [拍・打音解析](docs/audio.md) ・ [ダンス編集](docs/dance.md) ・ [3D カメラ段取り](docs/model3d/camera.md#段取りを組む) |
-| 3D 造形・振付・撮影を行う | [Daedalus / Terpsichore / model3d / Aether](#3d-キャラクターと背景を描く) ・ [譜面から計算だけで描く](#譜面から計算だけで動画を描く) |
+| 3D 造形・振付・撮影を行う | [Daedalus / Terpsichore / Athena / model3d / Aether](#3d-キャラクターと背景を描く) ・ [譜面から計算だけで描く](#譜面から計算だけで動画を描く) |
 | 動作修正後に差分再計算・再演する | [接触補正・描画前検査・並列中割り](docs/parallel-rendering.md) ・ [演出台帳化と別衣装再演](docs/decompile.md)（実験的） |
 | 仕上がりを検品・整理する | [書き出し前検査](docs/gate.md) ・ [動画検品](docs/inspect.md) ・ [納品動画](docs/deliver.md) ・ [退避と復元](docs/archive.md) |
 | GPU 実行前に荷造り・回収を試す | [送信なしのリハーサル](docs/recipes/gpu-rehearsal.md)（実機受け渡しは実験的・未確認） |
@@ -104,12 +104,13 @@ uv run --no-sync mv story compare projects/story/ledger projects/story/brief.jso
 
 ## 3D キャラクターと背景を描く
 
-必要な工程から個別に始められ、各ツールはファイルで連携します。`Daedalus`・`Terpsichore`・`Aether` は独立した Python 3.13 環境で動く**実験的**ツールです。
+必要な工程から個別に始められ、各ツールはファイルで連携します。`Daedalus`・`Terpsichore`・`Athena`・`Aether` は独立した Python 3.13 環境で動く**実験的**ツールです。
 
 | ツール | 役割と主な入口 |
 | --- | --- |
 | **[Daedalus](docs/daedalus.md)** | 設定画からメッシュ・塗膜・リグ・表情・揺れを生成。[合成人形デモ](docs/daedalus.md#まず合成人形を動かす) ・ [レイヤー分解から頭を組む](docs/daedalus-drawn.md#見本で試す) ・ [ブロック台帳差分構築と部品地図試写（`look`）](docs/daedalus.md#変わった部位だけ作り直す) ・ [接触補正](docs/daedalus.md#ボーンごとの距離場で接触を補正する) ・ [描画前検査](docs/daedalus.md#描画前の骨格と揺れの検査daedalus-preflight) ・ [骨格連動中割り](docs/daedalus.md#原画から歩行を中割りする) |
 | **[Terpsichore](docs/terpsichore.md)** | 譜面からの力学振付生成と動きの復元・移植。[18 拍の譜面](docs/terpsichore-dance.md#最初の-18-拍) ・ [変更箇所だけの差分再計算](docs/terpsichore-dance.md#前の版から続ける計算2026-12-29) ・ [既存 VRM 骨格への移植](docs/terpsichore.md#既存の-vrm-などの骨格を踊らせる) |
+| **[Athena](docs/athena.md)** | 「何秒に斬る・当たる・着地する」の譜面から、疾走・刀・槍・被弾の動きを計算。[6 秒の見本](docs/athena.md#まず-6-秒を動かす) ・ [動作の一覧](docs/athena.md#動作の一覧) ・ [できた動きの検査](docs/athena.md#検査で分かること) ・ [他のエンジンに渡す](docs/athena.md#他のエンジンに渡す) |
 | **[model3d](docs/model3d.md)** | 3D モデルの加工、カメラ・照明・要素別レンダリング。[操作の索引](docs/model3d.md#操作の索引) ・ [舞台描画](docs/model3d/stage.md#舞台で描く) ・ [要素別出力](docs/model3d/passes.md#要素別に描く) |
 | **[Aether](docs/aether.md#描画方式の選び方)** | 人物と 3DGS / 4DGS 背景を CPU で合成。[合成デモ](docs/aether.md#合成素材で両方式を試す) ・ [Numba 高速版](docs/aether.md#高速版を使う) ・ [3 層深度付き中割り（`keyflow`）](docs/aether.md#原画と深度から中割りする) ・ [双方向照明予測（`laplace`）](docs/aether.md#光を前後から言い当てて描く) |
 
@@ -163,13 +164,13 @@ uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --fra
 
 ### カタログ全体の成熟度
 
-2026-12-31 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **449 操作・18 ワークフロー** があります。個別の範囲と限界は `uv run --no-sync orpheus show <ID>` で確認できます。
+2027-01-02 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **455 操作・18 ワークフロー** があります。個別の範囲と限界は `uv run --no-sync orpheus show <ID>` で確認できます。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 21 | 1 |
 | 実制作検証済み | 220 | 10 |
-| 実験的 | 208 | 6 |
+| 実験的 | 214 | 6 |
 | 外部実装 | 0 | 1 |
 
 ---
@@ -178,7 +179,7 @@ uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --fra
 
 - **本体（ソース版）** — Python 3.11〜3.13 と uv 0.13.5 以上（デモには `fx` と同梱 FFmpeg を使用。画面起動には Tk が必要）。
 - **OS の注意** — macOS の `fx` は 15 以降。Windows ARM64 の OpenCV は実験的。
-- **3D ツール** — `model3d` は `--extra model3d`。Daedalus / Terpsichore / Aether は Python 3.13 で `--project` ごとに同期。Blender 利用工程は [3D の手引き](docs/model3d.md) を参照。
+- **3D ツール** — `model3d` は `--extra model3d`。Daedalus / Terpsichore / Athena / Aether は Python 3.13 で `--project` ごとに同期。Blender 利用工程は [3D の手引き](docs/model3d.md) を参照。
 - **Remotion（保守凍結中）** — Node.js 22+ と [`package.json`](package.json) 指定の pnpm（既存案件の再描画と[透過レイヤー描画](docs/remotion-props.md)向け。新規 MV は [fx レシピ](docs/recipes/lyric-mv.md#まず通し例)を推奨）。
 
 [環境構築の詳細](docs/setup.md) ・ [配布物の内容](docs/distribution.md)
@@ -209,6 +210,7 @@ uv run --no-sync orpheus validate
 | `model3d`（3D 加工・カメラ・照明） | [tools/model3d](tools/model3d/) ・ [操作索引](docs/model3d.md#操作の索引) ・ [既存レシピ](docs/model3d-dance.md) |
 | `daedalus`（造形・リグ・揺れ・中割り） | [tools/daedalus](tools/daedalus/) ・ [手引き](docs/daedalus.md) ・ [Python API](docs/daedalus-api.md) |
 | `terpsichore`（振付生成・復元・移植） | [tools/terpsichore](tools/terpsichore/) ・ [手引き](docs/terpsichore.md) ・ [譜面](docs/terpsichore-dance.md) |
+| `athena`（アクションの動きと検査） | [tools/athena](tools/athena/) ・ [手引き](docs/athena.md) ・ [譜面とファイルの仕様](tools/athena/README.md) |
 | `aether`（深度合成・4DGS・光予測） | [tools/aether](tools/aether/) ・ [設定仕様](tools/aether/README.md) ・ [並列・差分手順](docs/parallel-rendering.md) |
 | Remotion（保守凍結中の描画） | [renderer](renderer/) ・ [環境構築](docs/setup.md#既存の-remotion-プロジェクト) |
 

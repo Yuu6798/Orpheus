@@ -95,7 +95,7 @@ def _evaluations_validator():
 
 
 _EVAL_ID = re.compile(r"^eval\.[a-z0-9_.-]+$")
-_TARGET_ID = re.compile(r"^(mv|model3d|workflow|orpheus|app|tool|script|terpsichore|aether|daedalus)\.[A-Za-z0-9_.-]+$")
+_TARGET_ID = re.compile(r"^(mv|model3d|workflow|orpheus|app|tool|script|terpsichore|aether|athena|daedalus)\.[A-Za-z0-9_.-]+$")
 _TOP_KEYS = frozenset({"schema_version", "evaluations", "count"})
 _RECORD_KEYS = frozenset({
     "id", "date", "recorded_on", "kind", "question", "targets", "design",

@@ -1,0 +1,84 @@
+{
+  "evaluations": [
+    {
+      "id": "eval.athena.random_scores.2027-01-02",
+      "date": "2027-01-02",
+      "recorded_on": "2027-01-02",
+      "kind": "records_review",
+      "question": "見本に合わせて調整した動きの計算は、並べ方と値を無作為に変えた譜面でも検査を通るか。",
+      "targets": [
+        "athena.build"
+      ],
+      "design": "動作の種類・順番・間隔を種から決めた譜面を計算し、書き出した動きを検査した。A は時刻と場所のほかは既定値で、身長 1.40〜1.90 m に標準の長さの武器（種 1001〜1060）。B は角度・距離・溜め・コマ数・身長 1.25〜1.95 m なども変え、武器は身長に比例（種 2001〜2060）。調整には別の種を使った。A で不合格の譜面は、--fit-weapons を付けてもう一度計算した。",
+      "results": [
+        {
+          "metric": "plain_passed",
+          "label": "A 既定値の譜面で全検査を通った本数",
+          "unit": "scores",
+          "stat": "count",
+          "value": 55,
+          "n": 60
+        },
+        {
+          "metric": "plain_refused",
+          "label": "A 理由を付けて計算を断った本数",
+          "unit": "scores",
+          "stat": "count",
+          "value": 1,
+          "n": 60
+        },
+        {
+          "metric": "plain_failed",
+          "label": "A 検査で不合格になった本数",
+          "unit": "scores",
+          "stat": "count",
+          "value": 4,
+          "n": 60
+        },
+        {
+          "metric": "plain_failed_fitted",
+          "label": "A の不合格 4 本で、武器を体に合わせたあとも不合格の本数",
+          "unit": "scores",
+          "stat": "count",
+          "value": 0,
+          "n": 4
+        },
+        {
+          "metric": "drawn_passed",
+          "label": "B 値も変えた譜面で全検査を通った本数",
+          "unit": "scores",
+          "stat": "count",
+          "value": 58,
+          "n": 60
+        },
+        {
+          "metric": "drawn_refused",
+          "label": "B 理由を付けて計算を断った本数",
+          "unit": "scores",
+          "stat": "count",
+          "value": 2,
+          "n": 60
+        },
+        {
+          "metric": "drawn_failed",
+          "label": "B 検査で不合格になった本数",
+          "unit": "scores",
+          "stat": "count",
+          "value": 0,
+          "n": 60
+        }
+      ],
+      "headline": "調整に使っていない 120 本のうち 113 本が全検査を通り、3 本は理由を付けて断り、4 本が不合格になった。不合格は身長 1.44 m 以下の体に標準の長さの武器を持たせた譜面だけで、武器を体に合わせると 4 本とも通った。",
+      "limitations": [
+        "演者は 1 人で、当たりと鍔迫り合いは含まない。当たりは立つ位置に左右されるので、届くかは譜面ごとに変わる。",
+        "体は筒で近似し、関節の範囲は仮に決めた値を使う。通った動きが自然に見えるかは判定していない。"
+      ],
+      "not_measured": [
+        "実キャラクターの衣装・髪との当たり",
+        "人が見た動きの良し悪し",
+        "別の OS や CPU での一致"
+      ],
+      "source": "docs/evaluations.md の「アクションの譜面を無作為に並べたときの検査」"
+    }
+  ]
+}

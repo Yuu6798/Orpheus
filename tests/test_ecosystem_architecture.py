@@ -23,10 +23,12 @@ def _load_file(rel: str, name: str):
 
 
 def test_ecosystem_roles_and_package_import_boundaries():
-    assert ALL_ECOSYSTEM_PACKAGES == {"orpheus_catalog", "mv_pipeline", "model3d", "terpsichore", "daedalus", "aether"}
+    assert ALL_ECOSYSTEM_PACKAGES == {"orpheus_catalog", "mv_pipeline", "model3d", "terpsichore", "daedalus", "aether",
+                                       "athena"}
     roles_by_pkg = {r.package: r for r in ECOSYSTEM_ROLES}
     assert "surface_keyflow_interpolation" in roles_by_pkg["aether"].canonical_for
     assert "keyframe_planning" in roles_by_pkg["daedalus"].canonical_for
+    assert "action_choreography" in roles_by_pkg["athena"].canonical_for
     assert check_package_boundaries(ROOT) == []
 
 
@@ -70,7 +72,9 @@ def test_engine_clis_remain_inspectable_standalone_and_expose_library_apis():
     # orpheus_catalog inspects engine cli.py files without a package context
     aether_cli = _load_file("tools/aether/src/aether/cli.py", "standalone_aether_cli")
     daedalus_cli = _load_file("tools/daedalus/src/daedalus/cli.py", "standalone_daedalus_cli")
+    athena_cli = _load_file("tools/athena/src/athena/cli.py", "standalone_athena_cli")
     assert aether_cli.parser().prog == "aether"
+    assert athena_cli.parser().prog == "athena"
     assert daedalus_cli.parser().prog == "daedalus"
 
     aether_api = _load_file("tools/aether/src/aether/api.py", "standalone_aether_api")
