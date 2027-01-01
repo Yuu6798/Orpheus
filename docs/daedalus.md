@@ -31,7 +31,7 @@ uv run --no-sync --project tools/daedalus daedalus replay projects/doll/spec.jso
 - 髪と布の揺れ、立つ・歩く・走る、補助の骨、ついて来る光は、立ち姿と重みができてから [動かす](daedalus-craft.md#動かす) の順で足します。動く例は `tools/daedalus/examples/move_spec.json` です。
 - 組んだ絵を見て「なんとなく変」としか言えないときは、[見方の文書](daedalus-method.md) の順に、部品の名前と原因を絞ります。
 - 笑顔や怒り、まばたき、母音の口は、立ち姿ができてから [表情を付ける](daedalus-craft.md#表情を付ける) の順で足します。動く例は `tools/daedalus/examples/face_spec.json` です。
-- 重ねる服は同じ高さの骨対応を使い、`rig.layer_checks` に検査する頂点の対応を指定します。裾と脚のように頂点が対応しない部品は [面の組を指定](../tools/daedalus/README.md#裾と脚のように頂点が対応しない面) し、`measure TAKE DIR --model3d 実行ファイル` で検査します。`surfaces.json` に `check.penetration` の結果がコマごとに残ります。
+- 重ねる服は同じ高さの骨対応を使い、`rig.layer_checks` に検査する頂点の対応を指定します。揺れる二重の裾には [`rig.sway_layers` で鎖の間隔を指定](daedalus-craft.md#二重の裾を離して動かす) できます。裾と脚のように頂点が対応しない部品は [面の組を指定](../tools/daedalus/README.md#裾と脚のように頂点が対応しない面) し、`measure TAKE DIR --model3d 実行ファイル` で検査します。`surfaces.json` に `check.penetration` の結果がコマごとに残ります。
 - 不透明な紙や横顔の特徴点は `measure TAKE DIR --model3d 実行ファイル` で既存の `check.sheet_match` と `check.face_profile` に渡します。方向ごとの結果と失敗理由を別々に残します。
 
 実素材、設計書、組立コードと出力は Git 管理外の `projects/` に置きます。`take/source` と凍結した一式には入力のコピーが、HTML には比較画像・塗膜・モデルが入ります。これらの共有範囲を先に決めてください。`build.py` は通常の Python として実行されるので、内容を確認できるものだけを指定します。
