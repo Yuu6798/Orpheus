@@ -38,7 +38,7 @@ SPEC_FILE = "spec.frozen.json"
 # From this many lengths of an arm on a weapon is hard to handle, and what goes wrong then.
 LONG = dict(
     katana=(1.9, "From {limit} on only steep cuts can be drawn well"),
-    spear=(3.3, "From {limit} on hands may lose the shaft in fast moves"),
+    spear=(3.2, "From {limit} on elbows may fold too far, and hands may lose the shaft in fast moves"),
 )
 
 
