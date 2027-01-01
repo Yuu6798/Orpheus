@@ -14,6 +14,7 @@ import numpy as np
 
 from ..craft.sway import WORST, Solver, worst
 from .hair import HairWave, spread
+from .layer_guard import LayerViolation
 
 FADE_S = 0.2
 GRID = tuple(product((0.0, -0.2, 0.25), (1.0, 0.85, 1.2), (1.0, 0.8, 1.2)))
@@ -216,7 +217,10 @@ class Rollout:
             path = plan if target == REST else [*plan, Correction(first, stop, target)]
             maximum = 0.0
             for i in range(first, stop):
-                now = self.step(i, warm, path)
+                try:
+                    now = self.step(i, warm, path)
+                except LayerViolation:
+                    return math.inf
                 maximum = max(maximum, self.solver.look(*now)["inside_mm"])
                 if len(best) == keep and maximum >= best[-1]:
                     return math.inf
@@ -229,12 +233,21 @@ class Rollout:
 
 
 def choose(fine, coarse, window, plan, limit):
-    measure = fine.trials(window, plan, 1)
+    try:
+        measure = fine.trials(window, plan, 1)
+    except LayerViolation:
+        # Independent warm-ups can differ from the already feasible clip.
+        return REST, 0, []
     scores = {p: measure(p) for p in FIRST}
     shortlist = []
     if min(scores.values()) > limit:
-        cheap = coarse().trials(window, plan, 3)
-        shortlist = sorted(GRID, key=cheap)[:3]
+        try:
+            cheap = coarse().trials(window, plan, 3)
+        except LayerViolation:
+            # A 120 Hz warm-up need not be feasible at the same start pose.
+            pass
+        else:
+            shortlist = sorted(GRID, key=cheap)[:3]
         for p in shortlist:
             if p not in scores:
                 scores[p] = measure(p)
@@ -281,9 +294,13 @@ def solve(sway, skeleton, fps, turn, place, air, options, *, way=None):
             touched = [span for span in spans if span[0] < stop and span[2] > first]
             # Final check uses the actual independent resets, including the trailing warm-ups.
             candidate, reports = {}, {}
-            for span in shared_starts(touched):
-                fine.chunk(span, trial, candidate, reports)
-            if _improves(notes, reports, first, stop, limit):
+            try:
+                for span in shared_starts(touched):
+                    fine.chunk(span, trial, candidate, reports)
+            except LayerViolation:
+                # Do not install a partial replay or replace a feasible baseline.
+                best = REST
+            if best != REST and _improves(notes, reports, first, stop, limit):
                 plan = trial
                 for i, row in reports.items():
                     matrices[i], notes[i] = candidate[i], row

@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .layer_guard import LayerViolation
+
 GOLDEN_ANGLE = 2.399963
 
 
@@ -127,8 +129,12 @@ def spread(wave, rollout, spans, plan, matrices, notes, candidates, correction, 
         for target in candidates:
             trial = correction(first, stop, target, hair_only=True)
             changes, reports = {}, {}
-            for span in touched:
-                rollout.chunk(span, [*plan, trial], changes, reports)
+            try:
+                for span in touched:
+                    rollout.chunk(span, [*plan, trial], changes, reports)
+            except LayerViolation:
+                rejected += 1
+                continue
             if any(row["inside_mm"] > notes[i]["inside_mm"] for i, row in reports.items()):
                 rejected += 1
                 continue

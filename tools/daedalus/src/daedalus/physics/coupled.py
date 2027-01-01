@@ -8,6 +8,7 @@ two-dimensional tangent plane of each link, with the root held fixed.
 import numpy as np
 
 from .avoidance import minimum_action
+from .layer_guard import LayerViolation
 
 # Fixed-size active sets bound the dense dual solve. Every sample, including
 # constraints outside this set, is rechecked on the actual nonlinear pose.
@@ -119,6 +120,11 @@ def resolve(s, now, note, contacts, limit_mm, separation_mm):
             and trial["apart_mm"] <= 1000 * apart + 1e-6
             and np.all(s.x[:, 2] >= np.minimum(original[:, 2], s.lim.floor) - 1e-12)
         ):
+            if s.guard:
+                try:
+                    s.guard.check(s.x, s.guard.normals(now[0]), "contact impulse")
+                except LayerViolation:
+                    continue
             best = s.x.copy()
             depth = trial["inside_mm"]
             if depth <= limit_mm:
