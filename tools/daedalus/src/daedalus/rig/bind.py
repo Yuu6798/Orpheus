@@ -4,6 +4,7 @@ from fnmatch import fnmatchcase
 
 import numpy as np
 
+from ..crew import together
 from ..geometry.mesh import normals
 from .jacobian import bake
 from .laplace import height_weights, solve
@@ -69,6 +70,37 @@ def bind(mesh, parts, coords, sk, config):
     mesh.update(bake(mesh))
 
 
+def _separation(mesh, inner, outer, frames):
+    """Separate whole poses, never the floating-point sum at a vertex."""
+    related = mesh["faces"][mesh["part"][mesh["faces"][:, 0]] == mesh["part"][inner[0]]]
+    ids, local = np.unique(related.ravel(), return_inverse=True)
+    idx = np.searchsorted(ids, inner)
+    if np.any(idx == len(ids)) or not np.array_equal(ids[idx], inner):
+        raise ValueError("layer correspondence needs an inner face")
+    seam = np.searchsorted(ids, mesh["seam"][ids]) if "seam" in mesh else None
+    points = np.r_[ids, outer]
+    vertices, joints = mesh["vertices"][points], mesh["joints"][points]
+    weights = mesh["weights"][points] / LEVELS
+    triangles = local.reshape(-1, 3)
+
+    def measure(pose):
+        v = vertices if pose is None else blend(vertices, joints, weights, pose)
+        n = normals(v[: len(ids)], triangles, seam)[idx]
+        gaps = np.sum((v[len(ids) :] - v[idx]) * n, axis=1)
+        if not np.isfinite(gaps).all():
+            raise ValueError("non-finite layer separation")
+        return int(np.count_nonzero(gaps < -1e-8)), float(gaps.min())
+
+    # Keep only the count and minimum per frame. Small panels cost less
+    # to check in sequence. The crew returns results in frame order.
+    inversions, minimum = measure(None)
+    poses = together(measure, frames) if len(inner) >= 1024 else map(measure, frames)
+    for count, gap in poses:
+        inversions += count
+        minimum = min(minimum, gap)
+    return inversions, minimum * 1000
+
+
 def layer_report(mesh, checks, frames):
     """Signed separation of homologous surfaces at rest and in every supplied pose.
 
@@ -90,28 +122,15 @@ def layer_report(mesh, checks, frames):
             inner, outer = inner[:count], outer[:count]
         if not len(inner) or len(inner) != len(outer):
             raise ValueError("declare explicit pairs for different layer topologies")
-        related = mesh["faces"][mesh["part"][mesh["faces"][:, 0]] == names.index(check["inner"])]
-        ids, local = np.unique(related.ravel(), return_inverse=True)
-        idx = np.searchsorted(ids, inner)
-        seam = np.searchsorted(ids, mesh["seam"][ids]) if "seam" in mesh else None
-        points = np.r_[ids, outer]
-        w = mesh["weights"][points] / LEVELS
-        gaps = []
-        for frame in range(-1, len(frames)):
-            v = mesh["vertices"][points]
-            if frame >= 0:
-                v = blend(v, mesh["joints"][points], w, frames[frame])
-            n = normals(v[: len(ids)], local.reshape(-1, 3), seam)[idx]
-            gaps.append(np.sum((v[len(ids) :] - v[idx]) * n, axis=1))
-        gaps = np.array(gaps)
+        inversions, minimum = _separation(mesh, inner, outer, frames)
         report.append(
             dict(
                 inner=check["inner"],
                 outer=check["outer"],
                 pairs=len(inner),
                 frames=len(frames),
-                inversions=int(np.sum(gaps < -1e-8)),
-                min_mm=float(gaps.min() * 1000),
+                inversions=inversions,
+                min_mm=minimum,
             )
         )
     return report
