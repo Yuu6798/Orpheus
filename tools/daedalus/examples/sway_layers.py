@@ -25,6 +25,7 @@ from daedalus.contract import Design, read, write
 from daedalus.coords import Coords
 from daedalus.craft.pieces import Finished, Frame
 from daedalus.craft.sway import SKIRT, Feel, Sway
+from daedalus.craft.viewing import Viewing
 from daedalus.physics.layer_guard import audit, tips
 from daedalus.rig.bind import layer_report
 from daedalus.rig.skeleton import humanoid
@@ -181,6 +182,13 @@ def skirt_checks(parts):
     ]
 
 
+def hem_jump(view):
+    """Flag the most abrupt movement on either skirt, using the same diagnostic as --jumps."""
+    jumps = view.jumps(len(view.bones))
+    bone, frame, mm = next(row for row in jumps if row[0].startswith(("skirt.", "outer.")))
+    return dict(bone=bone, frame_from_zero=frame, mm=mm)
+
+
 def walking(folder):
     """Compare the same meshes and gait. Publish only the verified example."""
     examples = Path(__file__).parent
@@ -207,7 +215,16 @@ def walking(folder):
     ]
     write(spec, data)
     build(spec, take)
-    return dict(baseline=baseline, guarded=read(take / "layers.json"), verification=verify(take, spec))
+    verification = verify(take, spec)
+    view = Viewing(take)
+    guarded_jump = hem_jump(view)
+    view.matrices = free
+    return dict(
+        baseline=baseline,
+        guarded=read(take / "layers.json"),
+        hem_jumps=dict(baseline=hem_jump(view), guarded=guarded_jump),
+        verification=verification,
+    )
 
 
 if __name__ == "__main__":

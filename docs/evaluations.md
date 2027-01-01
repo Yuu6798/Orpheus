@@ -3041,6 +3041,10 @@ uv run --project tools/daedalus python tools/daedalus/examples/sway_layers.py
 
 途中の 2 条件は姿勢から直接検査した。10 mm では表だけを見ると裏の逆転を見落とす。
 16 mm の例は `--walk` で再現できる。この寸法をほかの衣装の既定値にはしていない。
+指定なしで逆転があったのは表が 67 コマ、裏が 93 コマ。16 mm 指定ではどちらも 0 コマだった。
+一方、`craft.viewing.Viewing.jumps` で前後のコマからのずれを調べると、裾の最大値は
+10.75 mm から 12.12 mm に増えた。両方とも 52 コマ目（0 始まりの 51）の `skirt.11.03`。
+この値は急な動きを見直す位置の目安で、貫入量とは別に `--walk` の `hem_jumps` に出す。
 
 `eval.daedalus.layer_parallel.2027-01-02`。同じ PC で実行順を毎回反転し、初回を除く各 3 回の中央値を比較した。
 

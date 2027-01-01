@@ -2135,13 +2135,38 @@
           "stat": "min",
           "with": 1.1886,
           "without": -14.2699
+        },
+        {
+          "metric": "walk_front_frames",
+          "label": "歩行例で外布の表と逆転したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 67
+        },
+        {
+          "metric": "walk_back_frames",
+          "label": "歩行例で外布の裏と逆転したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "with": 0,
+          "without": 93
+        },
+        {
+          "metric": "walk_hem_jump",
+          "label": "歩行例で裾が急に動く位置を示す Viewing.jumps の値",
+          "unit": "mm",
+          "stat": "max",
+          "with": 12.12,
+          "without": 10.75
         }
       ],
       "headline": "合成の裾で逆転は 63 コマと 105 コマからともに 0 コマへ減り、棒への最大貫入は両方とも 0.1 mm 以下だった。",
       "limitations": [
         "同じ骨に取り付けた同じ節数の鎖を、指定方向に測定した。",
         "横のつなぎの超過は残る。",
-        "厚みのある歩行例は指定 10 mm では裏面に 528 件の逆転が残った。"
+        "厚みのある歩行例は指定 10 mm では裏面に 528 件の逆転が残った。",
+        "16 mm 指定では 52 コマ目で裾の急な動きを示す値が増えた。"
       ],
       "not_measured": [
         "実衣装の見た目",

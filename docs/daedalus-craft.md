@@ -424,6 +424,7 @@ uv run --project tools/daedalus python tools/daedalus/examples/sway_layers.py --
 ```
 
 出力先の `spec.json` に鎖と頂点の対応、`take/layers.json` に表、裏の順で検査結果が残ります。
+画面に出る `hem_jumps` は、前後のコマに比べて裾の動きが最も急な骨とコマ（0 始まり）の目安です。
 この例では立ち姿で鎖が 18 mm 離れ、外布に 5.4 mm の厚みがあるため、`gap_mm` を 16 に設定しました。
 衣装に合わせて間隔を選び、裏側まで確かめてください。
 
