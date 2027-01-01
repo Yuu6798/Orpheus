@@ -17,6 +17,7 @@ class Estimate:
     seed_points: int
     terms_per_step: list[int]
     constrained_steps: int
+    raw_huber_would_discard_pins: int = 0
 
 
 def _bounded(basis, amplitudes, design, target, limit, *, robust):
@@ -102,7 +103,9 @@ def infer(basis, ticks, links, values, pinned, limit, contact_links, simulate):
 
     error = abs(residual)
     scatter = max(0.0008, 1.4826 * float(np.median(error)))
-    outliers = (error > max(0.018, 6.5 * scatter)) & ~pinned
+    raw_outliers = error > max(0.018, 6.5 * scatter)
+    raw_discarded_pins = int(np.count_nonzero(raw_outliers & pinned))
+    outliers = raw_outliers & ~pinned
     keep = ~outliers
     if support:
         design = matrix[keep][:, support]
@@ -116,5 +119,11 @@ def infer(basis, ticks, links, values, pinned, limit, contact_links, simulate):
             weights[support], limited = _bounded(basis[:, support], solution.x, design, target, limit, robust=False)
             constrained += int(limited)
     return Estimate(
-        weights, outliers, len(support) * mdl_cost(size, len(values)), int(seed.sum()), steps, constrained
+        weights,
+        outliers,
+        len(support) * mdl_cost(size, len(values)),
+        int(seed.sum()),
+        steps,
+        constrained,
+        raw_discarded_pins,
     )

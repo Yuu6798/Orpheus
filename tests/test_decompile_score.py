@@ -62,7 +62,10 @@ def fake_engines(folder, track, case):
             (path.parent / "preview.npz").write_bytes(b"changed")
         if replay and case == "changed-report":
             atomic_json(path.parent / "report.json", {"accepted": True})
-        atomic_json(dest / "score.json", dict(common, coefficients={}))
+        if case == "branch-fallback":
+            atomic_json(dest / "score.json", dict(common, drive_m=[0.0] * 100, settled_until_s=0.0, settled_until_tick=0))
+        else:
+            atomic_json(dest / "score.json", dict(common, coefficients={}))
         terminal = np.zeros(16)
         if wall:
             terminal[7] = -.042
@@ -101,12 +104,14 @@ def fake_engines(folder, track, case):
             check = dict(future, linear_rmse_mm=None, pchip_rmse_mm=None, beats_both=False)
         if case=="extra":
             (dest / "untracked").write_bytes(b"unexpected")
+        replay_mode = "drive" if case == "branch-fallback" else "replay"
         report = dict(
             schema_version="daedalus-sway-score-report/1.0", input_sha256=sha256(path), files=files,
-            accepted=False, technical_pass=passed, frames=100, mode="replay" if replay else "fit",
+            accepted=False, technical_pass=passed, frames=100, mode=replay_mode if replay else "fit",
             terms=0, check=check, future_check=future, pins=dict(count=1, max_mm=residual*1000, rmse_mm=residual*1000),
             failures=[] if passed else ["wall_penetration" if wall else "pin_residual"],
             wall_tested=bool(wall), max_penetration_mm=2. if wall else None, contacts_tested=False,
+            **({"settled_until_s": 0.0, "settled_until_tick": 0, "out_of_dictionary": True, "solver_mode": "branch_fallback:R_slow"} if case == "branch-fallback" else {}),
         )
         if case=="stale":
             report["input_sha256"]="e"*64
@@ -125,7 +130,7 @@ def invoke(ledger, track, out):
     return sway.compile_score(ledger, track, out, terpsichore="terpsichore", daedalus="daedalus", jobs=2)
 
 
-@pytest.mark.parametrize("case", ["match", "loss", "empty", "failed", "wall"])
+@pytest.mark.parametrize("case", ["match", "loss", "empty", "failed", "wall", "branch-fallback"])
 def test_preserve_source_and_replay_entire_clip_before_publishing(tmp_path, monkeypatch, case):
     folder, track = ledger(tmp_path)
     signature = sha256(folder / "video_ledger.json")
@@ -137,7 +142,10 @@ def test_preserve_source_and_replay_entire_clip_before_publishing(tmp_path, monk
     assert calls == ["sway", "score", "score"]
     assert summary["technical_pass"] == (case not in ("failed", "wall"))
     assert summary["accepted"] is False and summary["replay_verified"] and not summary["contacts_tested"]
-    assert summary["recommendation"] == ("review_candidate" if case == "match" else "keep_source")
+    assert summary["recommendation"] == ("review_candidate" if case in ("match", "branch-fallback") else "keep_source")
+    if case == "branch-fallback":
+        assert summary["settled_until_s"] == 0.0 and summary["out_of_dictionary"] is True
+        assert summary["solver_mode"] == "branch_fallback:R_slow"
     record = read_json(dest / "score_ledger.json")
     assert record["provenance"]["track_sha256"] == sha256(track)
     assert record["frames"] == 100 and record["fps"] == [24,1]

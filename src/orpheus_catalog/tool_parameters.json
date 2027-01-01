@@ -15,7 +15,8 @@
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
     {"name": "jobs", "options": ["--jobs"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 1, "metavar": null, "action": "_StoreAction"},
-    {"name": "reuse", "options": ["--reuse"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PREVIOUS", "action": "_StoreAction"}
+    {"name": "reuse", "options": ["--reuse"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "PREVIOUS", "action": "_StoreAction"},
+    {"name": "inspect_tiles", "options": ["--inspect-tiles"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
   ],
   "aether.laplace": [
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},

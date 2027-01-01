@@ -6,8 +6,14 @@ import numpy as np
 
 from ..contract import destination, digest, hashes, write
 from ..physics.avoidance import WALL_LIMIT_MM
-from ..physics.controlled import controlled, windows
+from ..physics.controlled import controlled, forward_controlled, windows
 from ..physics.shooting import LINKS, RATE, WINDOW, sample
+from .branches import (
+    DEFAULT_LOOKAHEAD_S,
+    DEFAULT_OOD_THRESHOLD_MM,
+    settled_until_tick,
+    solve_branch_fallback,
+)
 from .inference import infer
 from .primitives import DELTA, dictionary, drive_from
 from .score import MAX_TICKS, _baselines, _columns, _number, _rows, _settings, _stats
@@ -26,6 +32,11 @@ COMMON = {
     "boundary",
     "laps",
     "pin_tolerance_mm",
+    "ood_threshold_mm",
+    "lookahead_s",
+    "branch_fallback",
+    "settled_until_s",
+    "settled_until_tick",
 }
 
 
@@ -89,7 +100,22 @@ def _validate(data):
     tol = data.get("pin_tolerance_mm", 1000 * DELTA)
     if not _number(tol) or tol < 0:
         raise ValueError("invalid pin_tolerance_mm")
-    return mode, frames, laps, profile, boundary, tol
+    ood_tol = data.get("ood_threshold_mm", DEFAULT_OOD_THRESHOLD_MM)
+    if not _number(ood_tol) or ood_tol < 0:
+        raise ValueError("invalid ood_threshold_mm")
+    lookahead_s = data.get("lookahead_s", DEFAULT_LOOKAHEAD_S)
+    if not _number(lookahead_s) or lookahead_s < 0:
+        raise ValueError("invalid lookahead_s")
+    branch_fallback = data.get("branch_fallback", False)
+    if type(branch_fallback) is not bool:
+        raise ValueError("branch_fallback must be boolean")
+    settled_s = data.get("settled_until_s")
+    if settled_s is not None and (not _number(settled_s) or settled_s < 0):
+        raise ValueError("invalid settled_until_s")
+    settled_tick = data.get("settled_until_tick")
+    if settled_tick is not None and (type(settled_tick) is not int or not 0 <= settled_tick <= frames):
+        raise ValueError("invalid settled_until_tick")
+    return mode, frames, laps, profile, boundary, tol, float(ood_tol), float(lookahead_s), branch_fallback
 
 
 def _points(data, frames):
@@ -112,6 +138,20 @@ def _points(data, frames):
     if times.intersection(k for k, _, _ in check):
         raise ValueError("check ticks must be held out from all links")
     return observed, train, pins, check
+
+
+def _settled_horizon(mode, data, observed, pins, lookahead_s):
+    if mode != "observations":
+        return data.get("settled_until_tick"), data.get("settled_until_s")
+    max_obs_boundary = (observed // WINDOW) * WINDOW
+    future_pins = [r for r in pins if r[0] >= observed]
+    if future_pins:
+        first_future = int(min(r[0] for r in future_pins))
+        tick, _ = settled_until_tick(first_future, lookahead_s=lookahead_s)
+        tick = min(tick, max_obs_boundary)
+    else:
+        tick = max_obs_boundary
+    return tick, round(tick / RATE, 6)
 
 
 def _compose(data, frames, freqs, limit, train, pins, observed, contact_links, simulate):
@@ -139,6 +179,7 @@ def _compose(data, frames, freqs, limit, train, pins, observed, contact_links, s
             constrained_steps=result.constrained_steps,
             model_penalty_bits=result.model_bits,
             outlier_rows=[i for i, (k, link, _) in enumerate(data["observations"]) if (k, link) in rejected],
+            raw_huber_would_discard_pins=result.raw_huber_would_discard_pins,
         )
     else:
         coeff = data["coefficients"]
@@ -155,9 +196,21 @@ def _compose(data, frames, freqs, limit, train, pins, observed, contact_links, s
     return drive, {"coefficients": terms}, info
 
 
+def _fit_past_law(frames, freqs, limit, train, observed, contact_links, simulate):
+    past_rows = [r for r in train if r[0] < observed]
+    if len({r[0] for r in past_rows}) < 2:
+        return np.zeros(frames, dtype=float)
+    _, basis = dictionary(frames, freqs, accent_stop=observed - 2 * RATE // 5 + 1)
+    ticks, links, values = _columns(past_rows)
+    pinned = np.zeros(len(past_rows), dtype=bool)
+    result = infer(basis, ticks, links, values, pinned, limit, contact_links, simulate)
+    active = np.flatnonzero(result.weights)
+    return drive_from(basis[:, active], result.weights[active], limit)
+
+
 def run(path, data, checksum, target, jobs):
     freqs, limit = _settings(data)
-    mode, frames, laps, profile, boundary, pin_tol = _validate(data)
+    mode, frames, laps, profile, boundary, pin_tol, ood_tol, lookahead_s, branch_fallback = _validate(data)
     observed, train, pins, check = _points(data, frames)
     links, wall, margin = _wall(data.get("wall"), frames)
     periodic = boundary == "periodic"
@@ -169,18 +222,84 @@ def run(path, data, checksum, target, jobs):
     interpolation = [r for r in check if r[0] < observed]
     future = [r for r in check if r[0] >= observed]
     linear, pchip = _baselines(train, interpolation)
+    settled_tick, settled_s = _settled_horizon(mode, data, observed, pins, lookahead_s)
+
+    def _errors(drive_arr, mot, rows):
+        k, indices, v = _columns(rows)
+        return sample(drive_arr, mot, k, indices) - v
+
+    solver_mode = {"observations": "mdl_dictionary", "coefficients": "replay", "drive_m": "drive"}[mode]
+    fallback_report = None
+    out_of_dictionary = False
+
     with windows(jobs, samples) as (mapper, workers):
-        simulate = partial(
-            controlled, links=links, lower=wall, margin=margin, profile=profile, periodic=periodic, mapper=mapper
-        )
+        if periodic:
+            simulate = partial(
+                controlled, links=links, lower=wall, margin=margin, profile=profile, periodic=True, mapper=mapper
+            )
+        else:
+            simulate = partial(forward_controlled, links=links, lower=wall, margin=margin, profile=profile)
+
         drive, atoms, info = _compose(data, frames, freqs, limit, train, pins, observed, links, simulate)
         if laps > 1 and not periodic:
             drive = np.tile(drive, laps)
         motion = simulate(drive)
 
+        if mode == "observations" and pins:
+            dict_pin_stats = _stats(_errors(drive, motion, pins))
+            dict_pin_max = dict_pin_stats["max_mm"]
+            out_of_dictionary = bool(dict_pin_max is not None and dict_pin_max > ood_tol)
+            future_pins = [r for r in pins if r[0] >= observed]
+            if (
+                branch_fallback
+                and out_of_dictionary
+                and future_pins
+                and settled_tick is not None
+                and settled_tick < frames
+            ):
+                u_law = _fit_past_law(frames, freqs, limit, train, observed, links, simulate)
+                past_motion, z_states = forward_controlled(
+                    u_law, links=links, lower=wall, margin=margin, profile=profile, return_states=True
+                )
+                start_seg = settled_tick // WINDOW
+                prefix = (past_motion.state[:settled_tick], past_motion.acceleration[:settled_tick])
+                simulate_tail = partial(
+                    forward_controlled,
+                    links=links,
+                    lower=wall,
+                    margin=margin,
+                    profile=profile,
+                    start_seg=start_seg,
+                    z_start=z_states[start_seg],
+                    prefix=prefix,
+                )
+                fb = solve_branch_fallback(simulate_tail, u_law, settled_tick, future_pins, limit_m=limit)
+                motion_full = simulate(fb["drive"])
+                past_identical = bool(
+                    np.array_equal(motion_full.state[:settled_tick], past_motion.state[:settled_tick])
+                    and np.array_equal(
+                        motion_full.acceleration[:settled_tick], past_motion.acceleration[:settled_tick]
+                    )
+                )
+                drive = fb["drive"]
+                motion = motion_full
+                atoms = {"drive_m": drive.tolist()}
+                solver_mode = f"branch_fallback:{fb['picked_branch']}"
+                fallback_report = dict(
+                    picked_branch=fb["picked_branch"],
+                    branch_scores_mm=fb["branch_scores_mm"],
+                    query_tick=fb["query_tick"],
+                    query_s=fb["query_s"],
+                    max_branch_spread_mm=fb["max_branch_spread_mm"],
+                    dictionary_pin_max_mm=dict_pin_max,
+                    past_below_settled_byte_identical=past_identical,
+                    seed_pin_times=fb["seed_pin_times"],
+                    extra_pin_times=fb["extra_pin_times"],
+                    accepted=False,
+                )
+
     def errors(rows):
-        k, indices, v = _columns(rows)
-        return sample(drive, motion, k, indices) - v
+        return _errors(drive, motion, rows)
 
     if pins and laps > 1:
         k, indices, v = _columns(pins)
@@ -206,6 +325,7 @@ def run(path, data, checksum, target, jobs):
         failures.append("wall_penetration")
     summary = dict(
         mode={"observations": "fit", "coefficients": "replay", "drive_m": "drive"}[mode],
+        solver_mode=solver_mode,
         frames=frames,
         laps=laps,
         terms=len(atoms.get("coefficients", {})),
@@ -213,6 +333,9 @@ def run(path, data, checksum, target, jobs):
         check=validation,
         future_check=_stats(errors(future)),
         max_penetration_mm=motion.penetration_mm if links else None,
+        settled_until_s=settled_s,
+        settled_until_tick=settled_tick,
+        out_of_dictionary=out_of_dictionary,
         failures=failures,
         technical_pass=not failures,
         accepted=False,
@@ -230,6 +353,7 @@ def run(path, data, checksum, target, jobs):
         wall=data.get("wall"),
         pins=pins,
         pin_tolerance_mm=pin_tol,
+        **({"settled_until_s": settled_s, "settled_until_tick": settled_tick} if settled_tick is not None else {}),
         **atoms,
     )
     if digest(path) != checksum:
@@ -256,6 +380,8 @@ def run(path, data, checksum, target, jobs):
             observations=_stats(errors(_rows(data, "observations"))),
             observed_frames=observed if mode == "observations" else None,
             huber_delta_mm=1000 * DELTA,
+            ood_threshold_mm=ood_tol,
+            lookahead_s=lookahead_s,
             peak_drive_mm=float(1000 * np.max(abs(drive))),
             position_jump_mm=motion.position_jump_mm,
             velocity_jump_mm_s=motion.velocity_jump_mm_s,
@@ -266,5 +392,7 @@ def run(path, data, checksum, target, jobs):
             wall_tested=bool(links),
             contacts_tested=False,
         )
+        if fallback_report is not None:
+            report["branch_fallback"] = fallback_report
         write(work / "report.json", report)
     return dict(summary, workers=workers)

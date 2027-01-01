@@ -49,6 +49,7 @@ class KeyflowRequest:
     target: Path
     jobs: int = 1
     reuse: Path | None = None
+    inspect_tiles: bool = False
 
 
 @dataclass(frozen=True)
@@ -158,6 +159,7 @@ def run_keyflow(request: KeyflowRequest) -> dict[str, Any]:
         target=Path(request.target),
         jobs=request.jobs,
         reuse=Path(request.reuse) if request.reuse is not None else None,
+        inspect_tiles=request.inspect_tiles,
     )
 
 
@@ -195,6 +197,7 @@ def run_render_and_keyflow(render_req: RenderRequest, keyflow_req: KeyflowReques
             target=Path(keyflow_req.target),
             jobs=keyflow_req.jobs,
             reuse=Path(keyflow_req.reuse) if keyflow_req.reuse is not None else None,
+            inspect_tiles=keyflow_req.inspect_tiles,
         )
         ok = bool(rendered.get("technical_pass", True) and filled.get("technical_pass", True))
         return {"technical_pass": ok, "accepted": False, "render": rendered, "keyflow": filled}

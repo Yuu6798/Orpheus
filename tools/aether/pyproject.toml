@@ -56,6 +56,7 @@ only-include = [
     "src/aether/keyflow/projection.py",
     "src/aether/keyflow/reserve.py",
     "src/aether/keyflow/rig.py",
+    "src/aether/keyflow/tiles.py",
     "src/aether/keyframes.py",
     "src/aether/keypasses.py",
     "src/aether/laplace/__init__.py",

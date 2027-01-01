@@ -36,6 +36,11 @@ def parser(parser_class=argparse.ArgumentParser):
     flow.add_argument(
         "--reuse", type=Path, metavar="PREVIOUS", help="両端の色・深度と投影点が同じ区間を検証して引き継ぐ"
     )
+    flow.add_argument(
+        "--inspect-tiles",
+        action="store_true",
+        help="中割りコマの16x16検査タイル上位5%%座標を tiles.json に記録する（画像非改変）",
+    )
     shot = commands.add_parser("shot", help="画角と余白の指定からカメラの連番を作る")
     shot.add_argument("spec", type=Path, metavar="SHOT")
     shot.add_argument("target", type=Path, metavar="CAMERAS")

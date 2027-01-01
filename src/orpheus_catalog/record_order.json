@@ -235,7 +235,8 @@
     "eval.terpsichore.motion_limits.2027-01-01",
     "eval.catalog.brief_relevance.2027-01-01",
     "eval.terpsichore.cli_startup.2027-01-01",
-    "eval.laplace.motion_and_reuse.2027-01-01"
+    "eval.laplace.motion_and_reuse.2027-01-01",
+    "eval.laplace.unified_v11.2027-01-01"
   ],
   "assessments": [
     "mv.story",

@@ -13,6 +13,7 @@ from PIL import Image
 
 from . import contract, workers
 from .contract import digest, number, read, vector, write
+from .keyflow.tiles import INSPECTION_SCHEMA, build_inspection_record
 from .keypasses import NAMES, check_plan
 from .laplace.keyflow import Endpoint, between
 from .laplace.outlines import composite, scenery, sharpened, surface
@@ -377,12 +378,12 @@ class _Intervals:
         return rows
 
 
-def interpolate(spec, target, *, jobs=1, reuse=None):
+def interpolate(spec, target, *, jobs=1, reuse=None, inspect_tiles=False):
     data = read(spec)
     if isinstance(data, dict) and data.get("schema_version") == contract.SPEC:
         from .keyflow.film import preview_film
 
-        return preview_film(spec, target, jobs=jobs, reuse=reuse)
+        return preview_film(spec, target, jobs=jobs, reuse=reuse, inspect_tiles=inspect_tiles)
     keys, points, size, fps, limits, plate, options = _input(spec, data)
     pairs = [(a, b, b == keys[-1]) for a, b in zip(keys[:-1], keys[1:], strict=True)]
     previous = _Intervals(reuse, target)
@@ -436,6 +437,29 @@ def interpolate(spec, target, *, jobs=1, reuse=None):
             ),
         )
         write(folder / "finish.json", dict(schema_version="dance-finish/0.1", frames="frames.json"))
+        tile_records = []
+        if inspect_tiles:
+            key_set = set(times)
+            for row in rows:
+                if row["T"] in key_set:
+                    continue
+                with Image.open(folder / row["file"], formats=["PNG"]) as image:
+                    rgb = np.asarray(image)
+                rec = build_inspection_record(row["T"] - times[0], rgb, area_fraction=0.05)
+                tile_records.append({"T": row["T"], **rec})
+            write(
+                folder / "tiles.json",
+                dict(
+                    schema_version=INSPECTION_SCHEMA,
+                    accepted=False,
+                    method="keyflow",
+                    resolution=list(size),
+                    fps=fps,
+                    area_fraction=0.05,
+                    min_disp_px=0.0,
+                    frames=tile_records,
+                ),
+            )
         summary = dict(accepted=False, frames=len(rows), keys=times, resolution=size, fps=fps)
         write(
             folder / "keyflow.json",
@@ -452,4 +476,7 @@ def interpolate(spec, target, *, jobs=1, reuse=None):
             ),
         )
         write(folder / "manifest.json", dict(accepted=False, files=contract.hashes(folder)))
-    return dict(**summary, workers=count, reused_intervals=len(found), computed_intervals=len(pairs) - len(found))
+    out = dict(**summary, workers=count, reused_intervals=len(found), computed_intervals=len(pairs) - len(found))
+    if inspect_tiles:
+        out["tiles_inspected"] = len(tile_records)
+    return out

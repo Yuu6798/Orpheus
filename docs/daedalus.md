@@ -627,6 +627,10 @@ uv run --no-sync --project tools/daedalus daedalus score projects/fit/score.json
 - `observations` で推定します。`observed_frames` 未満が観測区間です（既定は全長）。
   先に予定した演技は `pins` で指定できます。未来にピンがあると単発の山の探索範囲を未来側にも広げます。
   過去に手掛かりがない新しい演出を自動で当てることはできません。
+  `branch_fallback: true` を付けると、保護した編集点の最大残差が `ood_threshold_mm`（既定 5 mm）を超えた場合に
+  `out_of_dictionary: true` を記録し、`settled_until_tick` 以降だけを動かす 3 種の決定的因果枝（`R_fast`・`R_slow`・`S_hold`）へ切り替えます。
+  3 時刻の未来ピンでは最も分岐が大きい追加問い合わせ時刻 `query_tick` を報告し、4 時刻目以降のピンを加えると
+  検証誤差が最小の枝を選んで全未来ピンを再適合した `drive_m` を `score.json` に残します。
 - `coefficients` で再生します。`score.json` をコピーし、波の振幅や単発の山だけを編集できます。
   ピンも保存されるので、編集後に許容差を外れた点がないか確認してください。
 - `drive_m` で各更新の根元変位を直接指定できます。要素数は `frames` と同じです。
@@ -641,20 +645,25 @@ uv run --no-sync --project tools/daedalus daedalus score projects/fit/score.json
 その点から初期成分を選びます。物理応答を通した辞書で Huber 損失の勾配に合う成分を選び、
 二部 MDL の費用が下がるよう不要な成分を後ろから削ります。空気抵抗と壁の反発を含む応答と
 線形応答の差を観測から引き、成分を選び直す操作を 3 回繰り返します。最後の振幅補正で
-外れ値を外しますが、編集点は必ず残します。`outlier_rows` は元の観測列の 0 始まりの行番号です。
+外れ値を外しますが、編集点は必ず残します。`outlier_rows` は元の観測列の 0 始まりの行番号、
+`raw_huber_would_discard_pins` は保護なしなら Huber 外れ値判定に掛かっていた編集点の件数です。
 
-2 秒ずつの区間（末尾の端数を含む）で、衝突回避に必要な加速度を局所的な二次計画の双対問題で求めます。
-固定した加速度で境界の位置と速度を接続し、非線形の運動を再検査します。接続後にも壁の貫入が
-0.5 mm を超える場合、同じ節で近接する制約の間隔を広げて再計算し、全時刻の最大貫入が小さい方を残します。
+非周期（`boundary: "rest"`）の推定・再生・直接駆動では、2 秒ずつの区間（末尾の端数を含む）を前から順に
+因果下二重対角射撃（前の区間の終端状態をそのまま次区間の始点に渡す $O(P)$ 前進）と局所衝突双対 QP で解きます。
+区間ごとに壁の貫入が 0.5 mm を超える場合だけ同じ節の制約間隔を広げて解き直し、貫入が小さい方を採用します。
+逆向きの境界結合を持たないため、最初の未来ピン時刻から `lookahead_s`（既定 1 秒）を引いて 2 秒境界へ切り下げた
+確定境界 `settled_until_s`（`settled_until_tick`）より前の位置・速度・加速度は、未来の変更を行っても IEEE-754 ビット一致を保ちます。
 静止時の始点自体が最悪の貫入なら、後からの力で始点を直せないので失敗を報告します。`--jobs` は 1〜8、既定は 1。
 実際の並列数は区間数と利用可能な資源で制限します。再生と直接駆動では `profile: "sway"` も選べます。
 `laps` を増やすと状態を引き継ぎます（計 10 分まで）。`boundary: "periodic"` は 1 周目の始点も未知数にし、
-終点と一致するよう解いて繰り返します。既定の `"rest"` で同じ駆動を繰り返しても周期境界にはなりません。
+終点と一致するよう従来の周期多重射撃で解いて繰り返します。既定の `"rest"` で同じ駆動を繰り返しても周期境界にはなりません。
 
 `preview.npz` は 0.1 と同じ配列に各節の `control_m_s2` を加え、全周を収録します。`report.json` で次を確認します。
 
 - `check` の時刻は全節で推定から外します。観測区間内は同じ節の点で前後を挟み、線形と PCHIP の両方と比べます。
   観測終了以降は `future_check` に分けます。指定しなかった検査の誤差は `null` です。
+- `settled_until_s`・`settled_until_tick`・`out_of_dictionary`・`solver_mode`（`mdl_dictionary` または `branch_fallback:<枝名>`）と、
+  フォールバック発動時の `branch_fallback`（`picked_branch`・`query_tick`・`past_below_settled_byte_identical`・`accepted: false`）を残します。
 - `pins.max_mm` が `pin_tolerance_mm`（既定 8 mm）を超えるか、終端を含む壁の貫入が 0.5 mm を超えた場合は
   `technical_pass: false` とし、診断を保存して終了コード 1 を返します。境界が収束しない場合は保存しません。
 - `contacts_tested` と `accepted` は常に偽です。壁は 1 軸の制約です。立体の接触や演技の採否は判定できません。

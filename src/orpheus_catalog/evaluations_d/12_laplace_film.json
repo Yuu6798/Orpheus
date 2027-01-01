@@ -105,6 +105,138 @@
         "再利用による時間短縮率"
       ],
       "source": "docs/evaluations.md の「見本人形の運動制限と Laplace の区間再利用」"
+    },
+    {
+      "id": "eval.laplace.unified_v11.2027-01-01",
+      "date": "2027-01-01",
+      "recorded_on": "2027-01-01",
+      "kind": "records_review",
+      "question": "ラプラス予測描写の 3 案統合 v1.1（ゼロ固定区間分離ばね・1080p 動きゲート検査タイル選定・因果下二重対角射撃と確定境界台帳および 3 枝控えソルバ）は、本番モジュールで過去区間のビット一致と辞書外フォールバックを両立できるか。",
+      "targets": [
+        "aether.keyflow",
+        "daedalus.score",
+        "mv.decompile-score"
+      ],
+      "design": "Windows 上で本番 Aether・Daedalus 実装を直接実行した。M1（ZeroPinIntervalSpring）は紫電 7 合目由来の 150 コマ変位列（原画 C=51・D=72）と合成ばね基準値で旧大域グラミアン（without）と rig_full ゼロ固定区間分離ばね（with）を比較した。M2（select_tiles_v2）は 640×816 合成画像で従来選定器との完全一致を確認したうえ、1920×1080 合成画像（静止チェック模様＋移動縞模様、面積 5%、min_disp_px=0.25）でゲートなし（without）とあり（with）を比較した。M3（daedalus score 1.0）は 3,360 tick（14 秒、240 Hz、下限壁 -0.22 m、外れ値 4 点、observed_frames=2400、settled_until_s=10.0）の合成 8 節モデルで辞書内 1 条件・辞書外 3 条件（2 倍遅い・0.1 秒ずれ・動いて止まる）を比較し、辞書のみ（without）と保護ピン検知＋3 枝控えソルバ（with）を照合した。",
+      "results": [
+        {
+          "metric": "inbetween_78_rms_px",
+          "label": "M1 中割り 78 コマのばね追従 RMS 誤差",
+          "unit": "px",
+          "stat": "rms",
+          "with": 40.36,
+          "without": 43.33,
+          "ratio": 0.93,
+          "n": 78
+        },
+        {
+          "metric": "keyframe_72_landing_max_px",
+          "label": "M1 原画 72 コマの最大着地誤差",
+          "unit": "px",
+          "stat": "max",
+          "value": 0.0,
+          "n": 72
+        },
+        {
+          "metric": "c_to_d_unchanged_matches",
+          "label": "M1 原画 C→D 追加時に未変更 51 コマが厳密一致した枚数",
+          "unit": "frames",
+          "stat": "count",
+          "with": 51,
+          "without": 0,
+          "n": 51
+        },
+        {
+          "metric": "f120_edit_changed_frames",
+          "label": "M1 F120 編集時に値が変化したコマ数（全 150 コマ中）",
+          "unit": "frames",
+          "stat": "count",
+          "with": 2,
+          "without": 149,
+          "ratio": 0.01,
+          "n": 150
+        },
+        {
+          "metric": "hd_1080p_moving_hits",
+          "label": "M2 1920×1080 合成画像で移動領域 96 タイルを拾った数",
+          "unit": "tiles",
+          "stat": "count",
+          "with": 96,
+          "without": 0,
+          "n": 96
+        },
+        {
+          "metric": "hd_1080p_static_false_tiles",
+          "label": "M2 1920×1080 合成画像で静止細密領域を誤検出したタイル数",
+          "unit": "tiles",
+          "stat": "count",
+          "with": 0,
+          "without": 408,
+          "ratio": 0.0
+        },
+        {
+          "metric": "daedalus_in_dict_rmse_mm",
+          "label": "M3 辞書内ケースの未来毛先 RMSE（0 ピン 61.54 mm → 辞書継続）",
+          "unit": "mm",
+          "stat": "rmse",
+          "value": 1.03
+        },
+        {
+          "metric": "daedalus_slow2x_rmse_mm",
+          "label": "M3 辞書外（2 倍ゆっくり）の未来毛先 RMSE（R_slow 採用）",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 7.25,
+          "without": 36.67,
+          "ratio": 0.2
+        },
+        {
+          "metric": "daedalus_shift01s_rmse_mm",
+          "label": "M3 辞書外（0.1 秒ずれ）の未来毛先 RMSE（R_fast 採用）",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 23.93,
+          "without": 58.03,
+          "ratio": 0.41
+        },
+        {
+          "metric": "daedalus_movehold_rmse_mm",
+          "label": "M3 辞書外（動いて止まる）の未来毛先 RMSE（S_hold 採用）",
+          "unit": "mm",
+          "stat": "rmse",
+          "with": 5.83,
+          "without": 60.01,
+          "ratio": 0.1
+        },
+        {
+          "metric": "daedalus_past_byte_identical_cases",
+          "label": "M3 辞書外 3 条件で確定境界 10.0 秒未満が過去専用実行とバイト一致した件数",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "daedalus_max_penetration_mm",
+          "label": "M3 全 4 条件の最大壁貫入量",
+          "unit": "mm",
+          "stat": "max",
+          "value": 0.0,
+          "n": 4
+        }
+      ],
+      "headline": "M1 は未変更 51/51 コマ完全一致・F120 変更波及 149→2 コマ（98.67% 維持）・中割り RMS 43.33→40.36 px。M2 は 1920×1080 で移動 96/96 捕捉・静止誤検出 408→0。M3 は全 4 条件で壁貫入 0 mm、辞書外 3 条件とも確定境界 10.0 秒未満がバイト一致し未来 RMSE を 36.67→7.25 / 58.03→23.93 / 60.01→5.83 mm に削減した。",
+      "limitations": [
+        "M1 の追従誤差比較は紫電 7 合目由来の変位列と合成ばね基準値に基づく。実カットの視覚的な出来や採否は判定していない。",
+        "M2 の 1920×1080 検証は静止チェック模様と移動縞模様の合成画像であり、読み取り専用の検査ログ（accepted: false）のみ。局所タイル再描画（M4A）は実機固定費未測のため保留、時間可変予算 DP（M4B）は利得僅少のため不採用。",
+        "M3 は 1 軸 8 節モデルと 1 軸の壁（contacts_tested: false, accepted: false）の合成検証。立体の胴体・布接触や実キャラ多束での採否は別検証。"
+      ],
+      "not_measured": [
+        "実制作 1080p レンダリングでの --inspect-tiles 捕捉率と全体実行時間の短縮率",
+        "局所タイル再描画と Route D の実機コスト比較（M4A 保留条件）",
+        "作品としての見え方・振付の採否"
+      ],
+      "source": "docs/evaluations.md の「ラプラス予測描写 3 案統合 v1.1 の実測検算」"
     }
   ]
 }
