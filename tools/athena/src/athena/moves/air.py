@@ -69,9 +69,10 @@ def aerial_slam(plan, act):
     plan.breathe(act.begin, start, 0.0)
     high, size, stand = d["drop_height_m"], plan.size, plan.rig.stand
     fist = d["landing"] == "three_point_fist_R"
-    free = [s for s in SIDES if not isinstance(plan.hands[s].items[-1][2], Gripping)]
+    carried = plan.out and not plan.away  # a sword in its scabbard can be let go of
+    free = [s for s in SIDES if not (carried and isinstance(plan.hands[s].items[-1][2], Gripping))]
     if fist and "R" not in free:
-        raise ValueError(f'{act.actor}: a hand that holds a weapon cannot land on its fist, use landing "crouch"')
+        raise ValueError('a hand that holds a weapon cannot land on its fist, use landing "crouch"')
     loose, sunk, rise = start + d["hang_ratio"] * (hit - start), hit + 0.085, hit + 0.45 * (end - hit)
     yaw, spot = float(plan.yaw(act.begin)), plan.root(act.begin)
     if act.first:

@@ -4,12 +4,13 @@ import math
 from bisect import bisect_right
 from copy import copy
 from dataclasses import dataclass, field
+from functools import partial
 from operator import itemgetter
 from typing import Any
 
 import numpy as np
 
-from .geometry import arc, blend, ease, matrix, mv, norm, rotvec, unit
+from .geometry import arc, ease, matrix, mv, norm, rotvec, unit
 
 
 class Curve:
@@ -121,17 +122,20 @@ def owned(item, plan):
     return item
 
 
+WIDE = 1.2  # a turn of more than this (in radians) may get longer than half a turn on the way
+
+
 @dataclass
 class Relay:
     """A sequence of moving things. Each one takes over from the one before within its own window.
 
     An item is called with the times and gives a tuple of arrays. Positions hand over in a straight line, or
-    around a centre when there is one, rotations along the shorter way. Once a window is over, the newer item
-    alone decides, to the last bit.
+    around a centre when there is one, rotations along the shorter way, or the longer one where `far` says so. Once
+    a window is over, the newer item alone decides, to the last bit.
     """
 
     first: Any
-    later: list = field(default_factory=list)  # (begin, end, item, bump, around)
+    later: list = field(default_factory=list)  # (begin, end, item, bump, around, far)
 
     def copy(self):
         return Relay(self.first, list(self.later))
@@ -140,27 +144,29 @@ class Relay:
         """Let everything that belongs to a plan belong to another one."""
         self.first = owned(self.first, plan)
         self.later = [
-            (b, e, owned(item, plan), bump, owned(around, plan)) for b, e, item, bump, around in self.later
+            (b, e, owned(item, plan), bump, owned(around, plan), far)
+            for b, e, item, bump, around, far in self.later
         ]
 
     def _during(self, t):
-        rows = [(-np.inf, -np.inf, self.first, None, None), *self.later]
-        return [(*row, needed) for row, needed in in_turn(rows, t)]
+        rows = [(-np.inf, -np.inf, None), *((row[0], row[1], i) for i, row in enumerate(self.later))]
+        return [(i, needed) for (_, _, i), needed in in_turn(rows, t)]
 
-    def hand(self, begin, end, item, bump=None, around=None):
+    def hand(self, begin, end, item, bump=None, around=None, far=False):
         if end < begin:
             raise ValueError("a hand-over cannot end before it begins")
         while self.later and self.later[-1][0] >= begin - 1e-9:
             self.later.pop()
-        self.later.append((float(begin), float(end), item, bump, around))
+        self.later.append((float(begin), float(end), item, bump, around, far))
         return self
 
     def __call__(self, t):
         value = None
-        for begin, end, item, bump, around, needed in self._during(t):
+        for i, needed in self._during(t):
             if value is None:
-                value = item(t)
+                value = (self.first if i is None else self.later[i][2])(t)
                 continue
+            begin, end, item, bump, around, far = self.later[i]
             on = (t > begin) & (t <= needed)
             if not on.any():
                 continue
@@ -171,14 +177,39 @@ class Relay:
             done = w >= 1
             centre = around(now) if around and not done.all() else None
             merged = []
-            for old, target in zip(value, new, strict=True):
+            for k, (old, target) in enumerate(zip(value, new, strict=True)):
                 out = old.copy()
-                out[on] = target if done.all() else np.where(
-                    done.reshape(-1, *([1] * (target.ndim - 1))), target, _mix(old[on], target, w, centre)
-                )  # fmt: skip
+                if done.all():
+                    out[on] = target
+                else:
+                    if target.ndim == 3:
+                        mixed = part_of(old[on], target, w, far, partial(self._half, i, k))
+                    else:
+                        mixed = _mix(old[on], target, w, centre)
+                    out[on] = np.where(done.reshape(-1, *([1] * (target.ndim - 1))), target, mixed)
                 merged.append(out)
             value = tuple(bump(now, np.clip(u, 0, 1), merged, on) if bump else merged)
         return value
+
+    def _half(self, i, k):
+        """The whole turn of a hand-over, as it is when half of its time is over."""
+        begin, end, item = self.later[i][:3]
+        t = np.array([(begin + end) / 2])
+        return rotvec(np.swapaxes(Relay(self.first, self.later[:i])(t)[k], -1, -2) @ item(t)[k])
+
+
+def part_of(old, new, w, far, half):
+    """Part of the turn from one rotation to another, the same way around for every moment of a hand-over.
+
+    What counts is which way is shorter in the middle of it, or longer where it is to go `far`.
+    """
+    way = rotvec(np.swapaxes(old, -1, -2) @ new)
+    if far or (norm(way) > WIDE).any():
+        middle = half()
+        middle = middle - 2 * np.pi * unit(middle) if far else middle
+        other = way - 2 * np.pi * unit(way)
+        way = np.where((norm(other - middle) < norm(way - middle))[:, None], other, way)
+    return old @ matrix(way * w[:, None])
 
 
 def in_turn(items, t):
@@ -196,8 +227,6 @@ def in_turn(items, t):
 
 
 def _mix(old, new, w, centre):
-    if new.ndim == 3:
-        return blend(old, new, w)
     if centre is not None and new.ndim == 2:
         a, b = old - centre, new - centre
         far = norm(a) * (1 - w) + norm(b) * w

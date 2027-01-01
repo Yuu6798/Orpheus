@@ -26,7 +26,7 @@ from athena.geometry import (
     unit,
 )
 from athena.skeleton import SIDES, SIGN, Rig
-from athena.solve import wrist_angles
+from athena.solve import loosen, swing_over, wrist_angles
 from athena.timeline import Clock, Curve, Relay
 
 
@@ -189,3 +189,61 @@ def test_the_angles_of_a_wrist_are_those_of_a_turn_and_a_swing(side):
 def test_directions():
     assert between(X, Z) == pytest.approx(90)
     assert np.array_equal(unit(np.zeros(3)), Z)
+
+
+def test_a_long_turn_goes_the_same_way_around_whoever_asks():
+    """Two blades turn on while one takes over from the other: what is the shorter way changes in the middle of it."""
+
+    def turning(start, speed):
+        return lambda t: (np.array([turn("z", start + speed * x) for x in t]),)
+
+    # 100 degrees apart at first, and 250 at the end.
+    relay = Relay(turning(0.0, 0.0)).hand(1.0, 2.0, turning(-50.0, 150.0))
+    t = np.linspace(1.0, 2.0, 401)
+    dense = relay(t)[0]
+    assert angle(dense[:-1], dense[1:]).max() < 3.0
+    for some in (t[::80], t[::133], t[300:301], t[[10, 390]]):
+        assert np.abs(relay(some)[0] - dense[np.searchsorted(t, some)]).max() < 1e-12
+
+
+def test_a_blade_can_be_sent_around_the_longer_way():
+    def still(degrees):
+        return lambda t: (np.broadcast_to(turn("z", degrees), (len(t), 3, 3)).copy(),)
+
+    half = np.array([0.5])
+    near, far = (Relay(still(0.0)).hand(0.0, 1.0, still(150.0), far=far) for far in (False, True))
+    assert twist(near(half)[0], Z)[0] == pytest.approx(75.0)
+    assert twist(far(half)[0], Z)[0] == pytest.approx(-105.0)
+    for relay in (near, far):
+        assert np.abs(relay(np.array([1.0]))[0][0] - turn("z", 150.0)).max() < 1e-12
+
+
+def test_an_elbow_goes_over_to_the_other_side_without_a_flip():
+    """A direction that changes by 170 degrees from one frame to the next takes its time to turn, and the long way never."""
+    t = np.arange(60) / 60
+    along = np.broadcast_to(Z, (60, 3))
+    side = np.where((t < 0.5)[:, None], X, mv(turn("z", 170.0), X))
+    smooth = swing_over(side, along, t, 0.030)
+    assert np.abs(norm(smooth) - 1).max() < 1e-12
+    assert between(smooth[:-1], smooth[1:]).max() < 45
+    assert between(smooth[0], side[0]) < 1e-6 and between(smooth[-1], side[-1]) < 1e-6
+    around = np.unwrap(np.arctan2(smooth[:, 1], smooth[:, 0]))
+    assert np.all(np.diff(around) > -1e-12)
+    # A line that turns by itself takes the direction along.
+    spin = np.array([turn("x", 300.0 * x) for x in t])
+    turned = swing_over(mv(spin, side), mv(spin, along), t, 0.030)
+    assert np.abs(turned - mv(spin, smooth)).max() < 1e-9
+
+
+@pytest.mark.parametrize("s", SIDES)
+def test_a_wrist_that_gets_loose_bends_less_in_every_direction(s):
+    rig = Rig.default()
+    firm = np.array([1.0, 0.8, 0.5, 0.2, 0.0])
+    fore = np.broadcast_to(matrix(np.array([0.3, -0.9, 0.4])), (5, 3, 3))
+    hand = fore @ np.broadcast_to(matrix(np.array([0.9, 1.3, -0.7])), (5, 3, 3))
+    full = wrist_angles(rig, s, fore, hand)
+    assert np.abs(full[0]).min() > 10
+    left = loosen(rig, s, fore, hand, firm)
+    assert np.abs(wrist_angles(rig, s, fore, left) - full * firm[:, None]).max() < 1e-9
+    assert (left[0] == hand[0]).all()
+    assert np.abs(left[-1] - fore[-1]).max() < 1e-15

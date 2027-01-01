@@ -188,7 +188,7 @@ def _summary(report):
         for gate, g in rows.items():
             if g["pass"] is False:
                 failed.append(f"{name}.{gate}")
-            elif g["pass"] is None and "too short" in g["reason"]:
+            if "too short" in g.get("reason", ""):
                 open_.append(f"{name}.{gate}: {g['reason']}")
     for row in (*report["hits"], *report["clashes"]):
         if not row["pass"]:

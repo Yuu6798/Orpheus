@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from ..fit import burden, fitted
+from ..fit import SPIKE, burden, fitted
 from ..geometry import about, mv, turn
 from ..plan import (
     OTHER,
@@ -27,7 +27,8 @@ BODY = ("hips", "shift", "pelvis", "chest", "head")
 SWORD: dict[str, Any] = dict(place=(-0.02, 0.40, -0.27), along=(0.02, 0.93, 0.37), twist=0.5, tilt=0.3)
 SPEAR: dict[str, Any] = dict(place=(-0.136, 0.29, -0.29), along=(0.10, 0.97, 0.20), twist=0.0, tilt=0.25)
 HILT = 0.26  # the hilt that the guard above is made for, in lengths of the neutral arm
-EASY, HARD = 1.5, 3.0  # a mean burden below this needs no better way, and above that one hand lets go
+# A mean burden below EASY needs no better way, below GOOD no second search, and above HARD one hand lets go.
+EASY, GOOD, HARD = 1.5, 2.0, 3.0
 CLOSE_S = 0.028  # how far apart the moments are at which a way is looked at
 PIVOT = 25.0  # a body that turns further than this turns its feet on the spot, too
 FOOT_SPEED = 3.3  # how much faster than the body a foot may swing
@@ -160,33 +161,49 @@ def lead(plan, start, end, goal):
     sides = [s for s in SIDES if isinstance(plan.hands[s].items[-1][2], Gripping)]
 
     def cost(other, sides):
-        return float(np.sum(burden(other, times, sides) ** 2)) / len(times)
+        """How hard a way is on the whole, or at its worst moment."""
+        each = (burden(other, times, sides).reshape(-1, len(times)) ** 2).sum(axis=0)
+        return float(max(each.mean(), each.max() / SPIKE))
 
-    def write(other, x):
-        by = taken_along(straight, middle, x[:3], turn("z", x[3]) @ turn("x", x[4]), x[5])
-        other.blade.hand(start, start + 0.62 * whole, owned(by, other), around=Behind(other))
-        other.blade.hand(start + 0.38 * whole, end, owned(goal, other), around=Behind(other))
+    ways = []
+    for far in (False, True):  # sometimes a wrist can only go the longer way around
+        straight = plan.fork()
+        straight.blade.hand(start, end, owned(goal, straight), around=Behind(straight), far=far)
+        ways.append((cost(straight, sides), straight))
+        if ways[-1][0] < EASY:
+            plan.blade.hand(start, end, goal, around=Behind(plan), far=far)
+            return
+        straight.stage = None
+
+    def by(straight):
+        def write(other, x):
+            stop = taken_along(straight, middle, x[:3], turn("z", x[3]) @ turn("x", x[4]), x[5])
+            other.blade.hand(start, start + 0.62 * whole, owned(stop, other), around=Behind(other))
+            other.blade.hand(start + 0.38 * whole, end, owned(goal, other), around=Behind(other))
+
+        return write
 
     def around(sides):
-        other = plan.fork()
-        x = fitted(plan, write, np.zeros(6), [0.10, 0.10, 0.10, 28, 28, 45], times, sides)
-        write(other, x)
-        return cost(other, sides), x
+        """The best way by somewhere else: how hard it still is, and what to write."""
+        best = np.inf, None, None
+        for _, straight in sorted(ways, key=lambda way: way[0]):
+            write, other = by(straight), plan.fork()
+            x = fitted(plan, write, np.zeros(6), [0.10, 0.10, 0.10, 28, 28, 45], times, sides)
+            write(other, x)
+            best = min(best, (cost(other, sides), write, x), key=lambda way: way[0])
+            if best[0] < GOOD:
+                break
+        return best
 
-    straight = plan.fork()
-    straight.blade.hand(start, end, owned(goal, straight), around=Behind(straight))
-    if cost(straight, sides) < EASY:
-        plan.blade.hand(start, end, goal, around=Behind(plan))
-        return
-    straight.stage = None
-    best, x = around(sides)
-    if best > HARD and len(sides) == 2 and whole > 0.2:
+    best = around(sides)
+    if best[0] > HARD and len(sides) == 2 and whole > 0.2:
         for keep, free in ("R", "L"), ("L", "R"):
-            found, other = around([keep])
-            if found < 0.5 * best:
-                best, x = found, other
+            found = around([keep])
+            if found[0] < 0.5 * best[0]:
+                best = found
                 _let_go(plan, free, start, end)
                 break
+    _, write, x = best
     write(plan, x)
 
 

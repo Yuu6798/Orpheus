@@ -1,7 +1,8 @@
 """Random scores that somebody could have written. What does the engine make of them?
 
-    python tests/random_scores.py --first 2001 --count 60            # every value is drawn, weapons fit the body
-    python tests/random_scores.py --first 1001 --count 60 --plain    # only the times are drawn, the rest is default
+    python tests/random_scores.py --first 2401 --count 60            # every value is drawn, weapons fit the body
+    python tests/random_scores.py --first 1401 --count 60 --plain    # only the times are drawn, the rest is default
+    python tests/random_scores.py --first 3301 --count 60 --quick    # two to five blows, one right after the other
 
 Prints one line of JSON per score and a summary at the end. These seeds are the ones in docs/evaluations.md.
 """
@@ -206,6 +207,47 @@ def plain_score(seed):
     return score
 
 
+def quick_score(seed):
+    """Blows that leave each other little time: cuts 0.3 to 0.6 s apart, or sweeps of a spear without a rest."""
+    dice = Dice(seed)
+    score = ActionScore(duration_s=100, title=f"quick {seed}")
+    hero = score.add_actor("hero", height_m=dice(1.45, 1.9))
+    size = hero.height_m / 1.62
+    if dice.often(0.65):
+        hero.add_weapon(WeaponSpec.katana("sword", length_m=0.75 * size))
+        t, way = 0.6, 1
+        hero.iai_draw_slash(impact_s=t, hitstop_frames=dice.whole(0, 6))
+        for _ in range(dice.whole(2, 5)):
+            t += dice(0.3, 0.6)
+            way = -way if dice.often(0.7) else way
+            arc = (-72.0 * way, 76.0 * way) if dice.often(0.5) else (way * dice(-88, -50), way * dice(50, 88))
+            hero.slash(
+                impact_s=t, arc_deg=arc, cut_angle_deg=dice(-40, 80), hitstop_frames=dice.whole(0, 6),
+                two_handed=dice.one_of(0, 1.0), step_m=dice(0, 0.4),
+            )  # fmt: skip
+        if dice.often(0.5):
+            hero.chiburi_noto(start_s=t + 0.3)
+        t += 1.5
+    else:
+        hero.add_weapon(
+            WeaponSpec.spear(
+                "spear", forward_length_m=1.45 * size, tail_length_m=0.5 * size, grip_span_m=0.33 * size,
+                grip_span_range_m=(0.22 * size, 0.44 * size),
+            )
+        )  # fmt: skip
+        t = 0.7
+        for _ in range(dice.whole(2, 5)):
+            lasts = dice(0.4, 0.6)
+            hero.polearm_sweep(
+                impact_s=t, duration_s=lasts, spin_yaw_deg=dice.one_of(-360, 360, 180, -180), step_m=dice(0, 0.35),
+                cut_tilt_deg=dice(-15, 15), hitstop_frames=dice.whole(0, 6),
+            )  # fmt: skip
+            t += lasts + dice(0.1, 0.3)
+        t += 0.5
+    score.duration_s = round(t + 0.3, 2)
+    return score
+
+
 def tried(score, fit_weapons=False):
     """What came out: the gates that failed, or the reason why it cannot be done."""
     hero = score.actors[0]
@@ -219,14 +261,16 @@ def tried(score, fit_weapons=False):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    cli.add_argument("--first", type=int, default=2001)
+    cli.add_argument("--first", type=int, default=2401)
     cli.add_argument("--count", type=int, default=60)
-    cli.add_argument("--plain", action="store_true")
+    which = cli.add_mutually_exclusive_group()
+    which.add_argument("--plain", dest="score", action="store_const", const=plain_score, default=drawn_score)
+    which.add_argument("--quick", dest="score", action="store_const", const=quick_score)
     cli.add_argument("--fit-weapons", action="store_true")
     chosen = cli.parse_args()
     rows = []
     for seed in range(chosen.first, chosen.first + chosen.count):
-        rows.append(tried((plain_score if chosen.plain else drawn_score)(seed), chosen.fit_weapons))
+        rows.append(tried(chosen.score(seed), chosen.fit_weapons))
         print(json.dumps(rows[-1], ensure_ascii=False), flush=True)
     passed, refused = sum(r.get("failed") == [] for r in rows), sum("refused" in r for r in rows)
     print(json.dumps(dict(scores=len(rows), passed=passed, refused=refused, failed=len(rows) - passed - refused)))

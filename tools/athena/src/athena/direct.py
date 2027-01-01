@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .moves import air, blade, ground, spear, struck
+from .moves.blade import WINDUP
 from .plan import Plan
 from .skeleton import Rig
 from .solve import Stage
@@ -52,6 +53,7 @@ class Act:
     peer: str = ""
     way: np.ndarray | None = None
     done: float = 0.0  # from here on another action may take over
+    through: float = 0.0  # but it waits until here if it can: a cut should not stop in the middle
     rest: float = 0.0  # from here on nothing more happens
     home: float | None = None  # when the fighter should be back on guard
 
@@ -76,10 +78,8 @@ class Performance:
 
 def _window(kind, d):
     """When an action wants to start, and the last moment at which it still can."""
-    if kind == "slash":
-        return d["impact_s"] - 1.3 * d["windup_s"], d["impact_s"] - 0.20
-    if kind == "iai_draw_slash":
-        return d["impact_s"] - 1.35 * d["windup_s"], d["impact_s"] - 0.28
+    if kind in WINDUP:
+        return d["impact_s"] - WINDUP[kind] * d["windup_s"], d["impact_s"] - (0.20 if kind == "slash" else 0.28)
     if kind == "polearm_sweep":
         swing = 0.65 * d["duration_s"]
         return d["impact_s"] - swing - 0.10 - 0.3 * abs(d["step_m"]), d["impact_s"] - swing - 0.04
@@ -98,6 +98,11 @@ def _window(kind, d):
         return d["start_s"] - 0.16, d["start_s"] - 0.12
     start = d["impact_s"] if kind == "causal_hit" else d["start_s"]
     return start, start
+
+
+def _named(act):
+    """The moments of an action that stand in the score."""
+    return sorted(act.data[k] for k in MOMENTS if k in act.data)
 
 
 def _acts(score):
@@ -122,7 +127,7 @@ def _acts(score):
     for hit in score.hits:
         data = snap(hit)
         out.append(Act(hit["victim"], "causal_hit", data, *_window("causal_hit", data), peer=hit["attacker"]))
-    out.sort(key=lambda act: act.begin)
+    out.sort(key=lambda act: (act.least, act.begin))  # a long windup may want to begin before what comes first
     for name in {act.actor for act in out}:
         mine = [act for act in out if act.actor == name]
         first = mine[0]
@@ -158,7 +163,7 @@ def _allowed(fighter, act):
 
 def _start(fighter, act):
     """Wait for the action before. What is asked for comes first, but nobody does two things at once."""
-    before = fighter.acts[-1] if fighter.acts else None
+    before, plan = fighter.acts[-1] if fighter.acts else None, fighter.plan
     if before is None:
         act.begin = act.begin if act.first else max(act.begin, min(0.0, act.least))
         return before
@@ -172,9 +177,15 @@ def _start(fighter, act):
     if free > act.least + 1e-6:
         raise ValueError(
             f"{act.actor}: {act.kind} would have to start at {act.least:.2f} s, but {before.kind} takes until "
-            f"{before.done:.2f} s. Put it {free - act.least:.2f} s later"
+            f"{before.done:.2f} s. Put it {np.ceil(100 * (free - act.least)) / 100:.2f} s later"
         )
+    if before.through > free:
+        # When there is not enough time, the end of the one and the windup of the other get their share of it.
+        rest, need = before.through - free, min(_named(act)[0] - act.begin, 0.34)
+        free += rest * min(1.0, (_named(act)[0] - free) / (rest + need))
     act.begin = max(act.begin, min(free, act.least))
+    if plan.cuts and plan.cuts[-1][1] > act.begin:  # the blade does not cut any more once it is taken elsewhere
+        plan.cuts[-1] = (plan.cuts[-1][0], act.begin, plan.cuts[-1][2])
     return before
 
 
@@ -207,25 +218,23 @@ def _push(act, fighters):
 
 
 def _stops(score, acts):
-    """Who stands still when, and for how many frames. A blow stops the one who strikes and the one who is hit alike."""
-    found = {}
+    """Who stands still when, and for how many frames. A blow stops everybody alike who has a part in it."""
+    found, pairs = {}, []
 
     def add(name, moment, frames):
         key = name, round(moment * score.fps)
         found[key] = max(found.get(key, 0), frames)
+        return key
 
     for act in acts:
         if act.kind in STRIKES:
             add(act.actor, act.data["impact_s"], act.data["hitstop_frames"])
-        elif act.kind == "blade_clash":
-            add(act.actor, act.data["clash_s"], act.data["hitstop_frames"])
-    for act in acts:
-        if act.kind == "causal_hit":
-            near = {k[1]: v for k, v in found.items() if k[0] == act.peer}
-            frame = round(act.data["impact_s"] * score.fps)
-            both = max(act.data["hitstop_frames"], near.get(frame, 0))
-            add(act.actor, act.data["impact_s"], both)
-            add(act.peer, act.data["impact_s"], both)
+        elif act.kind in ("blade_clash", "causal_hit"):
+            moment = act.data["clash_s" if act.kind == "blade_clash" else "impact_s"]
+            pairs.append([add(who, moment, act.data["hitstop_frames"]) for who in (act.actor, act.peer)])
+    for _ in pairs:  # one blow may hit several, and one of them may be hit by several
+        for one, other in pairs:
+            found[one] = found[other] = max(found[one], found[other])
     return found
 
 
@@ -255,7 +264,7 @@ def direct(score, rigs=None):
             MOVES[act.kind](fighter.plan, act)
         except ValueError as error:
             raise ValueError(f"{act.actor}, {act.kind} at {act.begin:.2f} s: {error}") from error
-        act.rest = max(act.rest, act.done)
+        act.rest = max(act.rest, act.done, act.through)
         fighter.acts.append(act)
     for fighter in fighters.values():
         if fighter.acts:
@@ -281,8 +290,9 @@ def _within_reach(fighter):
 
 
 def _freeze(score, fighters, acts):
+    """The time that a stop takes has to be made up before the next moment that stands in the score."""
     for (name, frame), frames in sorted(_stops(score, acts).items()):
-        later = [a.begin for a in fighters[name].acts if a.begin > frame / score.fps + 1e-6]
+        later = [t for act in fighters[name].acts for t in _named(act) if t > frame / score.fps + 1e-6]
         fighters[name].clock.stop(frame / score.fps, frames, min(later, default=np.inf))
 
 

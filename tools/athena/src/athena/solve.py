@@ -15,6 +15,7 @@ from .geometry import (
     cross,
     dot,
     ease,
+    hump,
     matrix,
     mv,
     norm,
@@ -217,7 +218,7 @@ class Stage:
         return self.turns[:, self.rig.index[name]]
 
     def look(self, t):
-        i = np.searchsorted(self.t, t)
+        i = np.minimum(np.searchsorted(self.t, t), len(self.t) - 1)
         return {k: tuple(p[i] for p in v) if isinstance(v, tuple) else v[i] for k, v in self.trunk.items()}
 
     # Legs
@@ -300,7 +301,7 @@ class Stage:
             self.put(f"UpperArm.{s}", shoulder, upper)
             self.put(f"Forearm.{s}", shoulder + mv(upper, self.rig.offset(f"Forearm.{s}")), lower)
             wrist = self.at(f"Forearm.{s}") + mv(lower, self.rig.offset(f"Hand.{s}"))
-            hand = blend_over(lower, order, ease(firm))
+            hand = loosen(self.rig, s, lower, order, np.clip(firm, 0, 1))
             self.put(f"Hand.{s}", wrist, hand)
             for name, point, turned in curl(self.rig, s, wrist, hand, self.plan.fingers[s], self.t):
                 self.put(name, point, turned)
@@ -308,26 +309,44 @@ class Stage:
     def want(self, s, fore):
         """Hand over between the things a hand does. Returns wrists, turns and how binding these turns are."""
         t = self.t
-        value = None
+        value, before = None, self.plan.hands[s].items[0][2]
         for (begin, end, item), needed in in_turn(self.plan.hands[s].items, t):
             on = np.ones(len(t), bool) if value is None else (t > begin) & (t <= needed)
             if not on.any():
                 continue
             new = item.grasp(self, t[on], fore[on], on)
             if value is None:
-                value = [np.array(v, float) for v in new]
+                value, before = [np.array(v, float) for v in new], item
                 continue
-            u = ease((t[on] - begin) / (end - begin)) if end > begin else np.ones(int(on.sum()))
+            u = (t[on] - begin) / (end - begin) if end > begin else np.ones(int(on.sum()))
+            w = ease(u)
             wrist, order, firm = value
-            # A turn that nobody asked for must not pull on one that matters.
-            old, now = firm[on] * (1 - u), new[2] * u
-            order[on] = blend_over(order[on], new[1], now / np.maximum(old + now, 1e-12))
-            wrist[on] += (new[0] - wrist[on]) * u[:, None]
-            firm[on] = old + now
+            wrist[on] += (new[0] - wrist[on]) * w[:, None]
+            old, now = firm[on] * (1 - w), new[2] * w
+            if before.thing == item.thing and min(firm[on][0], new[2][-1]) > 0.5:
+                order[on] = blend_over(order[on], new[1], now / np.maximum(old + now, 1e-12))
+                firm[on] = old + now
+            else:
+                order[on], firm[on] = self._over(s, on, u, order[on], firm[on], new[1], new[2], old + now)
             done = np.flatnonzero(on)[u >= 1]
-            keep = u >= 1
-            wrist[done], order[done], firm[done] = new[0][keep], new[1][keep], new[2][keep]
+            wrist[done], order[done], firm[done] = (v[u >= 1] for v in new)
+            before = item
         return value
+
+    def _over(self, s, on, u, order, firm, new, tight, between):
+        """Let go, or take hold, or both: then a hand follows its arm for a moment before it takes hold of something else."""
+        if min(firm[0], tight[-1]) > 0.5:
+            late = u >= 0.5
+            between = np.where(late, tight, firm) * (1 - hump(u))
+        else:
+            late = np.full(len(u), tight[-1] > firm[0])
+        if s not in self.lower:
+            return np.where(late[:, None, None], new, order), between
+        # Seen from the arm a hand keeps its turn when it lets go, and has the one it will need when it arrives. What it
+        # leaves and what it comes to may spin meanwhile. Only the last of its way follows what it takes hold of.
+        arm, last = self.lower[s][on], min(int(np.searchsorted(u, 1.0)), len(u) - 1)
+        turned = arm @ np.where(late[:, None, None], arm[last].T @ new[last], arm[0].T @ order[0])
+        return blend_over(turned, new, late * ease(2 * u - 1)), between
 
     def _swivel(self, s, root, wrist, order, firm):
         """Choose where the elbow goes: one smooth path through all frames that spares the wrist and the trunk."""
@@ -339,8 +358,7 @@ class Stage:
         seen = mv(np.swapaxes(chest, -1, -2), elbows - root)
         path = _shortest(cost, seen, t, 1.0 / sum(rig.arm) ** 2)
         along = unit(wrist - root, -Z)
-        chosen = sides[path, np.arange(len(t))]
-        chosen = unit(across(soften(chosen, t, 0.030), along), chosen)
+        chosen = swing_over(sides[path, np.arange(len(t))], along, t, 0.030)
         elbow, end = two_link(root, wrist, *rig.arm, chosen)
         return elbow, end, *limb_turns(rig, f"UpperArm.{s}", root, elbow, end, chosen)
 
@@ -422,6 +440,23 @@ def wrist_angles(rig, s, fore, hand):
     return np.stack([-SIGN[s] * roll, -SIGN[s] * (swing @ thumb), SIGN[s] * (swing @ palm)], axis=-1)
 
 
+def loosen(rig, s, fore, hand, firm):
+    """What is left of a grip: both turns of a wrist get smaller by themselves, so neither of them grows on the way."""
+    axis = rig.limbs[f"UpperArm.{s}"][2]
+    grip = np.swapaxes(fore, -1, -2) @ hand
+    q = quaternion(grip)
+    roll = 2 * np.arctan2(dot(q[..., 1:], axis), q[..., 0])
+    swing = rotvec(np.swapaxes(matrix(roll[:, None] * axis), -1, -2) @ grip)
+    part = (firm > 1e-3) & (firm < 1)
+    for first, last in np.flatnonzero(np.diff(np.r_[0, part, 0])).reshape(-1, 2):
+        # While it is loose the hand does not change its mind about which way it has been turned.
+        way = np.unwrap(roll[first:last])
+        firmest = int(np.argmax(firm[first:last]))
+        roll[first:last] = way - way[firmest] + roll[first + firmest]
+    left = fore @ matrix((roll * firm)[:, None] * axis) @ matrix(swing * firm[:, None])
+    return np.where((firm >= 1)[:, None, None], hand, left)
+
+
 def _shortest(cost, elbows, t, scale):
     """The way of an elbow through the candidates of all frames."""
 
@@ -447,6 +482,20 @@ def cheapest(cost, hop):
     for i in range(n - 1, 0, -1):
         path[i - 1] = back[path[i], i]
     return path
+
+
+def swing_over(side, along, t, sigma):
+    """Smooth a direction across a moving line by its angle around it.
+
+    As an average of directions it would flip within a single frame whenever it goes over to the other side.
+    """
+    zero = [side[0]]  # a direction that the line takes along without a turn of its own
+    for turned in arc(along[:-1], along[1:]):
+        zero.append(turned @ zero[-1])
+    zero = unit(across(np.array(zero), along))
+    over = cross(along, zero)
+    angle = soften(np.unwrap(np.arctan2(dot(side, over), dot(side, zero)))[:, None], t, sigma)
+    return np.cos(angle) * zero + np.sin(angle) * over
 
 
 def soften(values, t, sigma):

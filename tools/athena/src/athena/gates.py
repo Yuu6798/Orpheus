@@ -283,8 +283,8 @@ def edge(take, cuts, asked=0):
     out = _gate(worst, LIMITS["edge_deg"], frames, unit_name="deg", none="no blade cuts", cuts=measured)
     if len(cuts) < asked:
         out |= {"pass": False, "reason": f"the score asks for {asked} cuts, the notes name {len(cuts)}"}
-    elif any(not c["frames"] for c in measured):
-        out |= {"pass": None, "reason": "a cut is too short to be measured"}
+    elif any(not c["frames"] for c in measured):  # unknown, but what has been measured as wrong stays wrong
+        out |= {"pass": False if out["pass"] is False else None, "reason": "a cut is too short to be measured"}
     return out
 
 
@@ -308,11 +308,12 @@ def _gap(a, b):
 
 def asked(spec, name):
     """What the score wants of one fighter: (frame, frames held) for every stop, and the number of cuts."""
-    found, cuts = {}, 0
+    found, pairs, cuts = {}, [], 0
 
     def note(who, second, frames):
         key = who, round(second * spec["fps"])
         found[key] = max(found.get(key, 0), frames)
+        return key
 
     for actor in spec["actors"]:
         for event in actor["events"]:
@@ -320,14 +321,20 @@ def asked(spec, name):
                 note(actor["name"], event["impact_s"], event["hitstop_frames"])
             if actor["name"] == name and event["kind"] in CUTS:
                 cuts += event["impact_s"] * spec["fps"] < round(spec["duration_s"] * spec["fps"]) - 1
-    for clash in spec["clashes"]:
-        for key in ("actor_a", "actor_b"):
-            note(clash[key], clash["clash_s"], clash["hitstop_frames"])
-    for hit in spec["hits"]:  # whoever is hit stands still as long as the one who strikes
-        own = found.get((hit["attacker"], round(hit["impact_s"] * spec["fps"])), 0)
-        for key in ("attacker", "victim"):
-            note(hit[key], hit["impact_s"], max(hit["hitstop_frames"], own))
+    for row, second, keys in (
+        *((c, c["clash_s"], ("actor_a", "actor_b")) for c in spec["clashes"]),
+        *((h, h["impact_s"], ("attacker", "victim")) for h in spec["hits"]),
+    ):
+        pairs.append([note(row[key], second, row["hitstop_frames"]) for key in keys])
+    share(found, pairs)
     return sorted((frame, held) for (who, frame), held in found.items() if who == name and held), cuts
+
+
+def share(stops, pairs):
+    """Whoever belongs to the same blow stands still for the longest stop of them all, in whatever order they come."""
+    for _ in pairs:
+        for one, other in pairs:
+            stops[one] = stops[other] = max(stops[one], stops[other])
 
 
 def stops(take, wanted):

@@ -2,11 +2,13 @@
 
 import numpy as np
 import pytest
+from bodies import Files
 
 from athena import ActionScore, WeaponSpec
+from athena.api import build
 from athena.direct import direct
 from athena.gates import SWEET
-from athena.geometry import between, mv, norm, unit
+from athena.geometry import angle, between, mv, norm, unit
 from athena.moves.spear import _flight
 from athena.solve import GRAVITY
 from athena.weapons import FLYING, HELD, PLANTED, RECALLED
@@ -30,6 +32,11 @@ class Seen:
         """Degrees around +Z that the hips look, without jumps of a full turn. 0 is -Y, positive to the left."""
         ahead = -self.stage.turned("Hips")[:, :, 1]
         return np.degrees(np.unwrap(np.arctan2(ahead[:, 0], -ahead[:, 1])))
+
+    def turning(self, name, k):
+        """Degrees from one frame to the next."""
+        m = self.stage.turned(name)
+        return float(angle(m[k], m[k + 1]))
 
     def weapon(self, share):
         place, turned = self.stage.blade
@@ -106,6 +113,16 @@ def test_a_slam_falls_faster_and_faster_and_lands_on_its_frame(landing):
     assert seen.cues("aerial_slam_impact")[0]["frame"] == hit
 
 
+@pytest.mark.parametrize("landing", ["three_point_fist_R", "crouch"])
+def test_a_slam_right_after_the_sword_went_back_has_both_hands_free(landing, tmp_path):
+    s, hero = score(5.0, SWORD)
+    hero.iai_draw_slash(impact_s=0.6)
+    hero.chiburi_noto(start_s=1.3, duration_s=1.0)
+    hero.aerial_slam((2.5, 3.2), landing=landing)
+    summary = build(s, tmp_path / "take")
+    assert (summary["failed"], summary["not_measured"]) == ([], [])
+
+
 @pytest.mark.parametrize("steep", [-45.0, -10.0, 8.0])
 def test_a_draw_cuts_at_the_angle_and_the_moment_it_says(steep):
     s, hero = score(3.0, SWORD)
@@ -154,6 +171,44 @@ def test_the_sword_goes_back():
     assert (seen.stage.drawn[seen.k(3.25) :] == 0).all()
     assert np.diff(seen.stage.drawn).min() > -0.2  # it slides in
     assert seen.cues("blade_flick")
+
+
+def test_five_cuts_in_a_row_each_end_before_the_next_one_takes_the_blade(tmp_path):
+    s, hero = score(4.0, SWORD)
+    hero.iai_draw_slash(impact_s=0.6)
+    for k, steep in enumerate((28.0, -20.0, 60.0, 5.0)):
+        left = k % 2 == 0
+        hero.slash(impact_s=1.0 + 0.4 * k, cut_angle_deg=steep, arc_deg=(72.0, -76.0) if left else (-72.0, 76.0))
+    hero.chiburi_noto(start_s=2.5)
+    summary = build(s, tmp_path / "take")
+    assert (summary["failed"], summary["not_measured"]) == ([], [])
+    spans = Files(tmp_path / "take").notes["cuts"]
+    hits = [c["frame"] for c in Seen(s).cues("sword_slash_apex")]
+    assert [kind for _, _, kind in spans] == ["iai", *["slash"] * 4]
+    for (first, last, _), hit, follow in zip(spans, hits, [*spans[1:], (999, 0, "")], strict=True):
+        assert (
+            first < hit < hit + 5 <= last < follow[0]
+        )  # it cuts through what it hits, and then the next one begins
+
+
+def test_a_short_rest_does_not_end_a_cut_in_the_middle(tmp_path):
+    s, hero = score(3.0, SWORD)
+    hero.iai_draw_slash(impact_s=0.6)
+    hero.slash(
+        impact_s=1.5, windup_s=0.6, zanshin_s=0.1
+    )  # a slow cut takes longer than it is to rest after the hit
+    summary = build(s, tmp_path / "take")
+    assert (summary["failed"], summary["not_measured"]) == ([], [])
+    _, last, _ = Files(tmp_path / "take").notes["cuts"][1]
+    assert last > 1.6 * 60 + 3
+
+
+def test_a_windup_is_shorter_when_there_is_less_time(tmp_path):
+    s, hero = score(1.6, SWORD)
+    hero.iai_draw_slash(impact_s=0.05, zanshin_s=0.1)  # would like to begin long before the take does
+    hero.slash(impact_s=0.75, windup_s=3.0)  # and this one long before the cut that comes first
+    summary = build(s, tmp_path / "take")
+    assert (summary["failed"], summary["not_measured"]) == ([], [])
 
 
 @pytest.mark.parametrize("spin, tilt", [(360.0, 60.0), (-360.0, 8.0), (200.0, 8.0)])
@@ -206,6 +261,8 @@ def test_a_spear_flies_by_itself_and_comes_back(warp):
     assert np.ptp(tip[land : seen.k(1.8)], axis=0).max() < 1e-9
     place, turned = seen.stage.blade
     free = place[go + 1 : land]
+    for k in range(go - 3, go + 8):  # the hand follows the spear when it lets go, it does not snap back
+        assert seen.turning("Hand.R", k) < 75
     assert np.diff(free, 2, axis=0) * 3600 == pytest.approx(np.tile([0, 0, -GRAVITY], (len(free) - 2, 1)), abs=1e-6)
     path = unit(np.diff(free, axis=0))
     assert between(turned[land - 1, :, 2], path[-1]) < 4  # it arrives point first

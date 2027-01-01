@@ -454,6 +454,7 @@ class Gripping:
     side: str
     firm: Any = 1.0
     upright: bool = False  # the thumb to the other end, as on a pole that stands on the ground
+    thing = "weapon"
 
     def grasp(self, stage, t, fore, on):
         place, turned = (v[on] for v in stage.blade)
@@ -487,6 +488,7 @@ class Resting:
     place: tuple = (0.10, 0.10, -0.50)
     twist: float = 0.8
     tilt: float = 0.5
+    thing = ""
 
     def grasp(self, stage, t, fore, on):
         body = self.plan.carriage(t, self.twist, self.tilt)
@@ -502,6 +504,7 @@ class Holding:
 
     plan: Any
     side: str = "L"
+    thing = "scabbard"
 
     def grasp(self, stage, t, fore, on):
         mouth, turned = (v[on] for v in stage.sheath)
@@ -517,6 +520,7 @@ class Pressing:
     side: str
     point: np.ndarray
     heading: float
+    thing = "ground"
 
     def grasp(self, stage, t, fore, on):
         ahead = turn("z", self.heading)

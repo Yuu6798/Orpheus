@@ -6,7 +6,7 @@ import numpy as np
 
 from ..fit import fitted
 from ..geometry import Z, cross, frame, mv, norm, turn, unit
-from ..plan import Aimed, Behind, Fixed, Gripping, Hand, Hold, Pass, Plan, Plane, Relay, Resting, Still, Touching
+from ..plan import Aimed, Behind, Fixed, Gripping, Hand, Hold, Pass, Plan, Plane, Relay, Resting, Still
 from ..skeleton import SIDES
 from ..solve import GRAVITY
 from ..timeline import Curve
@@ -316,9 +316,8 @@ def throw_weapon_anchor(plan, act):
     plan.blade.hand(go, go, Thrown(start, velocity, go, land - go))
     plan.finger("L", act.begin, "open")
     plan.hands["L"].to(go - 0.06, go + 0.14, Resting(plan, "L", (0.20, -0.22, -0.26)))
-    # The fingers open first, the wrist is free from then on and follows the spear for a moment.
-    plan.hands["R"].to(go - 0.05, go, Touching(plan, "R"))
-    plan.hands["R"].to(go, go + 0.08, Resting(plan, "R", (0.02, 0.46, -0.06), 0.5, 0.3))
+    # The fingers open, and the hand follows the spear for a moment.
+    plan.hands["R"].to(go, go + 0.12, Resting(plan, "R", (0.02, 0.46, -0.06), 0.5, 0.3))
     plan.finger("R", go - 0.02, "open", 0.05)
     plan.state(go, FLYING)
     plan.state(land, PLANTED)

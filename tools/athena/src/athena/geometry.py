@@ -135,7 +135,7 @@ def blend_over(a, b, amount):
     """
     amount = np.broadcast_to(np.asarray(amount, float), len(a))
     way = rotvec(np.swapaxes(a, -1, -2) @ b)
-    on = (amount > 0) & (amount < 1)
+    on = (amount > 1e-3) & (amount < 1)  # where nothing of the turn is left, it may go on the other way around
     if (on & (norm(way) > 2.0)).any():
         other = way - 2 * np.pi * unit(way)
         for first, last in np.flatnonzero(np.diff(np.r_[0, on, 0])).reshape(-1, 2):

@@ -41,7 +41,7 @@ def burden(plan, times, sides):
         soft = low - 0.1 * np.log(2 * np.sum(np.exp((low - cost) / 0.1), axis=0))
         far = norm(wrist - root) / sum(rig.arm)
         out += [np.sqrt(np.maximum(soft + 0.3, 0)), 45 * np.maximum(0, far - 0.965) + 120 * np.maximum(0, far - 0.998),
-                45 * np.maximum(0, 0.28 - far)]  # fmt: skip
+                45 * np.maximum(0, 0.28 - far) + 120 * np.maximum(0, 0.23 - far)]  # fmt: skip
         # Nobody holds a weapon with the hands behind the own shoulders.
         behind = dot(wrist - now[f"shoulder.{s}"], chest[:, :, 1]) / (0.1 * plan.reach)
         out.append(4 * np.maximum(0, behind + 0.5))
@@ -62,7 +62,7 @@ def burden(plan, times, sides):
         along = plan.into.turn[:, 2]
         entering = norm(far - dot(far, along)[:, None] * along) < HOLE_M
     for v, counts in (tip, free & ~entering), (end, free):
-        out.append(counts * 6 * np.maximum(0, 0.03 - v[:, 2]) / 0.1)
+        out.append(counts * (60 * np.maximum(0, 0.03 - v[:, 2]) + 400 * np.maximum(0, 0.005 - v[:, 2])))
     _, _, head, turned = look(plan, times, *now["UpperChest"])
     top = head + 0.06 * rig.height * turned[:, :, 2]
     for a, b, thick in (now["hips"], now["shoulders"], TRUNK), (now["shoulders"], top, NECK):

@@ -97,6 +97,45 @@ def test_who_acts_has_to_be_there_and_to_carry_the_right_weapon():
         score.check()
 
 
+@pytest.mark.parametrize(
+    "call, message",
+    [
+        (lambda h: h.aerial_slam((1.0, 0.8)), "impact_s at least 0.1 s after start_s, not 0.8 after 1"),
+        (lambda h: h.aerial_slam((0.2, 1.0), recover_end_s=0.9), "recover_end_s at least 0.1 s after impact_s"),
+        (lambda h: h.vault_hover_dive(1.0, 0.8, 1.5, 2.0, (0, 0, 3), (0, -1)), "hover_start_s at least"),
+        (lambda h: h.vault_hover_dive(0.5, 1.0, 1.05, 2.0, (0, 0, 3), (0, -1)), "dive_start_s at least"),
+        (lambda h: h.throw_weapon_anchor(1.0, 0.9, 1.5, "a", (0, -3, 0)), "land_s at least"),
+        (lambda h: h.throw_weapon_anchor(0.5, 1.0, 1.05, "a", (0, -3, 0)), "recall_s at least"),
+        (lambda h: h.deploy_polygon_field(1.0, 0.5, (0, 0)), "detonate_s at least"),
+        (
+            lambda h: h.aerial_slam((2.0, 3.0)),
+            "aerial_slam at 3 s runs past the end of the take, its last frame is 179",
+        ),
+        (lambda h: h.throw_weapon_anchor(0.5, 1.0, 3.5, "a", (0, -3, 0)), "throw_weapon_anchor at 3.5 s runs past"),
+    ],
+)
+def test_what_happens_has_to_happen_in_order_and_before_the_end(call, message):
+    score = ActionScore(duration_s=3.0)
+    hero = score.add_actor("hero")
+    hero.add_weapon(WeaponSpec.spear("spear"))
+    call(hero)
+    with pytest.raises(ValueError, match=message):
+        score.check()
+
+
+def test_the_way_back_to_the_feet_may_be_cut_off_by_the_end_but_no_hit_and_no_clash():
+    score = duel()
+    score.actors[0].aerial_slam((3.0, 3.9))
+    score.check()
+    score.add_causal_hit("hero", "rival", 4.0)
+    with pytest.raises(ValueError, match="causal_hit at 4 s runs past the end of the take, its last frame is 239"):
+        score.check()
+    score = duel()
+    score.add_blade_clash("hero", "rival", 4.5, (0, 0, 1.2))
+    with pytest.raises(ValueError, match=r"blade_clash at 4.5 s runs past"):
+        score.check()
+
+
 def test_a_recipe_is_a_python_file_with_a_score_or_a_frozen_json(tmp_path):
     recipe = tmp_path / "譜面.py"
     recipe.write_text("from athena.demo import build_score\nSCORE = build_score()\n", encoding="utf-8")

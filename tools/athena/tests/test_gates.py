@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from bodies import Files, posed
 
-from athena import gates
+from athena import ActionScore, api, gates
 from athena.geometry import about, mv, norm, rotvec, turn
 from athena.skeleton import Rig
 
@@ -196,6 +196,19 @@ def test_a_cut_between_two_frames_is_not_called_good(files):
     assert "too short" in found["reason"]
 
 
+def test_a_cut_that_cannot_be_measured_does_not_hide_one_that_is_wrong(files):
+    (first, last, _), (start, _, kind) = files.notes["cuts"]
+    m = files.props["weapon_matrices"]
+    m[first : last + 1, :3, :3] = m[first : last + 1, :3, :3] @ turn("z", 5.0)
+    found = gates.edge(files.take(), [files.notes["cuts"][0], [start, start + 1, kind]], 2)
+    assert found["pass"] is False
+    assert found["worst"] == pytest.approx(5.0, abs=0.3)
+    report = dict(actors=dict(hero=dict(edge=found)), hits=[], clashes=[], strays=[], technical_pass=False)
+    summary = api._summary(report)
+    assert summary["failed"] == ["hero.edge"]
+    assert "too short" in summary["not_measured"][0]
+
+
 def test_clearance_notices_a_blade_in_the_own_body(files):
     assert gates.clearance(files.take())["pass"] is True
     k = frames_of(files, lambda drawn: drawn == 1)[10]
@@ -221,6 +234,22 @@ def test_what_the_score_wants_is_read_from_the_score(built):
     assert (cuts, none) == (2, 0)
     assert set(dummy) <= set(hero)  # whoever is hit stands still together with the one who strikes
     assert (round(2.15 * 60), 3) in dummy
+
+
+@pytest.mark.parametrize("held", [(2, 5), (5, 2)])
+def test_everybody_in_the_same_blow_stands_still_for_the_longest_stop(held, tmp_path):
+    score = ActionScore(duration_s=1.4, fps=30)
+    score.add_actor("hero").aerial_slam((0.1, 0.6), hitstop_frames=3)
+    for name, x, frames in (("left", 0.9, held[0]), ("right", -0.9, held[1])):
+        score.add_actor(name, origin_xy=(x, 0))
+        score.add_causal_hit("hero", name, 0.6, cause="shock", hitstop_frames=frames)
+    summary = api.build(score, tmp_path / "take")
+    assert summary["technical_pass"], summary
+    for name in ("hero", "left", "right"):
+        files = Files(tmp_path / "take", name)
+        assert gates.asked(files.spec, name)[0] == [(18, 5)]
+        assert gates.stops(files.take(), [(18, 5)])["pass"] is True
+        assert gates.stops(files.take(), [(18, 6)])["pass"] is False
 
 
 def pair(built, name="spear_arena", other="dummy"):

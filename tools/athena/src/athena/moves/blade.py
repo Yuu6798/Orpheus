@@ -13,6 +13,7 @@ BELT = np.array([0.19, 0.0, 0.025])  # where the belt holds the scabbard: left, 
 PULL = 0.14  # how far the left hand may pull the scabbard back
 SWEET = 0.74  # where a blade should meet what it cuts, as a share of its length
 LUNGE = 0.56  # how far ahead of the back foot the hips can get in a cut
+WINDUP = dict(slash=1.3, iai_draw_slash=1.35)  # how long before the hit it all wants to begin, in windups
 
 
 def plane_axes(heading, steep, way):
@@ -50,8 +51,11 @@ def passing(plan, track, first, last, kind):
 def slash(plan, act):
     """Raise the blade, step in, and let it fall through the target."""
     d = act.data
-    hit, windup = d["impact_s"], d["windup_s"]
+    hit = d["impact_s"]
+    windup = min(d["windup_s"], (hit - act.begin) / WINDUP["slash"])  # the action before may leave less time
     top = hit - 0.62 * windup
+    # In a hurry the blade is not held up high, it swings around into the cut.
+    up = min(top + 0.12 * windup, max(top - 0.02, act.begin + 0.15))
     plan.breathe(act.begin, top, 0.1)
     first, last = d["arc_deg"]
     way = 1.0 if last > first else -1.0
@@ -95,17 +99,17 @@ def slash(plan, act):
         hand.to(hit + 1.1 * gone, hands[2])
         radius.to(hit + 1.1 * gone, radii[2])
         track = Plane(centre, middle, *plane, blade, hand, radius)
-        plan.blade.hand(act.begin, top - 0.02, track)
+        plan.blade.hand(act.begin, up, track)
         for s in SIDES:
             if s == "R" or two:
-                take_hold(plan, act.begin, min(top, act.begin + 0.16), sides=s)
+                take_hold(plan, act.begin, min(hit - 0.02, act.begin + 0.16), sides=s)
         return track
 
     liked, spread = _cut_shape(steep, way, two, first, last)
-    times = np.r_[np.linspace(top, hit, 5), hit + np.array([0.02, 0.04, 0.06, 0.09, 0.13, 0.20])]
+    times = np.r_[np.linspace(top, hit, 5), hit + np.array([0.02, 0.04, 0.06, 0.09, 0.13, 0.20, 0.30])]
     chosen = fitted(plan, write, liked, spread, times, "RL" if two else "R")
     track = write(plan, chosen)
-    lead(plan, act.begin, top - 0.02, track)
+    lead(plan, act.begin, up, track)
     passing(plan, track, max(first, chosen[13]), min(last, chosen[14]), "slash")
     if not two:
         plan.hands["L"].to(act.begin, top, Resting(plan, "L", (0.24, 0.12, -0.24)))
@@ -117,7 +121,7 @@ def slash(plan, act):
         rising=steep < 0,
         to="right" if way > 0 else "left",
     )
-    act.done, act.rest = hit, hit + d["zanshin_s"]
+    act.done, act.through, act.rest = hit, plan.cuts[-1][1], hit + d["zanshin_s"]
 
 
 def _cut_shape(steep, way, two, first, last):
@@ -152,7 +156,8 @@ def _step_in(plan, top, hit, yaw):
 def iai_draw_slash(plan, act):
     """Hand to the hilt, turn the scabbard into the plane of the cut, draw along it, and let the blade whip around."""
     d = act.data
-    hit, windup = d["impact_s"], d["windup_s"]
+    hit = d["impact_s"]
+    windup = min(d["windup_s"], (hit - act.begin) / WINDUP["iai_draw_slash"])
     grab, out = hit - 0.90 * windup, hit - 0.30 * windup
     plan.breathe(act.begin, grab, 0.1)
     yaw, root = float(plan.yaw(act.begin)), plan.root(act.begin)
@@ -237,7 +242,8 @@ def iai_draw_slash(plan, act):
     plan.cue("sword_slash_apex", hit, mode="iai_draw_slash", cut_angle_deg=d["cut_angle_deg"],
              rising=d["cut_angle_deg"] < 0, to="right")  # fmt: skip
     # The left hand can only join once the sword comes back in front of the body.
-    act.done, act.rest = hit, hit + d["zanshin_s"] * (0.6 if d["two_handed"] >= 0.5 else 1.0)
+    act.done, act.through = hit, plan.cuts[-1][1]
+    act.rest = hit + d["zanshin_s"] * (0.6 if d["two_handed"] >= 0.5 else 1.0)
 
 
 def _by_way_of(curve, t, value, slope, more):
@@ -377,8 +383,8 @@ def blade_clash(plan, act):
     track, far = write(plan, fitted(plan, write, liked, spread, times, "RL"))
     if not 0.25 * length < far < 0.85 * length:
         raise ValueError(
-            f"{act.actor} stands {np.hypot(*(point[:2] - root)):.2f} m from the clash, its blade cannot meet the other "
-            f"there. About {0.9 * size:.2f} m is right"
+            f"{np.hypot(*(point[:2] - root)):.2f} m away from the clash a blade cannot meet the other one there. "
+            f"About {0.9 * size:.2f} m is right"
         )
     stuck = plan.blade.later[-1]
     lead(plan, act.begin, top - 0.02, track)

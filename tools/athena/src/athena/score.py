@@ -338,19 +338,38 @@ class ActionScore:
             number(actor.yaw_deg, *TURN, f"{actor.name}.yaw_deg")
             for v in actor.origin_xy:
                 number(v, *WAY, f"{actor.name}.origin_xy")
+            self._check_times(actor)
             self._check_weapons(actor)
-        for entry, pair in ((c, ("actor_a", "actor_b")) for c in self.clashes):
-            self._check_pair(entry, pair, names)
+        for entry in self.clashes:
+            self._check_pair(entry, ("actor_a", "actor_b"), names)
+            self._check_end("blade_clash", entry["clash_s"])
         for entry in self.hits:
             self._check_pair(entry, ("attacker", "victim"), names)
+            self._check_end("causal_hit", entry["impact_s"])
         return self
+
+    def _check_end(self, label, second):
+        if round(second * self.fps) >= self.frames:
+            raise ValueError(
+                f"{label} at {second:g} s runs past the end of the take, its last frame is {self.frames - 1}"
+            )
+
+    def _check_times(self, actor):
+        for event in actor.events:
+            kind, order = event["kind"], ORDER.get(event["kind"], ())
+            for before, after in zip(order, order[1:], strict=False):
+                if event[after] - event[before] < APART_S - 1e-9:
+                    raise ValueError(
+                        f"{actor.name}: {kind} needs {after} at least {APART_S} s after {before}, "
+                        f"not {event[after]:g} after {event[before]:g}"
+                    )
+            # Only the way back onto the feet may be cut off by the end of the take.
+            moments = (v for k, v in event.items() if k.endswith("_s") and not k.startswith((*SPANS, "recover")))
+            self._check_end(f"{actor.name}: {kind}", max(moments))
 
     def _check_weapons(self, actor):
         for event in actor.events:
             kind, weapon = event["kind"], actor.weapon
-            late = max(v for k, v in event.items() if k.endswith("_s") and not k.startswith(SPANS))
-            if late > self.duration_s + 1e-9 and "recover_end_s" not in event:
-                raise ValueError(f"{actor.name}: {kind} runs past the end of the take")
             if "weapon" in event and (weapon is None or weapon.kind != "katana" or event["weapon"] != weapon.name):
                 raise ValueError(f"{actor.name}: {kind} needs the sword it names, and the actor has to carry it")
             if kind in SPEAR_ONLY and (weapon is None or weapon.kind != "spear"):
@@ -369,6 +388,14 @@ class ActionScore:
 
 
 SPANS = ("duration", "anticipation", "travel", "coil", "windup", "zanshin")
+# What has to happen one after the other, and how far apart at least.
+ORDER = {
+    "aerial_slam": ("start_s", "impact_s", "recover_end_s"),
+    "vault_hover_dive": ("start_s", "hover_start_s", "dive_start_s", "impact_s", "recover_end_s"),
+    "throw_weapon_anchor": ("throw_s", "land_s", "recall_s"),
+    "deploy_polygon_field": ("start_s", "detonate_s"),
+}
+APART_S = 0.1
 SPEAR_ONLY = ("vault_hover_dive", "polearm_sweep", "throw_weapon_anchor", "deploy_polygon_field")
 
 
