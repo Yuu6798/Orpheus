@@ -36,6 +36,7 @@ jobs:
       python_terpsichore: ${{ steps.scope.outputs.python_terpsichore }}
       python_daedalus: ${{ steps.scope.outputs.python_daedalus }}
       python_aether: ${{ steps.scope.outputs.python_aether }}
+      python_athena: ${{ steps.scope.outputs.python_athena }}
       python_desktop: ${{ steps.scope.outputs.python_desktop }}
       node: ${{ steps.scope.outputs.node }}
       render_smoke: ${{ steps.scope.outputs.render_smoke }}
@@ -280,7 +281,7 @@ jobs:
           uv run --no-sync model3d validate initial-model "$(uv run --no-sync python -c "import json, sys; print(json.load(open(sys.argv[1]))['steps']['generate']['artifacts']['record'])" "$RUNNER_TEMP/model3d-generate.json")"
 
   terpsichore:
-    # 本体と別の環境で動く道具。本体のテストと並べて動かす（daedalus・aether も同じ）。
+    # 本体と別の環境で動く道具。本体のテストと並べて動かす（daedalus・aether・athena も同じ）。
     needs: [changes]
     if: github.event_name != 'schedule' && needs.changes.outputs.python_terpsichore == 'true'
     runs-on: ubuntu-latest
@@ -423,10 +424,60 @@ jobs:
       - name: Run the built wheel outside the checkout
         run: python .github/check-aether.py
 
+  athena:
+    needs: [changes]
+    if: github.event_name != 'schedule' && needs.changes.outputs.python_athena == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: '3.13'
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      # 本体の環境は、型の検査（ty）に使う。
+      - name: Install (locked)
+        run: |
+          uv sync --locked
+          uv sync --locked --project tools/athena
+
+      - name: Lint, format and types
+        run: |
+          uv run --no-sync --project tools/athena ruff check tools/athena
+          uv run --no-sync --project tools/athena ruff format --check tools/athena
+          uv run --no-sync ty check --project tools/athena --python tools/athena/.venv --error-on-warning
+
+      - name: Test
+        run: |
+          uv run --no-sync --project tools/athena pytest -q tools/athena/tests --junitxml="$RUNNER_TEMP/athena.xml"
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/athena.xml"
+
+      # 書き出した動きを、別の環境の Daedalus と Terpsichore が同じ場所に読めるか。
+      - name: Hand a take to Daedalus and Terpsichore
+        run: |
+          uv sync --locked --project tools/daedalus
+          uv sync --locked --project tools/terpsichore
+          uv run --no-sync --project tools/athena python tools/athena/tests/interop.py \
+            --daedalus tools/daedalus/.venv/bin/daedalus --terpsichore tools/terpsichore/.venv/bin/terpsichore
+
+      - name: Run the built wheel outside the checkout
+        run: python .github/check-athena.py
+
   python-desktop:
     # Windows と macOS でも主要な pytest を動かす。時間のため 2 つに分ける。
     # 除くもの: 固定した基準との画素・バイトの比較（基準を作れる Linux の python ジョブで行う）、Blender、
-    # 別の環境で動く道具（terpsichore・daedalus・aether のジョブ）。
+    # 別の環境で動く道具（terpsichore・daedalus・aether・athena のジョブ）。
     # 許す skip は OS の機能が無いものだけで、extra の不足による skip は不合格にする。
     needs: [changes]
     if: github.event_name != 'schedule' && needs.changes.outputs.python_desktop == 'true'
@@ -632,6 +683,12 @@ jobs:
         run: |
           uv export --project tools/aether --locked --all-extras --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/aether-requirements.txt"
           uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/aether-requirements.txt"
+
+      - name: Audit the separate Athena lock
+        if: matrix.python-version == '3.13'
+        run: |
+          uv export --project tools/athena --locked --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/athena-requirements.txt"
+          uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/athena-requirements.txt"
 
   blender-vrm:
     needs: [changes]
