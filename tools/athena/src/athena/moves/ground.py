@@ -50,12 +50,17 @@ def ready(plan):
 
 
 def carry(plan):
-    """How a drawn weapon is held on guard. A hilt that is long for these arms is held further away from the belly."""
+    """How a drawn weapon is held on guard.
+
+    A hilt that is long for these arms is held further away from the belly, and so is any hilt in front of a body
+    whose hips are further ahead of its shoulders than those of the neutral one.
+    """
     if plan.weapon.kind == "spear":
         return Carried(plan, **SPEAR)
     held = Carried(plan, **SWORD)
     left, forward, up = held.place
-    held.place = left, forward + min(max(0.0, plan.weapon.tail_m / plan.reach - HILT), 0.10), up
+    long = max(0.0, plan.weapon.tail_m / plan.reach - HILT)
+    held.place = left, forward + min(long + plan.rig.belly / plan.reach, 0.10), up
     return held
 
 

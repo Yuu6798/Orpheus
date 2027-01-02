@@ -7,7 +7,7 @@ from ..geometry import Z, cross, mv, turn, unit
 from ..plan import Behind, Carried, Fixed, Gripping, Holding, Plane, Resting, Scabbard, Sheathed
 from ..skeleton import SIDES
 from ..timeline import Curve
-from .ground import BODY, ahead, carry, lead, take_hold, taken_along
+from .ground import BODY, READY, ahead, carry, lead, take_hold, taken_along
 
 BELT = np.array([0.19, 0.0, 0.025])  # where the belt holds the scabbard: left, forward and up from the hips
 PULL = 0.14  # how far the left hand may pull the scabbard back
@@ -395,6 +395,9 @@ def blade_clash(plan, act):
     plan.root.halt()
     plan.root.to(part, there).to(back, there - d["recoil_m"] * ahead(yaw))
     plan.pose(part + 0.18, hips=0.90, shift=0.0, pelvis=(-3, 0, 0), chest=(-8, 0, -6), head=0.0)
+    # Nobody waits leaning back: the belly would come too near to the hilt that is held in front of it.
+    hips, pelvis, chest = READY["sword"]
+    plan.pose(back + 0.10, hips=hips, shift=0.0, pelvis=pelvis, chest=chest, head=0.0)
     place = {s: plan.place("sword", s, back, heading=yaw) for s in SIDES}
     plan.step("L", part - 0.01, part + 0.13, *place["L"])
     plan.step("R", part + 0.10, back + 0.02, *place["R"])

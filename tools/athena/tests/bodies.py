@@ -88,3 +88,23 @@ def doll(path, height=1.30, arms=0.88):
     )
     np.savez(path / "bind.npz", R=sole, L=sole)
     return path
+
+
+def standing(path, height=1.62, out=0.0, back=0.0):
+    """A skeleton.json of somebody who does not stand like the neutral body at rest.
+
+    The left foot is `out` metres further to the side, so that its shin is longer than the right one. Everything from
+    the chest upwards is `back` metres behind the hips.
+    """
+    rig = Rig.default(height)
+    places = {n: rig.at(n).copy() for n in JOINTS}
+    for name, place in places.items():
+        if name in ("Foot.L", "Toe.L"):
+            place[0] += out
+        if not name.startswith(("Hips", "Spine", "Thigh", "Shin", "Foot", "Toe")):
+            place[1] += back
+    path.mkdir()
+    (path / "skeleton.json").write_text(
+        json.dumps(dict(names=list(places), rest=[v.tolist() for v in places.values()])), encoding="utf-8"
+    )
+    return path

@@ -97,13 +97,22 @@ class Rig:
         return float(self.at("Head")[2] * 1.62 / 1.46)
 
     @cached_property
+    def lengths(self):
+        """Of the two bones of every arm and leg. A character that does not stand evenly at rest has two kinds of legs."""
+        return {
+            f"{root}.{s}": tuple(float(norm(self.offset(f"{n}.{s}"))) for n in ends)
+            for s in SIDES
+            for root, ends in (("UpperArm", ("Forearm", "Hand")), ("Thigh", ("Shin", "Foot")))
+        }
+
+    @cached_property
     def leg(self):
-        """Lengths of thigh and shin. Both sides of a mirrored body agree, the shorter one decides otherwise."""
-        return tuple(min(float(norm(self.offset(f"{n}.{s}"))) for s in SIDES) for n in ("Shin", "Foot"))
+        """Thigh and shin to plan with. Both sides of a mirrored body agree, the shorter one decides otherwise."""
+        return tuple(min(both) for both in zip(*(self.lengths[f"Thigh.{s}"] for s in SIDES), strict=True))
 
     @cached_property
     def arm(self):
-        return tuple(min(float(norm(self.offset(f"{n}.{s}"))) for s in SIDES) for n in ("Forearm", "Hand"))
+        return tuple(min(both) for both in zip(*(self.lengths[f"UpperArm.{s}"] for s in SIDES), strict=True))
 
     @cached_property
     def size(self):
@@ -114,6 +123,12 @@ class Rig:
     def reach(self):
         """How much longer than those of the neutral body the arms are."""
         return sum(self.arm) / sum(NEUTRAL_ARM)
+
+    @cached_property
+    def belly(self):
+        """How much further than that of the neutral body, in metres, the belly is ahead of the shoulders at rest."""
+        shoulders = (self.at("UpperArm.R")[1] + self.at("UpperArm.L")[1]) / 2
+        return max(0.0, float(shoulders - min(self.at("Hips")[1], self.at("Spine")[1])) - 0.01 * self.size)
 
     @cached_property
     def stand(self):

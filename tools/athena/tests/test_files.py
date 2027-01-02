@@ -6,7 +6,7 @@ import shutil
 
 import numpy as np
 import pytest
-from bodies import Files, doll
+from bodies import Files, doll, standing
 from PIL import Image
 
 from athena import ActionScore, WeaponSpec
@@ -303,6 +303,32 @@ def test_small_and_tall_bodies_pass_the_same_gates(tmp_path, height):
     hero.slash(impact_s=2.5)
     assert build(score, tmp_path / "out")["failed"] == []
     assert Rig.load(tmp_path / "out/actors/hero/bind.json").height == pytest.approx(height)
+
+
+def test_legs_of_two_lengths_both_stand_where_they_should(tmp_path):
+    bind = standing(tmp_path / "body", out=0.10)
+    lengths = Rig.load(bind).lengths
+    assert lengths["Thigh.L"][1] - lengths["Thigh.R"][1] > 0.010
+    assert Rig.load(bind).leg == lengths["Thigh.R"]  # what is planned has to be possible for both
+    score = ActionScore(duration_s=2.6)
+    hero = score.add_actor("hero")
+    hero.burst_dash(start_s=0.2, distance_m=2.0, duration_s=0.4)
+    hero.slide_brake(start_s=0.74, skid_m=0.5, duration_s=0.25)
+    hero.blink_step(start_s=1.5, offset_xy_m=(1.0, -1.0), travel_s=0.1)
+    assert build(score, tmp_path / "out", [str(bind)])["failed"] == []
+
+
+def test_a_belly_that_is_ahead_of_the_shoulders_stays_away_from_the_hilt(tmp_path):
+    bind = standing(tmp_path / "body", back=0.05)
+    assert Rig.default(1.62).belly == 0.0
+    assert Rig.load(bind).belly == pytest.approx(0.05, abs=0.011)
+    score = ActionScore(duration_s=2.6)
+    for name, y, yaw in (("hero", 1.2, 0.0), ("rival", -1.2, 180.0)):
+        fighter = score.add_actor(name, origin_xy=(0.0, y), yaw_deg=yaw)
+        fighter.add_weapon(WeaponSpec.katana("sword"))
+        fighter.iai_draw_slash(impact_s=0.8)
+    score.add_blade_clash("hero", "rival", clash_s=1.5, clash_point_m=(0.0, 0.0, 1.18))
+    assert build(score, tmp_path / "out", [f"hero={bind}", f"rival={bind}"])["failed"] == []
 
 
 def test_the_first_actor_gets_a_skeleton_without_a_name(tmp_path):
