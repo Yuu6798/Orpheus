@@ -152,7 +152,7 @@ def on_heel(rig, s, heel):
 
 def raise_heel(rig, s, hip, ball, heading, heel):
     """Raise the heel until the leg reaches, and say how far the hips are still too high."""
-    reach = KNEE_ROOM * sum(rig.leg)
+    reach = KNEE_ROOM * sum(rig.lengths[f"Thigh.{s}"])
 
     def over(raised):
         return norm(ankle_over(rig, s, ball, heading, heel + raised)[0] - hip) - reach
@@ -261,7 +261,7 @@ class Stage:
         ankle[:, 2] += rise
         pole = unit(mv(turn("z", heading), FORWARD + SIGN[s] * 0.10 * np.array([1.0, 0, 0])))
         pole = pole + 1.2 * mv(now["hips_turn"], FORWARD + SIGN[s] * 0.16 * np.array([1.0, 0, 0]))
-        knee, ankle = two_link(hip, ankle, *rig.leg, pole)
+        knee, ankle = two_link(hip, ankle, *rig.lengths[f"Thigh.{s}"], pole)
         thigh, shin = limb_turns(rig, f"Thigh.{s}", hip, knee, ankle, unit(across(pole, unit(ankle - hip, -Z))))
         self.put(f"Thigh.{s}", hip, thigh)
         self.put(f"Shin.{s}", hip + mv(thigh, rig.offset(f"Shin.{s}")), shin)
@@ -359,7 +359,7 @@ class Stage:
         path = _shortest(cost, seen, t, 1.0 / sum(rig.arm) ** 2)
         along = unit(wrist - root, -Z)
         chosen = swing_over(sides[path, np.arange(len(t))], along, t, 0.030)
-        elbow, end = two_link(root, wrist, *rig.arm, chosen)
+        elbow, end = two_link(root, wrist, *rig.lengths[f"UpperArm.{s}"], chosen)
         return elbow, end, *limb_turns(rig, f"UpperArm.{s}", root, elbow, end, chosen)
 
     # Head
@@ -383,7 +383,7 @@ def collar(rig, s, chest, now, wrist):
 
 def elbow_choices(rig, s, root, wrist, chest, swivels=SWIVELS):
     """[choices, frames, 3]: where the elbow may stick out, and where it is then."""
-    upper, lower = rig.arm
+    upper, lower = rig.lengths[f"UpperArm.{s}"]
     along = unit(wrist - root, -Z)
     side = unit(across(mv(chest, np.array([0.55 * SIGN[s], 0.42, -0.72])), along), FORWARD)
     a = np.radians(swivels)[:, None, None]
