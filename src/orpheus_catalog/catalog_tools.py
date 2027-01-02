@@ -75,6 +75,13 @@ def _aether(command: str, summary: str, *, tags=(), **options) -> dict[str, Any]
                  tags=[f"aether {command}", *tags], **options)
 
 
+def _athena(command: str, summary: str, *, tags=(), **options) -> dict[str, Any]:
+    argv = ["uv", "run", "--no-sync", "--project", "tools/athena", "athena", command]
+    return _item(f"athena.{command}", argv, summary, "docs/athena.md", domain="dance",
+                 source="tools/athena/src/athena/cli.py", tools=["separate-python"],
+                 tags=[f"athena {command}", *tags], **options)
+
+
 def _daedalus(command: str, summary: str, **options) -> dict[str, Any]:
     argv = ["uv", "run", "--no-sync", "--project", "tools/daedalus", "daedalus", command]
     options["tools"] = ["separate-python", *options.get("tools", [])]
@@ -250,6 +257,21 @@ ITEMS: list[dict[str, Any]] = [
             outputs=["manifest.json"]),
     _aether("freeze", "再生成が一致した入力・出力・実装と依存のロックを一緒に保存します。",
             outputs=["freeze.json", "take", "src/aether", "uv.lock"]),
+    _athena("demo", "踏み込み・急停止・居合・斬り・納刀の 6 秒を計算し、検査の結果と、回して見られる確認ページを作ります。",
+            aliases=["Athena のデモ", "アクションの動きを試す"], outputs=["report.json", "action_viewer.html", "preview.png", "actors"]),
+    _athena("build", "疾走・瞬歩・空中からの着地・居合と斬り・槍の薙ぎと投擲・鍔迫り合い・被弾を並べた譜面から、骨格と武器の動きを計算して検査します。",
+            aliases=["アクションの振付を作る", "殺陣の動きを作る", "刀や槍の動きを作る", "戦う動き", "槍を投げる動き", "走って斬る動き",
+                     "斬られて吹き飛ぶ動き"],
+            tags=["アクション", "殺陣", "居合", "抜刀", "槍", "ヒットストップ", "剣戟", "被弾", "--bind", "--fit-weapons"],
+            outputs=["motion.npz", "target.npz", "poses.npz", "motion.bvh", "props.npz", "contacts.json", "action_cues.json",
+                     "report.json", "action_viewer.html", "preview.png"]),
+    _athena("verify", "書き出した動きのファイルを照合し、足の滑り・関節・刃筋・鞘・当たりなどを、保存した動きから測り直します。",
+            tags=["刃筋", "足の滑り", "--strict"]),
+    _athena("replay", "凍結した譜面から動きをもう一度計算し、全ファイルをバイト単位で照合します。", outputs=["report.json"]),
+    _athena("freeze", "再計算が一致した動きを、エンジンの実装と依存のロックごと保存します。",
+            outputs=["freeze.json", "take", "src/athena", "uv.lock"]),
+    _athena("preview", "計算した動きの見せ場を 1 枚に並べるか、全コマの連番を人形で描きます。", tags=["絵コンテ", "--sequence"],
+            outputs=["PNG"]),
     _daedalus("demo", "合成設定画で造形・塗膜・リグ・比較と動作確認を試します。", outputs=["spec.json", "take"]),
     _daedalus("build", "断面や自作の塗膜、組立コードを読み、リグ付きキャラクターを作ります。",
               outputs=["model.glb", "bind.npz", "look.json", "viewer.html", "manifest.json"]),

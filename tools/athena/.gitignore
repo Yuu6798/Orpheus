@@ -1,0 +1,23 @@
+# Takes and private recipes belong under the repository's ignored projects/.
+/*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/pyproject.toml
+!/uv.lock
+!/src/
+!/tests/
+!/examples/
+/src/*
+!/src/athena/
+/src/athena/**
+!/src/athena/*.py
+!/src/athena/viewer.html
+!/src/athena/moves/
+!/src/athena/moves/*.py
+/tests/*
+!/tests/*.py
+/examples/*
+!/examples/*.py
+**/__pycache__/
+**/.venv/

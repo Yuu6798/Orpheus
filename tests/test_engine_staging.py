@@ -1,4 +1,4 @@
-"""The three independent wheels must implement the same file and directory guarantees."""
+"""The four independent wheels must implement the same file and directory guarantees."""
 
 import importlib
 import json
@@ -14,7 +14,7 @@ import pytest
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 
 
-@pytest.fixture(params=["daedalus", "aether", "terpsichore"])
+@pytest.fixture(params=["daedalus", "aether", "athena", "terpsichore"])
 def engine(request, monkeypatch):
     name = request.param
     monkeypatch.syspath_prepend(str(TOOLS / name / "src"))

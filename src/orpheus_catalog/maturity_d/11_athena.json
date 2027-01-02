@@ -1,0 +1,111 @@
+{
+  "assessments": [
+    {
+      "ids": [
+        "athena.demo"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2027-01-02",
+      "review_basis": "内蔵の 6 秒の刀の動きを計算し、全検査の合格と、もう一度計算したときの全ファイルの一致を確かめた。",
+      "next_review": "見本の譜面か検査の内容を変えるとき、または次回リリース前。",
+      "reason": "素材なしで、動きの計算から検査と確認ページまでを試すための見本。",
+      "scope": "合成の体と刀による 6 秒の計算、検査、確認ページの作成。",
+      "evidence": [
+        {
+          "path": "docs/athena.md",
+          "section": "## まず 6 秒を動かす",
+          "summary": "見本の計算と、確認ページ・検査結果の読み方。"
+        },
+        {
+          "path": "tools/athena/tests/test_files.py",
+          "section": "def test_a_take_is_made_again_bit_by_bit_and_frozen",
+          "summary": "見本の再計算の一致と、凍結先の照合。"
+        }
+      ],
+      "limitations": [
+        "見本の合格は、ほかの譜面や体格での動きの出来を示さない。"
+      ],
+      "promotion_criteria": [
+        "見本として維持し、実素材の確認は build に記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "athena.build",
+        "athena.preview"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2027-01-02",
+      "review_basis": "合成の体で見本 4 場面と、無作為に並べた譜面を計算し、できた動きを測り直した。合成の人物の骨格で計算した動きを Daedalus と Terpsichore に渡して読めることを確かめた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "手足と武器の位置は数値で確かめたが、実制作の絵にした動きの採否はまだ無い。武器を描く工程とはつながっていない。",
+      "scope": "疾走・急停止・瞬歩・着地・居合・斬り・納刀・薙ぎ・降下・投擲・囲み・鍔迫り合い・被弾の計算、渡された骨格への合わせ込み、検査、確認用の絵。",
+      "evidence": [
+        {
+          "path": "docs/athena.md",
+          "section": "## 検査で分かること",
+          "summary": "測るもの、限度、測らないもの。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## アクションの譜面を無作為に並べたときの検査",
+          "summary": "並べ方と値を変えた譜面での合格・理由付きの停止・不合格の数。"
+        },
+        {
+          "path": "tools/athena/tests/test_moves.py",
+          "section": "def test_a_draw_cuts_at_the_angle_and_the_moment_it_says",
+          "summary": "譜面の角度と時刻どおりに斬っているかを、できた動きから測る。"
+        },
+        {
+          "path": "tools/athena/tests/test_gates.py",
+          "section": "def test_the_edge_notices_a_blade_that_is_turned_about_itself",
+          "summary": "合格した動きを 1 か所だけ壊し、検査が気付くことを確かめる試験の 1 つ。"
+        },
+        {
+          "path": "tools/athena/tests/interop.py",
+          "section": "def main",
+          "summary": "別プロセスの Daedalus と Terpsichore に渡し、全関節の位置を比べる。"
+        }
+      ],
+      "limitations": [
+        "重さの釣り合いと床から受ける力は計算しない。体は筒で近似し、衣装や髪との当たりは見ない。",
+        "武器の位置は書き出すが、武器のメッシュを描く入口は無い。",
+        "短い時間に何度も回る薙ぎや、腕に対して長すぎる刀では、手や手首の検査に落ちることがある。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの制作 1 本で、譜面から武器を含む描画までを通し、動きの採否と、直した所を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "athena.verify",
+        "athena.replay",
+        "athena.freeze"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2027-01-02",
+      "review_basis": "合成の動きで、書き換えの検出、報告の測り直し、再計算の一致、凍結先の照合を確かめた。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "同じ機械・同じ版での再現は確かめたが、別の OS や CPU との一致は確かめていない。",
+      "scope": "ファイルのハッシュの照合、検査の測り直し、譜面と骨格からの再計算の比較、実装と依存のロックを含めた凍結。",
+      "evidence": [
+        {
+          "path": "docs/athena.md",
+          "section": "## 照合・再計算・凍結",
+          "summary": "3 つの命令の違いと、一致を確かめる範囲。"
+        },
+        {
+          "path": "tools/athena/tests/test_files.py",
+          "section": "def test_a_report_that_was_made_up_is_found_even_with_new_hashes",
+          "summary": "ハッシュごと書き換えた報告を、測り直して見つける。"
+        }
+      ],
+      "limitations": [
+        "異なる OS や CPU でのバイト一致は保証しない。照合の成功は作品の採否を示さない。"
+      ],
+      "promotion_criteria": [
+        "実制作 1 本で、凍結先から環境を作り直して全ファイルを再計算し、一致を記録する。"
+      ]
+    }
+  ]
+}

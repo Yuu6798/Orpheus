@@ -20,6 +20,7 @@ FLAGS = (
     "python_terpsichore",
     "python_daedalus",
     "python_aether",
+    "python_athena",
     "python_desktop",
     "node",
     "render_smoke",
@@ -79,11 +80,15 @@ def _apply_github(path: str, result: dict[str, bool]) -> bool:
     if path == ".github/check-aether.py":
         _enable(result, "python_aether")
         return True
+    if path == ".github/check-athena.py":
+        _enable(result, "python_athena")
+        return True
     if path == ".github/list-tests.py":
         _enable(result, "python_desktop")
         return True
     if path == ".github/assert-no-pytest-skips.py":
-        _enable(result, "python_desktop", "python_daedalus", "python_aether", "blender_vrm", "blender_model3d")
+        _enable(result, "python_desktop", "python_daedalus", "python_aether", "python_athena",
+                "blender_vrm", "blender_model3d")
         return True
     if path in {".github/install-ubuntu-packages.sh", ".github/prepare-golden-references.sh"}:
         _enable(result, "render_smoke", "blender_vrm", "blender_model3d", "blender_terpsichore", "blender_daedalus")
@@ -109,6 +114,11 @@ def _apply_tools(path: str, result: dict[str, bool]) -> bool:
     if path.startswith("tools/aether/"):
         _enable(result, "python_aether")
         if path in {"tools/aether/pyproject.toml", "tools/aether/uv.lock"}:
+            _enable(result, "dependency_audit")
+        return True
+    if path.startswith("tools/athena/"):
+        _enable(result, "python_athena")
+        if path in {"tools/athena/pyproject.toml", "tools/athena/uv.lock"}:
             _enable(result, "dependency_audit")
         return True
     if path.startswith("tools/model3d/"):

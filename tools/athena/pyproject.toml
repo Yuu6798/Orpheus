@@ -1,0 +1,87 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "orpheus-athena"
+version = "0.2.0"
+description = "Deterministic action choreography for Orpheus: dashes, landings, sword and spear work, and hits"
+readme = "README.md"
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.13,<3.14"
+dependencies = ["numpy==2.3.5", "Pillow==13.0.0"]
+
+[project.scripts]
+athena = "athena.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+
+[tool.uv]
+required-version = ">=0.13.5"
+exclude-newer = "7 days"
+
+# Explicit runtime files only. A local recipe or an unpublished design must
+# never silently become package data, even under src/ or in a direct wheel build.
+[tool.hatch.build]
+only-include = [
+    "src/athena/__init__.py",
+    "src/athena/__main__.py",
+    "src/athena/_file_ops.py",
+    "src/athena/_staging.py",
+    "src/athena/api.py",
+    "src/athena/body.py",
+    "src/athena/cli.py",
+    "src/athena/contract.py",
+    "src/athena/demo.py",
+    "src/athena/direct.py",
+    "src/athena/export.py",
+    "src/athena/fingers.py",
+    "src/athena/fit.py",
+    "src/athena/gates.py",
+    "src/athena/geometry.py",
+    "src/athena/moves/__init__.py",
+    "src/athena/moves/air.py",
+    "src/athena/moves/blade.py",
+    "src/athena/moves/ground.py",
+    "src/athena/moves/spear.py",
+    "src/athena/moves/struck.py",
+    "src/athena/plan.py",
+    "src/athena/preview.py",
+    "src/athena/score.py",
+    "src/athena/skeleton.py",
+    "src/athena/solve.py",
+    "src/athena/timeline.py",
+    "src/athena/viewer.html",
+    "src/athena/viewer.py",
+    "src/athena/waiting.py",
+    "src/athena/weapons.py",
+]
+
+[tool.hatch.build.targets.sdist.force-include]
+"uv.lock" = "uv.lock"
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"uv.lock" = "athena/distribution/uv.lock"
+"pyproject.toml" = "athena/distribution/pyproject.toml"
+"README.md" = "athena/distribution/README.md"
+"LICENSE" = "athena/distribution/LICENSE"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ty.src]
+include = ["src", "examples", "tests"]
+
+[tool.ruff]
+line-length = 116
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "C901", "PLE", "RUF012", "RUF100"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15

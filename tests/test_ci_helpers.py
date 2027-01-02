@@ -122,6 +122,19 @@ def test_ci_scope_runs_the_isolated_aether_checks(path, extra):
     assert enabled(path) == {"python_aether"} | extra
 
 
+@pytest.mark.parametrize(("path", "extra"), [
+    ("tools/athena/src/athena/moves/blade.py", set()),
+    ("tools/athena/tests/test_gates.py", set()),
+    ("tools/athena/examples/duel.py", set()),
+    (".github/check-athena.py", set()),
+    ("tools/athena/src/athena/viewer.html", {"node"}),
+    ("tools/athena/pyproject.toml", {"dependency_audit"}),
+    ("tools/athena/uv.lock", {"dependency_audit"}),
+])
+def test_ci_scope_runs_the_isolated_athena_checks(path, extra):
+    assert enabled(path) == {"python_athena"} | extra
+
+
 def test_ci_scope_fails_open_on_push_unknown_and_shared_files():
     assert all(scope_for(event="push").values())
     assert all(scope_for("pyproject.toml").values())

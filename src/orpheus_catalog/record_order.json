@@ -236,7 +236,8 @@
     "eval.catalog.brief_relevance.2027-01-01",
     "eval.terpsichore.cli_startup.2027-01-01",
     "eval.laplace.motion_and_reuse.2027-01-01",
-    "eval.laplace.unified_v11.2027-01-01"
+    "eval.laplace.unified_v11.2027-01-01",
+    "eval.athena.random_scores.2027-01-02"
   ],
   "assessments": [
     "mv.story",
@@ -318,6 +319,9 @@
     "aether.demo",
     "aether.bake",
     "aether.verify",
+    "athena.demo",
+    "athena.build",
+    "athena.verify",
     "terpsichore.demo",
     "terpsichore.dance.demo",
     "terpsichore.rig.probe",

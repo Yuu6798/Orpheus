@@ -45,6 +45,9 @@ def _parser(source, monkeypatch):
     elif source.startswith("tools/aether/"):
         monkeypatch.syspath_prepend(str(ROOT / "tools/aether/src"))
         module = importlib.import_module("aether.cli")
+    elif source.startswith("tools/athena/"):
+        monkeypatch.syspath_prepend(str(ROOT / "tools/athena/src"))
+        module = importlib.import_module("athena.cli")
     elif source.startswith("tools/preview/"):
         module = importlib.import_module("tools.preview.__main__")
     else:
@@ -219,12 +222,34 @@ def test_aether_is_discoverable_without_loading_its_python_environment(monkeypat
         assert capability_catalog.search_catalog(index, query, limit=1)["results"][0]["item"]["id"] == wanted, query
 
 
+def test_athena_is_discoverable_without_loading_its_python_environment(monkeypatch):
+    monkeypatch.setitem(sys.modules, "athena", None)
+    monkeypatch.setitem(sys.modules, "athena.cli", None)
+    index = capability_catalog.build_catalog(runtime=False)
+    commands = ("demo", "build", "verify", "replay", "freeze", "preview")
+    assert index["components"]["athena"]["commands"] == len(commands)
+    for command in commands:
+        item = capability_catalog.get_item(index, f"athena.{command}")
+        hit = capability_catalog.search_catalog(index, f"athena {command}", limit=1)["results"][0]
+        assert hit["item"]["id"] == item["id"]
+        argv = ["uv", "run", "--no-sync", "--project", "tools/athena", "athena", command]
+        assert item["entrypoint"] == {"argv": argv, "docs": "docs/athena.md"}
+        assert item["maturity"] == "experimental"
+        assert item["requires"]["tools"] == ["separate-python"]
+        assert all(item["requires"][key]["mode"] == "never" for key in ("network", "external_process"))
+        assert any(" ".join(argv) in section["text"] for section in docs_reader.excerpt_for_item(item)["sections"])
+    assert capability_catalog.get_item(index, "athena.verify")["inputs"] == ["take"]
+    for query in ("刀で斬り合う殺陣の動き", "居合", "槍を投げる", "アクションの振付", "攻撃が当たった瞬間に止める ヒットストップ"):
+        found = [hit["item"]["id"] for hit in capability_catalog.search_catalog(index, query, limit=3)["results"]]
+        assert "athena.build" in found, (query, found)
+
+
 def test_source_only_entries_are_not_offered_by_a_wheel(monkeypatch):
     monkeypatch.setattr(resources, "SOURCE_TREE", False)
     components, items = catalog_tools.capabilities()
     ids = {item["id"] for item in items}
     assert {"orpheus.search", "app.start"} <= ids
-    assert not any(id.startswith(("script.", "tool.", "terpsichore.", "aether.")) for id in ids)
+    assert not any(id.startswith(("script.", "tool.", "terpsichore.", "aether.", "athena.")) for id in ids)
     assert components["aether"]["state"] == "missing" and components["aether"]["commands"] == 0
     assert components["script"]["state"] == "missing" and components["orpheus"]["state"] == "available"
 

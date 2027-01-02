@@ -1,6 +1,6 @@
 """オルフェウスエコシステムのパッケージ責務境界レジストリと疎結合 import 検査。
 
-4 つの専門エンジン（model3d / terpsichore / daedalus / aether）と本体（mv_pipeline / orpheus_catalog）の
+5 つの専門エンジン（model3d / terpsichore / daedalus / aether / athena）と本体（mv_pipeline / orpheus_catalog）の
 単一責務およびファイル契約による疎結合（エンジン間の直接 Python import 禁止、カタログから実行層への逆依存禁止）を定義・検査する。
 """
 from __future__ import annotations
@@ -61,6 +61,13 @@ ECOSYSTEM_ROLES: tuple[PackageRole, ...] = (
         responsibility="決定論的 3D 描画・Laplace 照明予測描写・表面投影/中割り補間エンジン",
         canonical_for=("gaussian_rendering", "laplace_prediction", "surface_keyflow_interpolation"),
         allowed_ecosystem_imports=frozenset({"aether"}),
+    ),
+    PackageRole(
+        package="athena",
+        root="tools/athena/src/athena",
+        responsibility="譜面からの決定論的アクション動作生成（疾走・着地・刀・槍・被弾の因果）と、出来た動きの機械検査",
+        canonical_for=("action_choreography", "weapon_kinematics", "causal_hits"),
+        allowed_ecosystem_imports=frozenset({"athena"}),
     ),
 )
 

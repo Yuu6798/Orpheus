@@ -13,6 +13,7 @@ SUBPROJECTS = (
     "tools/terpsichore",
     "tools/daedalus",
     "tools/aether",
+    "tools/athena",
 )
 SHARED_PACKAGES = frozenset({
     "hatchling",
@@ -29,6 +30,7 @@ SHARED_PACKAGES = frozenset({
 })
 ALLOWLIST_TARGETS: tuple[tuple[str, str, frozenset[str]], ...] = (
     ("tools/aether", "aether", frozenset({"viewer/splat.html"})),
+    ("tools/athena", "athena", frozenset({"viewer.html"})),
     (
         "tools/daedalus",
         "daedalus",

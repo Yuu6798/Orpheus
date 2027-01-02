@@ -301,7 +301,7 @@ def test_mcp_stdio_lifecycle_and_tool_calls(tmp_path):
     assert "orpheus template" in docs_text
 
     arch_res = json.loads(lines[5]["result"]["contents"][0]["text"])
-    assert len(arch_res["packages"]) == 6
+    assert {p["package"] for p in arch_res["packages"]} >= {"terpsichore", "daedalus", "aether", "athena"} and len(arch_res["packages"]) == 7
 
     # Also test Content-Length header framing compatibility
     ping_bytes = json.dumps({"jsonrpc": "2.0", "id": 99, "method": "ping"}).encode("utf-8")
