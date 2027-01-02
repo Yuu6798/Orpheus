@@ -119,6 +119,95 @@
         "別の OS や CPU での一致"
       ],
       "source": "docs/evaluations.md の「アクションの譜面を無作為に並べたときの検査」"
+    },
+    {
+      "id": "eval.athena.uneven_bodies.2027-01-02",
+      "date": "2027-01-02",
+      "recorded_on": "2027-01-02",
+      "kind": "records_review",
+      "question": "左右の脚の長さや立ち方が省略時の体と違うキャラクターでも、Athena の動きは検査を通るか。",
+      "targets": [
+        "athena.build"
+      ],
+      "design": "制作に使っているキャラクター 2 体の骨格で、槍・着地と斬り・剣戟 2 本の計 4 場面（演者はのべ 6 人）を、同じ譜面のまま変更前（ec256205）と変更後で計算し、書き出した動きの検査を比べた。A は左の脚が 13.7 mm 長く、A・B とも肩が腰より 50・58 mm 後ろにある。without が変更前、with が変更後。別に、省略時の体で見本 4 場面と無作為な譜面 30 本を計算し、全関節と武器の行列の一致を確かめた。",
+      "results": [
+        {
+          "metric": "scenes_passed",
+          "label": "全検査を通った場面",
+          "unit": "scenes",
+          "stat": "count",
+          "without": 1,
+          "with": 4,
+          "n": 4
+        },
+        {
+          "metric": "pins",
+          "label": "A の止めた足のずれ（限度 0.05 mm）",
+          "unit": "mm",
+          "stat": "max",
+          "without": 13.58,
+          "with": 0.0
+        },
+        {
+          "metric": "skating",
+          "label": "A の申告の無い足の滑り（限度 12 mm）",
+          "unit": "mm",
+          "stat": "max",
+          "without": 48.58,
+          "with": 0.0
+        },
+        {
+          "metric": "floor",
+          "label": "A の体と靴底が床の下に出た深さ（限度 5 mm）",
+          "unit": "mm",
+          "stat": "max",
+          "without": 13.55,
+          "with": 3.6
+        },
+        {
+          "metric": "hilt_in_body",
+          "label": "剣戟 2 場面で、柄が胴に入った深さ（限度 0 mm）",
+          "unit": "mm",
+          "stat": "max",
+          "without": 41.33,
+          "with": 0.0
+        },
+        {
+          "metric": "time_one_clash",
+          "label": "剣戟（鍔迫り合い 1 回、6.0 秒）の計算時間",
+          "unit": "s",
+          "stat": "single",
+          "without": 233.9,
+          "with": 38.2
+        },
+        {
+          "metric": "time_three_clashes",
+          "label": "剣戟（鍔迫り合い 3 回、9.6 秒）の計算時間",
+          "unit": "s",
+          "stat": "single",
+          "without": 276.0,
+          "with": 62.9
+        },
+        {
+          "metric": "neutral_identical",
+          "label": "省略時の体で、全関節と武器の行列が変更前後でビット一致した譜面",
+          "unit": "scores",
+          "stat": "count",
+          "value": 33,
+          "n": 34
+        }
+      ],
+      "headline": "キャラクター 2 体の 4 場面で、全検査を通ったのは変更前 1、変更後 4。脚の長さが違う体で 48.58 mm あった足の滑りは 0 mm になり、胴に最大 41.33 mm 入っていた柄は 17.24 mm 以上離れた。",
+      "limitations": [
+        "脚の長さが違うのは A の 1 体だけ。左右の腕の長さが違う体では測っていない。",
+        "省略時の体でも、鍔迫り合いのある譜面は、離れたあとに構えへ戻る所が変わる（一致しなかった 1 本）。"
+      ],
+      "not_measured": [
+        "衣装・髪との当たり",
+        "人が見た動きの良し悪し",
+        "別の OS や CPU での計算時間"
+      ],
+      "source": "docs/evaluations.md の「左右の脚と立ち方が違うキャラクターでの検査」"
     }
   ]
 }
