@@ -54,6 +54,12 @@
     {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
     {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"}
   ],
+  "aether.storm": [
+    {"name": "spec", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "SPEC", "action": "_StoreAction"},
+    {"name": "target", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "DIR", "action": "_StoreAction"},
+    {"name": "frames", "options": ["--frames"], "required": false, "nargs": "+", "type": "int", "choices": null, "default": null, "metavar": "T", "action": "_StoreAction"},
+    {"name": "backend", "options": ["--backend"], "required": false, "nargs": null, "type": null, "choices": ["auto", "cpu", "opengl"], "default": "auto", "metavar": null, "action": "_StoreAction"}
+  ],
   "aether.verify": [
     {"name": "ref", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "REF", "action": "_StoreAction"},
     {"name": "spec", "options": ["--spec"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}

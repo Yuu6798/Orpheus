@@ -251,6 +251,52 @@
       "promotion_criteria": [
         "実制作 1 本で凍結先から環境を復元し、全ファイルの再生成と入力変更の検出を記録する。"
       ]
+    },
+    {
+      "ids": [
+        "aether.storm"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2027-01-02",
+      "review_basis": "合成素材と 9 件の単体・結合試験で、きっかけ表の相対時刻・拍吸着・音声間引き・SHA-256 来歴照合、64 本モーメント保存線光源と 800 分割積分の比較、7 層 48 kHz 効果音の因果移動、開始コマ変更時のフレーム SHA-256 一致を確認した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "移植後の部品単体と合成素材で確認した段階であり、効果音の聴取確認と未移植の細部音・曲ダッキング・映像接続が残る。",
+      "scope": "1 枚のきっかけ表（cues/0.1）からの 3 層ハイブリッド嵐舞台（stage/0.1）、最大 64 本の線光源、UV 格子布の風結合、7 層 48 kHz 物理効果音、GPU（OpenGL 3.30）または決定論 CPU 試写による連番描画。",
+      "evidence": [
+        {
+          "path": "docs/aether.md",
+          "section": "## きっかけの表から嵐の舞台と効果音を描く",
+          "summary": "設計書、きっかけ表の因果指定、CPU 試写と GPU 本描画、まだ無い音の一覧。"
+        },
+        {
+          "path": "tools/aether/tests/test_storm.py",
+          "section": "def test_cues_relative_timing_beat_snap_heard_thinning_and_causality_shift",
+          "summary": "相対時刻・拍吸着・嵐の音声間引きと 0.1 秒移動での閃光・水面波・突風の連動。"
+        },
+        {
+          "path": "tools/aether/tests/test_storm.py",
+          "section": "def test_breath_ignores_silent_bolts_and_unannotated_camera_shake_caps_at_strongest_bolt",
+          "summary": "無音の稲妻で着地後の静寂が切れないことと、未指定時の揺れが最強の 1 本に抑えられることの検査。"
+        },
+        {
+          "path": "tools/aether/tests/test_storm.py",
+          "section": "def test_shaders_stage_v2_determinism_contracts_and_cli_storm_end_to_end",
+          "summary": "シェーダー構文と微分順序、開始コマを変えた描画の SHA-256 一致。"
+        },
+        {
+          "path": "docs/evaluations.md",
+          "section": "## 1枚のきっかけ表による嵐舞台・線光源・効果音の因果同期と決定論検証",
+          "summary": "線光源の積分誤差、因果移動、来歴照合、揺れ上限、開始コマ決定論の合成試験結果。"
+        }
+      ],
+      "limitations": [
+        "効果音は波形とラウドネスの数値検査のみで、耳による試聴確認はまだ行っていない。",
+        "音の層には未収録の成分（charge の上昇倍音と fall 風切り、impact の 3 段着地・石板共鳴・石きしみ・飛散小石・湯気、water の大泡・飛散水滴・広がる波・step 踏音・float 小石と滴、cloth の細粒と rise/turn 差、ambience の遠雷・水際泡・高い葉音、arc の強粒・極短粒・短火花放電）がある。曲との重ね合わせと 2 本の映像の途中接続も含まない。",
+        "GPU が無い環境で動く CPU 経路は構図と因果同期を確かめる簡易試写であり、OpenGL 3.30 シェーダーの映り込み・被写界深度・グローとは画素が一致しない。"
+      ],
+      "promotion_criteria": [
+        "この版の CLI と設計書だけで実制作 1 本を最初から最後まで通し、耳での試聴と映像の目視確認を含む記録を残す。"
+      ]
     }
   ]
 }

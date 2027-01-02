@@ -237,7 +237,8 @@
     "eval.terpsichore.cli_startup.2027-01-01",
     "eval.laplace.motion_and_reuse.2027-01-01",
     "eval.laplace.unified_v11.2027-01-01",
-    "eval.athena.random_scores.2027-01-02"
+    "eval.athena.random_scores.2027-01-02",
+    "eval.aether.storm_stage_v2.2027-01-02"
   ],
   "assessments": [
     "mv.story",
@@ -602,6 +603,7 @@
     "mv.formats.identify",
     "model3d.check.rebuild",
     "model3d.check.sheet_match",
-    "model3d.check.face_profile"
+    "model3d.check.face_profile",
+    "aether.storm"
   ]
 }

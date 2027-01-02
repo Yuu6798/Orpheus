@@ -48,6 +48,14 @@ def parser(parser_class=argparse.ArgumentParser):
     laplace.add_argument("--against", type=Path, metavar="REF", help="前回の出力と同じになるか、全コマを比べる")
     laplace.add_argument("--proof", type=int, default=0, help="このコマ数だけ、全部を計算した絵との差を測る")
     laplace.add_argument("--frames", type=int, nargs="+", metavar="T", help="このコマだけを描く（下見用）")
+    storm = add("storm", "spec target", "1 枚のきっかけ表から 3 層ハイブリッド嵐舞台・光・物理効果音を描く")
+    storm.add_argument("--frames", type=int, nargs="+", metavar="T", help="このコマだけを描く（下見・区間分割用）")
+    storm.add_argument(
+        "--backend",
+        choices=["auto", "cpu", "opengl"],
+        default="auto",
+        help="描画に使う実装（既定 auto: GPU が無ければ決定論 CPU へ自動切替）",
+    )
     preview = add("preview", "spec target", "代表コマの背景・塗膜・合成結果を比較する")
     selection = preview.add_mutually_exclusive_group()
     selection.add_argument("--frames", type=int, help="等間隔に選ぶコマ数（既定 4）")

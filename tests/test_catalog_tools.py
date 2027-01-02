@@ -198,7 +198,7 @@ def test_aether_is_discoverable_without_loading_its_python_environment(monkeypat
     monkeypatch.setitem(sys.modules, "aether", None)
     monkeypatch.setitem(sys.modules, "aether.cli", None)
     index = capability_catalog.build_catalog(runtime=False)
-    commands = ("demo", "bake", "stage", "render", "shot", "laplace", "keyflow", "preview", "verify", "replay", "freeze")
+    commands = ("demo", "bake", "stage", "render", "shot", "laplace", "storm", "keyflow", "preview", "verify", "replay", "freeze")
     assert index["components"]["aether"]["commands"] == len(commands)
     for command in commands:
         item = capability_catalog.get_item(index, f"aether.{command}")
