@@ -19,7 +19,7 @@ fast = ["numba==0.63.1"]
 daedalus = "daedalus.cli:main"
 
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.7", "numba==0.63.1"]
+dev = ["pytest==9.2.0", "ruff==0.17.8", "numba==0.63.1"]
 
 [tool.uv]
 required-version = ">=0.13.5"
