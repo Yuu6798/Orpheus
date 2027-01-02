@@ -112,7 +112,7 @@ uv run --no-sync mv story compare projects/story/ledger projects/story/brief.jso
 | **[Terpsichore](docs/terpsichore.md)** | 譜面からの力学振付生成と動きの復元・移植。[18 拍の譜面](docs/terpsichore-dance.md#最初の-18-拍) ・ [変更箇所だけの差分再計算](docs/terpsichore-dance.md#前の版から続ける計算2026-12-29) ・ [既存 VRM 骨格への移植](docs/terpsichore.md#既存の-vrm-などの骨格を踊らせる) |
 | **[Athena](docs/athena.md)** | 「何秒に斬る・当たる・着地する」の譜面から、疾走・刀・槍・被弾の動きを計算。[6 秒の見本](docs/athena.md#まず-6-秒を動かす) ・ [動作の一覧](docs/athena.md#動作の一覧) ・ [できた動きの検査](docs/athena.md#検査で分かること) ・ [他のエンジンに渡す](docs/athena.md#他のエンジンに渡す) |
 | **[model3d](docs/model3d.md)** | 3D モデルの加工、カメラ・照明・要素別レンダリング。[操作の索引](docs/model3d.md#操作の索引) ・ [舞台描画](docs/model3d/stage.md#舞台で描く) ・ [要素別出力](docs/model3d/passes.md#要素別に描く) |
-| **[Aether](docs/aether.md#描画方式の選び方)** | 人物と 3DGS / 4DGS 背景を CPU で合成。[合成デモ](docs/aether.md#合成素材で両方式を試す) ・ [Numba 高速版](docs/aether.md#高速版を使う) ・ [3 層深度付き中割り（`keyflow`）](docs/aether.md#原画と深度から中割りする) ・ [双方向照明予測（`laplace`）](docs/aether.md#光を前後から言い当てて描く) |
+| **[Aether](docs/aether.md#描画方式の選び方)** | 人物と 3DGS / 4DGS 背景を CPU で合成。[合成デモ](docs/aether.md#合成素材で両方式を試す) ・ [Numba 高速版](docs/aether.md#高速版を使う) ・ [3 層深度付き中割り（`keyflow`）](docs/aether.md#原画と深度から中割りする) ・ [双方向照明予測（`laplace`）](docs/aether.md#光を前後から言い当てて描く) ・ [嵐舞台と効果音（`storm`）](docs/aether.md#きっかけの表から嵐の舞台と効果音を描く) |
 
 ### 譜面から、計算だけで動画を描く
 
@@ -164,13 +164,13 @@ uv run --no-sync python examples/laplace_film/run.py projects/laplace-film --fra
 
 ### カタログ全体の成熟度
 
-2027-01-02 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **455 操作・18 ワークフロー** があります。個別の範囲と限界は `uv run --no-sync orpheus show <ID>` で確認できます。
+2027-01-02 時点の[機能カタログ](docs/maturity.md#確認方法)には、`model3d` を含めて **456 操作・18 ワークフロー** があります。個別の範囲と限界は `uv run --no-sync orpheus show <ID>` で確認できます。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 21 | 1 |
 | 実制作検証済み | 220 | 10 |
-| 実験的 | 214 | 6 |
+| 実験的 | 215 | 6 |
 | 外部実装 | 0 | 1 |
 
 ---

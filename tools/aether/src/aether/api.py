@@ -17,7 +17,7 @@ else:
     # Import numerical backends only inside the engine's thread guard.
     ndarray = Any
 
-SINGLE_THREAD_COMMANDS = frozenset({"keyflow", "render", "verify", "freeze", "replay"})
+SINGLE_THREAD_COMMANDS = frozenset({"keyflow", "render", "verify", "freeze", "replay", "storm"})
 CAS_ENV = "ORPHEUS_CAS_DIR"
 
 
@@ -61,6 +61,14 @@ class LaplaceRequest:
     frames: list[int] | None = None
     cas_dir: Path | None = None
     cas_max_entries: int = 512
+
+
+@dataclass(frozen=True)
+class StormRequest:
+    spec: Path
+    target: Path
+    frames: list[int] | None = None
+    backend: str = "auto"
 
 
 def produce(
@@ -109,6 +117,10 @@ def dispatch(command: str, *, produce_fn: Any = None, **options: Any) -> dict[st
         from .laplace.run import run
 
         return run(**options)
+    if command == "storm":
+        from .storm.renderer import run_storm as _run_storm
+
+        return _run_storm(**options)
     if command == "preview":
         from .preview import preview
 
@@ -173,6 +185,16 @@ def run_laplace(request: LaplaceRequest) -> dict[str, Any]:
         frames=request.frames,
         cas_dir=Path(request.cas_dir) if request.cas_dir is not None else None,
         cas_max_entries=request.cas_max_entries,
+    )
+
+
+def run_storm(request: StormRequest) -> dict[str, Any]:
+    return execute(
+        "storm",
+        spec=Path(request.spec),
+        target=Path(request.target),
+        frames=request.frames,
+        backend=request.backend,
     )
 
 

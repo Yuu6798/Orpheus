@@ -7,6 +7,7 @@
 | 人物を別に描き、手前にある背景の物体で人物を隠す（パターン2） | `aether stage` で背景と遮蔽深度を作る | 人物の色と深度を加えて `mv dance passes` |
 | 背景・人物・光や霧を同じ空間で描く（パターン3） | `aether bake` で人物を粒子に変え、`aether render` で一緒に描く | 連番と `finish.json` を `mv dance finish` に渡す |
 | 踊る人物と夜の水辺を、素材なしで計算だけから描く（[光の予測](#光を前後から言い当てて描く)） | `aether laplace` で、人物を面のまま、景色と一緒に描く | 連番と `finish.json` を `mv dance finish` に渡す |
+| 稲妻・水面波・突風・効果音を 1 枚のきっかけ表から連動させて描く（[嵐の舞台と効果音](#きっかけの表から嵐の舞台と効果音を描く)） | `aether storm` で 3 層舞台・線光源・48 kHz 効果音を出す | 連番と `sound/mix.wav` を確認して仕上げへ渡す |
 
 立体を組まずに、描いてある絵を動かすときは Daedalus を使います。少ない原画の間を描く [`daedalus inbetween`](daedalus.md#原画から歩行を中割りする) と、正面・横・8 方向の設定画を演技させる [`daedalus perform`](daedalus.md#多方向の設定画で演技する) があります。
 
@@ -654,3 +655,50 @@ for drawing in preview(keys, read, tracks, face, parts,
 中割りは色だけで、`z16` は `None` になる。新しい面や細い線が崩れることがあるため、
 深度合成、納品、誤差の参照には全コマを直接描く。接写用の `aether.portrait.Details` は
 `Binding` で渡した顔の部品と `Landmarks` の位置に合わせ、輪郭、髪、装飾などを描き分ける試作である。
+
+## きっかけの表から嵐の舞台と効果音を描く
+
+`aether storm SPEC DIR` は、1 枚のきっかけ表（`cues/0.1`）を唯一の時刻源として、3 層ハイブリッド嵐舞台（`stage/0.1`）、モーメント保存で最大 64 本に圧縮した稲妻の線光源、UV 格子 XPBD 布の突風応答、および 7 層 48 kHz ステレオ物理効果音をまとめて生成し、指定コマまたは全コマを描画します。実験的（`experimental`）な操作であり、出力レポート `storm_report.json`（`aether-storm-run/0.1`）の `accepted` は常に `false` です。
+
+```sh
+uv sync --locked --project tools/aether --extra fast
+uv run --no-sync --project tools/aether aether storm spec.json out/storm --frames 0 12 24
+```
+
+- `--backend auto`（既定）はヘッドレス OpenGL 3.30（ModernGL）が使えれば `--backend opengl` を選び、使えない環境では `--backend cpu`（決定論 CPU 試写経路）へ自動で切り替わります。
+- `--frames 0 12 24` のように 0 始まりのコマ番号を渡すと、そのコマだけを描きます。前コマの状態を引き継がない純粋関数として評価するため、途中コマからの単発描画と先頭からの連続描画で同じ結果になります。
+- 設計書に `"sound": false` を書くと、`sound/mix.wav`・`sound/oto.json`・`sound/oto.png` の合成を省きます。
+
+### 設計書ときっかけ表の因果指定
+
+`spec.json`（`aether-storm/0.1`）は同じフォルダー内の相対パスで `cues`・`camera`・`stage` を参照し、任意で `character`・`poses`・`cloth`・`resolution`・`fps` を受け取ります。
+
+```json
+{
+  "schema_version": "aether-storm/0.1",
+  "resolution": [1920, 1080],
+  "fps": 60,
+  "cues": "cues.json",
+  "camera": "camera.json",
+  "stage": "stage.json"
+}
+```
+
+- **相対時刻と拍への吸着**: 各行は `time_s` の直書きのほか、`"after": "親ID", "dt_s": 0.08` で親イベントからの相対時刻を書けます。表の最上位に `"beats_s": [0.5, 1.0, ...]` を置き、行に `"snap_beat": true` を付けると最寄りの拍へ吸着します。未知のキー、存在しない `after`、循環参照、未登録の `origin_m` 名は読み込み時にエラーで止まります。
+- **描く稲妻・鳴らす稲妻・揺らす稲妻の分離**: 連続落雷の `kind: "storm"` では、`"heard_s": [[秒, 強さ], ...]` で鳴らす代表落雷だけを選び、`"cracks": 2` などで枝と低空幹の裂ける音の本数を渡せます。残りの稲妻は `voice: 0` として光と映り込みだけを描きます。着地（`body: true`）直後の静寂ダッキングは `voice > 0` の稲妻が来るまで維持されます。カメラの揺れは行に `shake` や `shake_deg` を書かない既定では、重なった稲妻を足し算せず最も強い 1 本分だけを適用し、時間とともに減衰させます。
+- **来歴ハッシュによるキャッシュ保護**: 布キャッシュ（`cloth.npz`）と音束（`sound/oto.json`）には、正規化後のきっかけ表の `cues_sha256` を記録します。表を直したあと古い布や音を混ぜようとすると `verify_cloth_provenance` / `verify_sound_provenance` が不一致で停止します。
+- **3 層ハイブリッド舞台と人物設定**: `stage/0.1` は近景の石畳・水面・灯籠に加え、中遠景の湾曲樹冠層（`canopy`）・紅葉樹（`maple_tree`）・手続き生成テクスチャ（積乱雲ドーム・樹冠シルエット・濡れ石法線）をシード固定で組み立てます。GPU シェーダーでは `if` / `discard` 分岐の前に画面微分を取り `textureGrad` でサンプルし、被写界深度は 1 パスの `textureLod` を使うことでドライバー依存の非決定性を避けています。人物を使う場合、顔の基準高さ（`FaceLandmarks`）は静止メッシュから自動推定またはメタデータで上書きでき、肌陰色と白飛び圧縮（`CharacterPalette` の `skin_shadow`・`skin_knee`）も非紫の中立既定値を持ちます。
+
+### まだ無い音と未収録の周辺道具
+
+現在の `aether.storm.sound` は 7 層（`thunder`・`arc`・`charge`・`impact`・`water`・`cloth`・`ambience`）の骨格だけを収録しており、以下の音と周辺道具はまだ入っていません。また、出力音声は波形エネルギーと BS.1770 ラウドネス（`-16 LUFS` 目標・`-1 dBTP` 上限）の機械検査のみを行っており、耳での試聴確認は別途必要です。
+
+| 層・分類 | まだ無い音・機能 |
+| --- | --- |
+| `charge` | `gather` でだんだん高くなる倍音うなり、`fall` の落下風切り音（出来事 `fall` は現在無音） |
+| `impact` | 体着地の 3 回の当たり（片足・もう片足・手）、靴が石畳を叩く板共鳴、石のきしみ、飛散した小石、落雷時の湯気 |
+| `water` | 大きな泡、放物線で飛んで落ちる水滴、広がる波の石洗い、`step` の踏む水音、`float` の浮遊小石の接触と滴（出来事 `float` は現在無音） |
+| `cloth` | 衣ずれの細かい折れ粒、`rise` と `turn` の動きによる鳴り分け |
+| `ambience` | 遠い雷のうなり、水際の泡のゆらぎ、針葉樹の葉の高い風音 |
+| `arc` | まばらな強い放電粒、極短の細かい粒、短い火花が放電ごとに一斉に鳴る成分 |
+| 周辺道具 | 楽曲の速度や高さを変えずに雷鳴・着地の間だけ少し引く曲重ね合わせ、および 2 本の映像を途中でつなぐ汎用遷移ツール |

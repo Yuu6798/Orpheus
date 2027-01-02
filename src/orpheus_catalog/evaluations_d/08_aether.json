@@ -1405,6 +1405,76 @@
         "光が交差する場合の精度"
       ],
       "source": "docs/evaluations.md の「関節の回転、途中だけ通る影と照明の移動」"
+    },
+    {
+      "id": "eval.aether.storm_stage_v2.2027-01-02",
+      "date": "2027-01-02",
+      "recorded_on": "2027-01-02",
+      "kind": "records_review",
+      "question": "1 枚のきっかけ表の時刻移動に光・波・風・雷鳴が連動し、線光源の圧縮・来歴照合・揺れ上限・開始コマ決定論が保たれるか。",
+      "targets": [
+        "aether.storm"
+      ],
+      "design": "合成のきっかけ表（cues/0.1）・カメラ（camera/0.1）・3 層ハイブリッド舞台（stage/0.1）・合成人物リグで単体および CLI 結合試験を実行。線光源は 6 m 線分の解析拡散照度を 800 分割の数値積分と比較し、因果同期は親イベントを +0.100 s 動かしたときの閃光・水面波・突風・48 kHz 雷鳴立ち上がり時刻の差を測った。さらに無音稲妻（voice=0）挿入時の着地後ダッキング維持、10 本同時落雷時のカメラ揺れ倍率、開始コマを変えた描画の PNG SHA-256 を照合した。",
+      "results": [
+        {
+          "metric": "line_light_rel_error_pct",
+          "label": "モーメント保存線光源の拡散照度と 800 分割数値積分の最大相対誤差上限",
+          "unit": "%",
+          "stat": "max",
+          "value": 2.0
+        },
+        {
+          "metric": "thunder_shift_error_ms",
+          "label": "親の落雷を +100 ms 移動したときの 48 kHz 雷鳴立ち上がり追従誤差（上限 5 ms 以内）",
+          "unit": "ms",
+          "stat": "max",
+          "value": 5.0
+        },
+        {
+          "metric": "provenance_mismatch_caught",
+          "label": "きっかけ表変更後に cues_sha256 不一致で停止した布・音の古いキャッシュ",
+          "unit": "count",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "silent_bolt_duck_drift",
+          "label": "着地後に voice=0 の稲妻 3 本を挟んだときの静寂包絡の最大差",
+          "unit": "gain",
+          "stat": "max",
+          "value": 0.0
+        },
+        {
+          "metric": "ten_bolts_shake_ratio",
+          "label": "揺れ未指定の同時 10 本落雷と 1 本落雷の最大カメラ揺れ比（足し算なら約 10 倍）",
+          "unit": "ratio",
+          "stat": "max",
+          "with": 1.0,
+          "without": 10.0,
+          "ratio": 0.1
+        },
+        {
+          "metric": "start_frame_sha_match",
+          "label": "3 コマ連続描画（T=0,12,24）と途中単発描画（T=24）で PNG の SHA-256 が一致したコマ",
+          "unit": "frames",
+          "stat": "count",
+          "value": 1,
+          "n": 1
+        }
+      ],
+      "headline": "親イベントの +100 ms 移動で閃光・波・風・雷鳴がそろって追従し、古い布・音キャッシュ 2 種を SHA-256 で検出した。同時 10 本の未指定落雷でも揺れは最強の 1 本分に収まり、途中コマからの単発描画も連続描画とバイト一致した。",
+      "limitations": [
+        "合成のきっかけ表と合成リグでの自動試験であり、CPU 試写経路での PNG 照合を含む。GPU（OpenGL 3.30）の画素一致はドライバーと GPU に依存する。",
+        "効果音は波形エネルギーと BS.1770 ラウドネス・トゥルーピークの数値検査であり、耳での試聴評価ではない。未移植の細部音は含まない。"
+      ],
+      "not_measured": [
+        "実制作の本編を通した耳での試聴評価と作品採用の可否",
+        "異なる GPU ベンダー間での OpenGL 描画のビット一致",
+        "曲とのダッキング合成と複数クリップの途中接続"
+      ],
+      "source": "docs/evaluations.md の「1枚のきっかけ表による嵐舞台・線光源・効果音の因果同期と決定論検証」"
     }
   ]
 }

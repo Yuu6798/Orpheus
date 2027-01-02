@@ -63,6 +63,7 @@ uv run --no-sync --project tools/aether aether render projects/aether-demo/spec.
 | `aether keyflow SPEC DIR [--reuse PREVIOUS] [--jobs N] [--inspect-tiles]` | [試写の色連番](#表面投影の試写)を作成。既存の原画と深度を入力した場合は色と深度を中割り。`--inspect-tiles` で読み取り専用の動きゲート付き検査ログ `tiles.json` を追加出力 |
 | `aether render SPEC DIR [--reuse PREVIOUS] [--backend BACKEND]` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
 | `aether laplace SPEC DIR [--proof N] [--against REF] [--frames T …]` | [光を前後のコマから予測して検算しながら](#光を前後から言い当てる描画)、人物と夜の水辺を面のまま描き、連番・仕上げ用ファイル・コマごとの記録を出力 |
+| `aether storm SPEC DIR [--frames T …] [--backend BACKEND]` | [1 枚のきっかけ表から](#嵐の舞台と物理効果音) 3 層ハイブリッド嵐舞台・線光源・48 kHz 効果音を描き、連番と記録を出力 |
 | `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
 | `aether replay SPEC DIR NEW` | DIR と同じ工程を NEW で再実行し、マニフェストも含む全ファイルを比較 |
 | `aether freeze SPEC DIR BUNDLE` | 再生成が一致したときだけ、実装・依存ロック・入力・出力をまとめて保存 |
@@ -366,3 +367,9 @@ uv run --no-sync --project tools/aether python .github/check-aether.py
 `cloth` は `render` では設計書から、`laplace` では `take` からの相対パスで指定する。
 [袖の表面補正と旋回の試写](../../docs/aether.md#袖の表面補正と旋回の試写) に準備と制約を記載した。
 原画から中割りした試写には直接描画していないコマの深度がない。
+
+## 嵐の舞台と物理効果音
+
+`aether storm` の設計書は `aether-storm/0.1` です。`cues`（`cues/0.1`）・`camera`（`camera/0.1`）・`stage`（`stage/0.1`）を同じフォルダーからの相対パスで指定し、任意で `character`・`poses`・`cloth` を渡します。
+1 枚のきっかけ表から閃光・64 本モーメント保存線光源・水面波・布の突風・7 層 48 kHz 効果音（`sound/mix.wav`・`sound/oto.json`・`sound/oto.png`）を連動させ、`cues_sha256` で古い布・音キャッシュの混入を防ぎます。
+GPU（OpenGL 3.30）が無い環境では `--backend auto` が決定論 CPU 試写へ切り替わります。未収録の細部音（「まだ無い音」）と周辺道具の範囲は [docs/aether.md](../../docs/aether.md#きっかけの表から嵐の舞台と効果音を描く) を参照してください。
