@@ -13,7 +13,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = ["numpy==2.3.5", "scipy==1.18.1", "Pillow==13.0.0"]
 
 [project.optional-dependencies]
-fast = ["numba==0.63.1"]
+fast = ["numba==0.68.1"]
 
 [project.scripts]
 aether = "aether.cli:main"
