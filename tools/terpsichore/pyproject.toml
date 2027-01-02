@@ -10,7 +10,7 @@ readme = "README.md"
 license = "LicenseRef-PolyForm-Strict-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
-dependencies = ["numpy==2.3.5", "scipy==1.18.1", "Pillow==13.0.0"]
+dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
 
 [project.scripts]
 terpsichore = "terpsichore.cli:main"
